@@ -1,0 +1,89 @@
+package com.jobmate.uiprobe;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+
+import org.junit.Test;
+
+public class UiNodeTest {
+    @Test
+    public void buttonUsesDescriptionAsNameAndTextAsValue() {
+        UiNode node = UiNode.from(
+                "登录", "登录按钮", null,
+                "com.demo:id/btn_login", "android.widget.Button",
+                false, true, 10, 20, 110, 70
+        );
+
+        assertNotNull(node);
+        assertEquals("登录按钮", node.name);
+        assertEquals("登录", node.value);
+        assertEquals("登录", node.label);
+        assertTrue(node.format().contains("id=com.demo:id/btn_login"));
+        assertTrue(node.format().contains("bounds=[10,20][110,70]"));
+    }
+
+    @Test
+    public void inputUsesHintAsNameAndTextAsValue() {
+        UiNode node = UiNode.from(
+                "前端开发", null, "搜索职位",
+                "com.demo:id/et_keyword", "android.widget.EditText",
+                true, true, 0, 100, 300, 150
+        );
+
+        assertNotNull(node);
+        assertEquals("搜索职位", node.name);
+        assertEquals("前端开发", node.value);
+        assertEquals("前端开发", node.label);
+    }
+
+    @Test
+    public void emptyInputStillShowsHint() {
+        UiNode node = UiNode.from(
+                "", null, "搜索职位",
+                "", "android.widget.EditText",
+                true, true, 0, 100, 300, 150
+        );
+
+        assertNotNull(node);
+        assertEquals("搜索职位", node.name);
+        assertEquals("", node.value);
+        assertEquals("搜索职位", node.label);
+    }
+
+    @Test
+    public void clickableIconWithoutTextFallsBackToId() {
+        UiNode node = UiNode.from(
+                null, null, null,
+                "com.demo:id/more", "android.widget.ImageButton",
+                false, true, 0, 0, 100, 100
+        );
+
+        assertNotNull(node);
+        assertEquals("more", node.name);
+        assertEquals("more", node.label);
+    }
+
+    @Test
+    public void plainContainerIsIgnored() {
+        assertNull(UiNode.from(
+                null, null, null,
+                "com.demo:id/layout", "android.widget.FrameLayout",
+                false, false, 0, 0, 500, 1000
+        ));
+    }
+
+    @Test
+    public void longLabelIsTruncatedWithoutBreakingCodePoints() {
+        UiNode node = UiNode.from(
+                "012345678901234567890123456789👨\u200D👩", null, null,
+                "com.demo:id/text", "android.widget.TextView",
+                false, false, 0, 0, 500, 100
+        );
+
+        assertNotNull(node);
+        assertTrue(node.label.endsWith("…"));
+        assertEquals(24, node.label.codePointCount(0, node.label.length()));
+    }
+}

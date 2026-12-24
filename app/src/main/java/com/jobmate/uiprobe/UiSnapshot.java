@@ -15,6 +15,7 @@ final class UiSnapshot {
     private static int screenHeight;
     private static String screenKey = "";
     private static Bitmap screenshot;
+    private static final FreezeState freeze = new FreezeState();
     private static WeakReference<MainActivity> activity = new WeakReference<>(null);
 
     private UiSnapshot() {
@@ -46,6 +47,9 @@ final class UiSnapshot {
     static boolean publishNodes(
             String newPackage, List<UiNode> newNodes, int width, int height, String key
     ) {
+        if (!freeze.allowPublish()) {
+            return false;
+        }
         MainActivity target;
         synchronized (LOCK) {
             if (key.equals(screenKey)) {
@@ -84,6 +88,45 @@ final class UiSnapshot {
                 return;
             }
             screenshot = shot;
+            target = activity.get();
+        }
+        if (target != null) {
+            target.onSnapshotChanged();
+        }
+    }
+
+
+    // ---------- 探查冻结（v2.1.0） ----------
+
+    static FreezeState freezeState() {
+        return freeze;
+    }
+
+    static void beginFreezeCapture() {
+        freeze.beginFreezeCapture();
+    }
+
+    /** 把当前快照冻结为探查详情，页面变化不再刷新。 */
+    static void freezeNow() {
+        MainActivity target;
+        synchronized (LOCK) {
+            freeze.freeze(packageName, System.currentTimeMillis());
+            target = activity.get();
+        }
+        if (target != null) {
+            target.onSnapshotChanged();
+        }
+    }
+
+    /** 清除冻结快照并清空当前探查，恢复实时探查。 */
+    static void clearProbe() {
+        MainActivity target;
+        synchronized (LOCK) {
+            freeze.clear();
+            packageName = "";
+            nodes = new ArrayList<>();
+            screenKey = "";
+            screenshot = null;
             target = activity.get();
         }
         if (target != null) {

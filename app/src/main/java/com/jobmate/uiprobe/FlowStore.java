@@ -18,6 +18,9 @@ import java.util.List;
 final class FlowStore {
     private static final String FLOWS_FILE = "flows.json";
     private static final String DRAFT_FILE = "recording-draft.json";
+    private static final String WORKFLOWS_FILE = "workflows.json";
+    private static final String SCHEDULES_FILE = "schedules.json";
+    private static final String REPLAY_FILE = "replay-record.json";
 
     private FlowStore() {
     }
@@ -64,6 +67,46 @@ final class FlowStore {
         if (file.exists() && !file.delete()) {
             // 删除失败时下次启动仍会提示恢复，用户可手动丢弃。
         }
+    }
+
+
+    static List<Workflow> loadWorkflows(Context context) {
+        String json = read(new File(context.getFilesDir(), WORKFLOWS_FILE));
+        if (json.isEmpty()) {
+            return new ArrayList<>();
+        }
+        try {
+            return FlowJson.workflowsFromJson(json);
+        } catch (RuntimeException e) {
+            return new ArrayList<>();
+        }
+    }
+
+    static boolean saveWorkflows(Context context, List<Workflow> workflows) {
+        return write(new File(context.getFilesDir(), WORKFLOWS_FILE),
+                FlowJson.workflowsToJson(workflows));
+    }
+
+    static List<ScheduleTask> loadSchedules(Context context) {
+        String json = read(new File(context.getFilesDir(), SCHEDULES_FILE));
+        if (json.isEmpty()) {
+            return new ArrayList<>();
+        }
+        try {
+            return FlowJson.schedulesFromJson(json);
+        } catch (RuntimeException e) {
+            return new ArrayList<>();
+        }
+    }
+
+    static boolean saveSchedules(Context context, List<ScheduleTask> tasks) {
+        return write(new File(context.getFilesDir(), SCHEDULES_FILE),
+                FlowJson.schedulesToJson(tasks));
+    }
+
+    static void saveReplayRecord(Context context, String title, List<String> lines) {
+        write(new File(context.getFilesDir(), REPLAY_FILE),
+                FlowJson.replayRecordToJson(title, System.currentTimeMillis(), lines));
     }
 
     private static String read(File file) {

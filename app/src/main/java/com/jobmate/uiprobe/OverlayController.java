@@ -1,8 +1,9 @@
 package com.jobmate.uiprobe;
 
+import android.animation.ValueAnimator;
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
-import android.graphics.Color;
 import android.graphics.PixelFormat;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -11,44 +12,82 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
+import android.text.InputType;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
-import android.widget.Button;
+import android.view.animation.AccelerateDecelerateInterpolator;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import java.text.SimpleDateFormat;
+import java.util.Date;
 import java.util.Locale;
 
 /**
- * 录制悬浮窗：收起为贴边胶囊（录制点+时长+步数），展开为控制面板
- * （暂停/继续、撤销上一步、停止）。可拖动，松手吸附左右边缘，
- * 尽量不挡目标 App 主要区域。v2.0.0 修订 v1.2.0「不画悬浮窗」约束。
+ * 悬浮窗（v2.1.0 重构）：App LOGO 圆形悬浮球 + 呼吸动画，
+ * 点击展开面板，顶部双模块「探查 / 录制」，按钮全部 icon 化
+ * （图标+小字说明，长按弹提示）。回放时面板切为进度/失败提示。
+ * 每个操作都有 toast 或状态变化反馈。
  */
 final class OverlayController implements RecordingSession.Listener {
     interface Callback {
+        void onStartRecording();
+
         void onStopRecording();
+
+        void onFreezeProbe();
+
+        void onClearProbe();
+
+        void onOpenProbePage();
+
+        void onReplayPauseToggle();
+
+        void onReplayStop();
     }
+
+    private static final int BLUE = 0xFF0071EC;
+    private static final int RED = 0xFFD70015;
+    private static final int GREEN = 0xFF1E7D32;
+    private static final int GREY = 0xFF8E9AAF;
+    private static final int INK = 0xFF111827;
+    private static final int SECONDARY = 0xFF5F6B7A;
 
     private final Context context;
     private final WindowManager windowManager;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Callback callback;
 
-    private View root;
+    private LinearLayout root;
     private WindowManager.LayoutParams params;
-    private TextView summaryView;
-    private TextView metaView;
-    private Button pauseButton;
+    private FrameLayout ball;
+    private View ring;
+    private LinearLayout panel;
+    private LinearLayout panelBody;
     private boolean expanded;
     private boolean attached;
+    private boolean probeModule = true;
+    private ValueAnimator breathing;
+
+    private boolean replaying;
+    private String replayStatus = "";
+    private String replayStepName = "";
+    private int replayIndex;
+    private int replayTotal;
+    private boolean replayPaused;
+    /** 失败/变量提示显示中：定时刷新不能冲掉提示与输入框。 */
+    private boolean promptActive;
 
     private final Runnable ticker = new Runnable() {
         @Override
         public void run() {
             refresh();
-            handler.postDelayed(this, 500);
+            handler.postDelayed(this, 600);
         }
     };
 
@@ -64,7 +103,11 @@ final class OverlayController implements RecordingSession.Listener {
     }
 
     void show() {
-        if (attached || !canDrawOverlays(context)) {
+        if (attached) {
+            refresh();
+            return;
+        }
+        if (!canDrawOverlays(context)) {
             return;
         }
         root = buildView();
@@ -77,8 +120,8 @@ final class OverlayController implements RecordingSession.Listener {
                 PixelFormat.TRANSLUCENT);
         params.gravity = Gravity.TOP | Gravity.START;
         int width = context.getResources().getDisplayMetrics().widthPixels;
-        params.x = Math.max(0, width - dp(180));
-        params.y = dp(120);
+        params.x = Math.max(dp(8), width - dp(72));
+        params.y = dp(160);
         try {
             windowManager.addView(root, params);
             attached = true;
@@ -93,6 +136,7 @@ final class OverlayController implements RecordingSession.Listener {
 
     void hide() {
         handler.removeCallbacks(ticker);
+        stopBreathing();
         RecordingSession.setListener(null);
         if (attached && root != null) {
             try {
@@ -105,107 +149,391 @@ final class OverlayController implements RecordingSession.Listener {
         root = null;
     }
 
+    boolean isAttached() {
+        return attached;
+    }
+
     @Override
     public void onRecordingChanged() {
         handler.post(this::refresh);
     }
 
-    private View buildView() {
+    // ---------- 回放驱动 ----------
+
+    void setReplayState(int index, int total, String stepName, String status, boolean paused) {
+        replaying = true;
+        replayIndex = index;
+        replayTotal = total;
+        replayStepName = stepName;
+        replayStatus = status;
+        replayPaused = paused;
+        expanded = true;
+        handler.post(this::refresh);
+    }
+
+    void clearReplayState() {
+        replaying = false;
+        replayStatus = "";
+        handler.post(this::refresh);
+    }
+
+    /** 回放失败提示：面板内重试/跳过/停止，不静默乱点。 */
+    void showFailurePrompt(String stepName, String reason, ReplayEngine.Decision decision) {
+        handler.post(() -> {
+            expanded = true;
+            promptActive = true;
+            rebuildPanel();
+            panelBody.removeAllViews();
+            panelBody.addView(text("这一步没成功", 15, INK, true));
+            panelBody.addView(withTop(text(stepName + "\n" + reason, 13, SECONDARY, false), 4));
+            LinearLayout actions = row();
+            actions.addView(iconButton(R.drawable.ic_retry, "重试", BLUE, v -> {
+                Feedback.toast(context, "重试这一步");
+                promptActive = false;
+                decision.retry();
+                refresh();
+            }));
+            actions.addView(withStart(iconButton(R.drawable.ic_skip, "跳过", INK, v -> {
+                Feedback.toast(context, "已跳过这一步");
+                promptActive = false;
+                decision.skip();
+                refresh();
+            }), 10));
+            actions.addView(withStart(iconButton(R.drawable.ic_stop, "停止", RED, v -> {
+                Feedback.toast(context, "回放已停止");
+                promptActive = false;
+                decision.stop();
+            }), 10));
+            panelBody.addView(withTop(actions, 12));
+            refreshBall();
+        });
+    }
+
+    /** 变量/密码输入：掩码输入，值只进内存不落盘。 */
+    void showVariablePrompt(String name, boolean password,
+                            ReplayEngine.ValueCallback callback) {
+        handler.post(() -> {
+            expanded = true;
+            promptActive = true;
+            rebuildPanel();
+            panelBody.removeAllViews();
+            panelBody.addView(text(password ? "输入密码" : "输入变量 ${" + name + "}",
+                    15, INK, true));
+            panelBody.addView(withTop(text(
+                    password ? "密码只用于本次回放，不会保存" : "只用于本次回放",
+                    12, SECONDARY, false), 4));
+            EditText input = new EditText(context);
+            input.setSingleLine(true);
+            input.setTextSize(15);
+            input.setTextColor(INK);
+            input.setBackground(round(0xFFEEF3FA, 12));
+            input.setPadding(dp(12), dp(10), dp(12), dp(10));
+            if (password) {
+                input.setInputType(InputType.TYPE_CLASS_TEXT
+                        | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+            }
+            panelBody.addView(withTop(input, 10));
+            LinearLayout actions = row();
+            actions.addView(iconButton(R.drawable.ic_check, "确定", GREEN, v -> {
+                setFocusable(false);
+                Feedback.toast(context, password ? "密码已输入，继续回放" : "变量已输入，继续回放");
+                promptActive = false;
+                callback.onValue(input.getText().toString());
+                refresh();
+            }));
+            actions.addView(withStart(iconButton(R.drawable.ic_close, "取消", RED, v -> {
+                setFocusable(false);
+                Feedback.toast(context, "已取消输入");
+                promptActive = false;
+                callback.onCancel();
+                refresh();
+            }), 10));
+            panelBody.addView(withTop(actions, 12));
+            setFocusable(true);
+            input.requestFocus();
+            refreshBall();
+        });
+    }
+
+    private void setFocusable(boolean focusable) {
+        if (params == null) {
+            return;
+        }
+        if (focusable) {
+            params.flags &= ~WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
+            params.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE;
+        } else {
+            params.flags |= WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
+            params.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN;
+        }
+        updateLayout();
+    }
+
+    // ---------- 视图构建 ----------
+
+    private LinearLayout buildView() {
         LinearLayout container = new LinearLayout(context);
         container.setOrientation(LinearLayout.VERTICAL);
-        container.setPadding(dp(14), dp(10), dp(14), dp(10));
-        container.setBackground(round(0xF2FFFFFF, 20));
-        container.setElevation(dp(6));
+        container.setGravity(Gravity.END);
 
-        LinearLayout header = new LinearLayout(context);
-        header.setOrientation(LinearLayout.HORIZONTAL);
-        header.setGravity(Gravity.CENTER_VERTICAL);
+        panel = new LinearLayout(context);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(dp(14), dp(12), dp(14), dp(12));
+        panel.setBackground(round(0xF7FFFFFF, 20));
+        panel.setElevation(dp(8));
+        LinearLayout.LayoutParams panelParams = new LinearLayout.LayoutParams(
+                dp(288), LinearLayout.LayoutParams.WRAP_CONTENT);
+        panelParams.bottomMargin = dp(10);
+        container.addView(panel, panelParams);
 
-        View dot = new View(context);
-        dot.setBackground(circle(0xFFD70015));
-        LinearLayout.LayoutParams dotParams = new LinearLayout.LayoutParams(dp(10), dp(10));
-        dotParams.setMarginEnd(dp(8));
-        header.addView(dot, dotParams);
-
-        metaView = text("00:00 · 0 步", 14, 0xFF111827, true);
-        metaView.setTypeface(Typeface.MONOSPACE);
-        header.addView(metaView);
-
-        TextView toggle = text("展开", 13, 0xFF0062CE, false);
-        toggle.setPadding(dp(12), dp(6), dp(2), dp(6));
-        toggle.setOnClickListener(v -> {
-            expanded = !expanded;
-            toggle.setText(expanded ? "收起" : "展开");
-            refresh();
-        });
-        header.addView(toggle);
-        container.addView(header);
-        makeDraggable(container, header);
-
-        summaryView = text("等待操作…", 13, 0xFF5F6B7A, false);
-        summaryView.setMaxLines(1);
-        LinearLayout.LayoutParams summaryParams = new LinearLayout.LayoutParams(
-                dp(240), LinearLayout.LayoutParams.WRAP_CONTENT);
-        summaryParams.topMargin = dp(6);
-        container.addView(summaryView, summaryParams);
-
-        LinearLayout actions = new LinearLayout(context);
-        actions.setOrientation(LinearLayout.HORIZONTAL);
-        actions.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout.LayoutParams actionsParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        actionsParams.topMargin = dp(8);
-
-        pauseButton = pillButton("暂停", false);
-        pauseButton.setOnClickListener(v -> {
-            if (RecordingSession.isPaused()) {
-                RecordingSession.resume();
-            } else {
-                RecordingSession.pause();
-            }
-            refresh();
-        });
-        actions.addView(pauseButton);
-
-        Button undoButton = pillButton("撤销", false);
-        undoButton.setOnClickListener(v -> RecordingSession.undoLastStep());
-        LinearLayout.LayoutParams undoParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        undoParams.setMarginStart(dp(8));
-        actions.addView(undoButton, undoParams);
-
-        Button stopButton = pillButton("停止", true);
-        stopButton.setMinHeight(dp(56));
-        stopButton.setMinimumHeight(dp(56));
-        stopButton.setOnClickListener(v -> callback.onStopRecording());
-        LinearLayout.LayoutParams stopParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        stopParams.setMarginStart(dp(8));
-        actions.addView(stopButton, stopParams);
-        container.addView(actions, actionsParams);
-        container.setTag(new View[]{summaryView, actions});
+        ball = new FrameLayout(context);
+        ring = new View(context);
+        ring.setBackground(ringDrawable(BLUE));
+        ball.addView(ring, new FrameLayout.LayoutParams(dp(56), dp(56)));
+        ImageView logo = new ImageView(context);
+        logo.setImageResource(R.drawable.ic_launcher);
+        logo.setContentDescription("UI辅助测试悬浮窗，点按展开探查与录制");
+        FrameLayout.LayoutParams logoParams = new FrameLayout.LayoutParams(dp(44), dp(44));
+        logoParams.gravity = Gravity.CENTER;
+        ball.addView(logo, logoParams);
+        ball.setElevation(dp(8));
+        LinearLayout.LayoutParams ballParams = new LinearLayout.LayoutParams(dp(56), dp(56));
+        ballParams.setMarginEnd(dp(4));
+        container.addView(ball, ballParams);
+        makeBallDraggable(container);
         return container;
     }
 
-    private void refresh() {
-        if (!attached || root == null) {
+    private void rebuildPanel() {
+        if (panel == null) {
+            return;
+        }
+        panel.removeAllViews();
+        panel.setVisibility(expanded ? View.VISIBLE : View.GONE);
+        if (!expanded) {
+            return;
+        }
+        if (replaying) {
+            panelBody = new LinearLayout(context);
+            panelBody.setOrientation(LinearLayout.VERTICAL);
+            panel.addView(panelBody);
+            buildReplayBody();
+            return;
+        }
+        LinearLayout tabs = new LinearLayout(context);
+        tabs.setOrientation(LinearLayout.HORIZONTAL);
+        tabs.setBackground(round(0xFFEEF3FA, 12));
+        tabs.setPadding(dp(3), dp(3), dp(3), dp(3));
+        TextView probeTab = tabButton("探查", probeModule);
+        probeTab.setOnClickListener(v -> {
+            probeModule = true;
+            refresh();
+        });
+        TextView recordTab = tabButton("录制", !probeModule);
+        recordTab.setOnClickListener(v -> {
+            probeModule = false;
+            refresh();
+        });
+        tabs.addView(probeTab, new LinearLayout.LayoutParams(0, dp(36), 1f));
+        tabs.addView(recordTab, new LinearLayout.LayoutParams(0, dp(36), 1f));
+        panel.addView(tabs);
+
+        panelBody = new LinearLayout(context);
+        panelBody.setOrientation(LinearLayout.VERTICAL);
+        panel.addView(withTop(panelBody, 12));
+        if (probeModule) {
+            buildProbeBody();
+        } else {
+            buildRecordBody();
+        }
+        maybeShowBubbleTip();
+    }
+
+    private void buildProbeBody() {
+        FreezeState freeze = UiSnapshot.freezeState();
+        UiSnapshot.State state = UiSnapshot.state();
+        String status;
+        if (freeze.isFrozen()) {
+            status = "已冻结 · " + freeze.frozenPackage() + "\n"
+                    + new SimpleDateFormat("HH:mm:ss", Locale.CHINA)
+                    .format(new Date(freeze.frozenAt()))
+                    + " · " + state.nodes.size() + " 个控件，页面变化不会刷新";
+        } else if (!state.packageName.isEmpty()) {
+            status = "实时探查 · " + state.packageName + "\n" + state.nodes.size()
+                    + " 个控件，点冻结锁定当前页";
+        } else {
+            status = "还没有探查数据\n切到目标应用页面，点冻结锁定这一页";
+        }
+        panelBody.addView(text(status, 13, SECONDARY, false));
+        LinearLayout actions = row();
+        actions.addView(iconButton(R.drawable.ic_freeze,
+                freeze.isFrozen() ? "重新冻结" : "冻结探查", BLUE,
+                v -> callback.onFreezeProbe()));
+        actions.addView(withStart(iconButton(R.drawable.ic_clear, "清除", RED, v -> {
+            callback.onClearProbe();
+            refresh();
+        }), 10));
+        actions.addView(withStart(iconButton(R.drawable.ic_open, "查看详情", INK,
+                v -> callback.onOpenProbePage()), 10));
+        panelBody.addView(withTop(actions, 12));
+    }
+
+    private void buildRecordBody() {
+        if (!RecordingSession.isRecording()) {
+            panelBody.addView(text("录制流程\n开始后切到目标应用正常操作，"
+                    + "点击、输入、滑动、返回都会记下来", 13, SECONDARY, false));
+            LinearLayout actions = row();
+            actions.addView(iconButton(R.drawable.ic_record, "开始录制", RED, v -> {
+                callback.onStartRecording();
+                refresh();
+            }));
+            panelBody.addView(withTop(actions, 12));
             return;
         }
         long elapsed = RecordingSession.elapsedMs() / 1000;
-        metaView.setText(String.format(Locale.US, "%02d:%02d · %d 步%s",
+        String status = String.format(Locale.US, "%02d:%02d · %d 步%s",
                 elapsed / 60, elapsed % 60, RecordingSession.stepCount(),
-                RecordingSession.isPaused() ? " · 已暂停" : ""));
-        summaryView.setText(RecordingSession.lastStepSummary());
-        pauseButton.setText(RecordingSession.isPaused() ? "继续" : "暂停");
-        View[] parts = (View[]) root.getTag();
-        int visibility = expanded ? View.VISIBLE : View.GONE;
-        parts[0].setVisibility(visibility);
-        parts[1].setVisibility(visibility);
+                RecordingSession.isPaused() ? " · 已暂停" : " · 录制中");
+        TextView statusView = text(status, 15, INK, true);
+        statusView.setTypeface(Typeface.MONOSPACE);
+        panelBody.addView(statusView);
+        panelBody.addView(withTop(text(RecordingSession.lastStepSummary(),
+                12, SECONDARY, false), 4));
+        LinearLayout actions = row();
+        boolean paused = RecordingSession.isPaused();
+        actions.addView(iconButton(paused ? R.drawable.ic_play : R.drawable.ic_pause,
+                paused ? "继续" : "暂停", BLUE, v -> {
+                    if (RecordingSession.isPaused()) {
+                        RecordingSession.resume();
+                        Feedback.toast(context, "继续录制");
+                    } else {
+                        RecordingSession.pause();
+                        Feedback.toast(context, "已暂停录制，操作不会被记录");
+                    }
+                    refresh();
+                }));
+        actions.addView(withStart(iconButton(R.drawable.ic_undo, "撤销一步", INK, v -> {
+            int before = RecordingSession.stepCount();
+            RecordingSession.undoLastStep();
+            Feedback.toast(context, RecordingSession.stepCount() < before
+                    ? "已撤销上一步" : "没有可撤销的步骤");
+            refresh();
+        }), 10));
+        actions.addView(withStart(iconButton(R.drawable.ic_stop, "停止", RED,
+                v -> callback.onStopRecording()), 10));
+        panelBody.addView(withTop(actions, 12));
     }
 
-    /** 拖动标题栏移动悬浮窗，松手吸附到最近的左右边缘。 */
-    private void makeDraggable(View container, View handle) {
-        handle.setOnTouchListener(new View.OnTouchListener() {
+    private void buildReplayBody() {
+        panelBody.addView(text("回放中 · 第 " + (replayIndex + 1) + "/" + replayTotal + " 步",
+                15, INK, true));
+        panelBody.addView(withTop(text(replayStepName, 13, INK, false), 4));
+        panelBody.addView(withTop(text(replayStatus, 12, SECONDARY, false), 3));
+        LinearLayout actions = row();
+        actions.addView(iconButton(replayPaused ? R.drawable.ic_play : R.drawable.ic_pause,
+                replayPaused ? "继续" : "暂停", BLUE, v -> callback.onReplayPauseToggle()));
+        actions.addView(withStart(iconButton(R.drawable.ic_stop, "停止", RED,
+                v -> callback.onReplayStop()), 10));
+        panelBody.addView(withTop(actions, 12));
+    }
+
+    /** 首次展开的一次性气泡提示（反馈 9）。 */
+    private void maybeShowBubbleTip() {
+        SharedPreferences prefs = context.getSharedPreferences("uiprobe", Context.MODE_PRIVATE);
+        if (prefs.getBoolean("overlay_tip_done", false)) {
+            return;
+        }
+        TextView tip = text("小提示：探查页点「冻结」锁定当前页；录制页点红圈开始录。"
+                + "点这里关闭提示。", 12, 0xFF0062CE, false);
+        tip.setBackground(round(0xFFE8F2FE, 12));
+        tip.setPadding(dp(10), dp(8), dp(10), dp(8));
+        tip.setOnClickListener(v -> {
+            prefs.edit().putBoolean("overlay_tip_done", true).apply();
+            tip.setVisibility(View.GONE);
+            Feedback.toast(context, "提示已关闭");
+        });
+        panelBody.addView(withTop(tip, 12));
+    }
+
+    // ---------- 状态与呼吸 ----------
+
+    private void refresh() {
+        if (!attached || root == null || promptActive) {
+            return;
+        }
+        if (RecordingSession.isRecording() && !replaying) {
+            probeModule = false;
+        }
+        rebuildPanel();
+        refreshBall();
+    }
+
+    private void refreshBall() {
+        if (ball == null) {
+            return;
+        }
+        int color;
+        boolean breathe;
+        if (RecordingSession.isRecording() && !RecordingSession.isPaused()) {
+            color = RED;
+            breathe = true;
+        } else if (RecordingSession.isPaused()) {
+            color = GREY;
+            breathe = false;
+        } else if (replaying) {
+            color = GREEN;
+            breathe = !replayPaused;
+        } else if (UiSnapshot.freezeState().isFrozen()) {
+            color = BLUE;
+            breathe = false;
+        } else {
+            color = BLUE;
+            breathe = true;
+        }
+        ring.setBackground(ringDrawable(color));
+        if (breathe) {
+            startBreathing();
+        } else {
+            stopBreathing();
+            ball.setScaleX(1f);
+            ball.setScaleY(1f);
+            ball.setAlpha(1f);
+        }
+    }
+
+    private void startBreathing() {
+        if (breathing != null && breathing.isRunning()) {
+            return;
+        }
+        breathing = ValueAnimator.ofFloat(0f, 1f);
+        breathing.setDuration(1200);
+        breathing.setRepeatMode(ValueAnimator.REVERSE);
+        breathing.setRepeatCount(ValueAnimator.INFINITE);
+        breathing.setInterpolator(new AccelerateDecelerateInterpolator());
+        breathing.addUpdateListener(animation -> {
+            float fraction = (float) animation.getAnimatedValue();
+            float scale = 1f + 0.08f * fraction;
+            ball.setScaleX(scale);
+            ball.setScaleY(scale);
+            ring.setAlpha(0.55f + 0.45f * fraction);
+        });
+        breathing.start();
+    }
+
+    private void stopBreathing() {
+        if (breathing != null) {
+            breathing.cancel();
+            breathing = null;
+        }
+        if (ring != null) {
+            ring.setAlpha(1f);
+        }
+    }
+
+    // ---------- 拖动与小组件 ----------
+
+    private void makeBallDraggable(LinearLayout container) {
+        ball.setOnTouchListener(new View.OnTouchListener() {
             private int startX;
             private int startY;
             private float touchX;
@@ -225,19 +553,24 @@ final class OverlayController implements RecordingSession.Listener {
                     case MotionEvent.ACTION_MOVE:
                         int dx = Math.round(event.getRawX() - touchX);
                         int dy = Math.round(event.getRawY() - touchY);
-                        if (Math.abs(dx) > dp(4) || Math.abs(dy) > dp(4)) {
+                        if (Math.abs(dx) > dp(6) || Math.abs(dy) > dp(6)) {
                             moved = true;
                         }
-                        params.x = startX + dx;
-                        params.y = Math.max(0, startY + dy);
-                        updateLayout();
+                        if (moved) {
+                            params.x = startX + dx;
+                            params.y = Math.max(0, startY + dy);
+                            updateLayout();
+                        }
                         return true;
                     case MotionEvent.ACTION_UP:
                     case MotionEvent.ACTION_CANCEL:
                         if (moved) {
                             snapToEdge(container);
+                        } else if (event.getActionMasked() == MotionEvent.ACTION_UP) {
+                            expanded = !expanded;
+                            refresh();
                         }
-                        return moved;
+                        return true;
                     default:
                         return false;
                 }
@@ -245,9 +578,9 @@ final class OverlayController implements RecordingSession.Listener {
         });
     }
 
-    private void snapToEdge(View container) {
+    private void snapToEdge(LinearLayout container) {
         int screenWidth = context.getResources().getDisplayMetrics().widthPixels;
-        int viewWidth = container.getWidth() > 0 ? container.getWidth() : dp(180);
+        int viewWidth = container.getWidth() > 0 ? container.getWidth() : dp(64);
         params.x = params.x + viewWidth / 2 < screenWidth / 2
                 ? dp(8) : Math.max(dp(8), screenWidth - viewWidth - dp(8));
         updateLayout();
@@ -263,23 +596,44 @@ final class OverlayController implements RecordingSession.Listener {
         }
     }
 
-    private Button pillButton(String label, boolean danger) {
-        Button button = new Button(context);
-        button.setText(label);
-        button.setAllCaps(false);
-        button.setTextSize(14);
-        button.setMinHeight(dp(48));
-        button.setMinimumHeight(dp(48));
-        button.setMinWidth(dp(72));
-        button.setMinimumWidth(dp(72));
-        button.setPadding(dp(14), 0, dp(14), 0);
-        button.setStateListAnimator(null);
-        int background = danger ? 0xFFD70015 : 0xFFEEF3FA;
-        int ink = danger ? Color.WHITE : 0xFF0062CE;
-        button.setTextColor(ink);
+    private TextView tabButton(String label, boolean selected) {
+        TextView tab = text(label, 14, selected ? INK : SECONDARY, selected);
+        tab.setGravity(Gravity.CENTER);
+        tab.setBackground(round(selected ? 0xFFFFFFFF : 0x00000000, 10));
+        tab.setContentDescription(label + "模块");
+        return tab;
+    }
+
+    /** icon 按钮：图标 + 小字说明，长按弹提示。 */
+    private LinearLayout iconButton(int iconRes, String label, int tint,
+                                    View.OnClickListener listener) {
+        LinearLayout button = new LinearLayout(context);
+        button.setOrientation(LinearLayout.VERTICAL);
+        button.setGravity(Gravity.CENTER);
+        button.setPadding(dp(10), dp(8), dp(10), dp(6));
         button.setBackground(new RippleDrawable(
-                ColorStateList.valueOf(0x22000000), round(background, 22), null));
+                ColorStateList.valueOf(0x1F007AFF), round(0xFFEEF3FA, 16), null));
+        button.setContentDescription(label);
+        ImageView icon = new ImageView(context);
+        icon.setImageResource(iconRes);
+        icon.setColorFilter(tint);
+        button.addView(icon, new LinearLayout.LayoutParams(dp(26), dp(26)));
+        TextView caption = text(label, 11, INK, false);
+        caption.setGravity(Gravity.CENTER);
+        button.addView(withTop(caption, 3));
+        button.setOnClickListener(listener);
+        button.setOnLongClickListener(v -> {
+            Feedback.toast(context, label);
+            return true;
+        });
         return button;
+    }
+
+    private LinearLayout row() {
+        LinearLayout row = new LinearLayout(context);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        return row;
     }
 
     private TextView text(String value, float size, int color, boolean bold) {
@@ -300,11 +654,30 @@ final class OverlayController implements RecordingSession.Listener {
         return drawable;
     }
 
-    private GradientDrawable circle(int color) {
+    private GradientDrawable ringDrawable(int color) {
         GradientDrawable drawable = new GradientDrawable();
         drawable.setShape(GradientDrawable.OVAL);
-        drawable.setColor(color);
+        drawable.setColor(0xFFFFFFFF);
+        drawable.setStroke(dp(3), color);
         return drawable;
+    }
+
+    private <T extends View> T withTop(T view, int top) {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        params.topMargin = dp(top);
+        view.setLayoutParams(params);
+        return view;
+    }
+
+    private <T extends View> T withStart(T view, int start) {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        params.setMarginStart(dp(start));
+        view.setLayoutParams(params);
+        return view;
     }
 
     private int dp(int value) {

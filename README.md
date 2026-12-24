@@ -1,8 +1,8 @@
-# UI辅助测试（UiProbe）v2.0.0
+# UI辅助测试（UiProbe）v2.1.0
 
 [Gitee 仓库](https://gitee.com/lyh53/appium-ui-probe)
 
-Android 无障碍测试工具：探查当前应用控件并生成 Appium 定位信息；悬浮窗录制全部动作生成可编辑流程，保存在流程库中。
+Android 无障碍测试工具：悬浮球冻结探查当前页控件并生成 Appium 定位信息；录制全部动作生成可编辑流程；多流程引用组合成工作流；回放与定时自动执行。
 
 ## 使用
 
@@ -21,7 +21,16 @@ Android 无障碍测试工具：探查当前应用控件并生成 Appium 定位�
 4. 点开流程可编辑每步定位方式（文本/文本开头/文本包含/描述/资源 ID）、改名、备注、禁用、拖拽排序、手动插入步骤、导出 JSON。
 5. 录制中断（被系统杀掉等）后草稿自动保存，回来可继续录制或丢弃。
 
-回放执行与引用组合为第二期；Markdown 规范代码生成（pytest+PO / KDT）暂缓。
+## 探查冻结 / 回放 / 工作流 / 定时（v2.1.0）
+
+1. 点「显示悬浮窗，开始探查」，进目标应用点悬浮球展开，探查模块点「冻结探查」锁定当前页；回 App 看详情，点「清除冻结」恢复实时。
+2. 录制停止后弹命名保存对话框，保存后直达流程详情。
+3. 流程详情点「回放」：按定位自动执行，悬浮窗显示进度，找不到元素暂停提示重试/跳过/停止；密码变量回放前掩码输入。
+4. 底部「工作流」页签：新建工作流，把多个流程按顺序引用组合（改源流程自动同步），可拖拽排序、一键回放。
+5. 流程/工作流详情点「定时」：一次性、每天或间隔重复，到时自动回放；工作流页「定时任务」分段可启停、看下次执行与最近结果。无障碍未开时通知说明未执行原因。
+6. 权限不再有分步向导：首页三张状态卡（无障碍/悬浮窗/后台运行）点未就绪直接开通；点到需要权限的功能时才弹一句话引导，回来自动检测。
+
+Markdown 规范代码生成（pytest+PO / KDT）暂缓。
 
 ## 局部小图
 
@@ -62,9 +71,18 @@ name=登录按钮 | value=登录 | desc=登录按钮 | id=com.demo:id/btn_login 
 
 ```
 app/src/main/java/com/jobmate/uiprobe/
-  MainActivity.java       探查/流程双页签、流程库、步骤编辑、权限引导
-  UiProbeService.java     无障碍事件、控件采集、截图、录制事件捕获
-  OverlayController.java  录制悬浮窗（胶囊/面板、拖动贴边）
+  MainActivity.java       探查/流程/工作流三页签、状态卡片、情境化权限引导
+  UiProbeService.java     无障碍事件、采集、截图、录制捕获、回放宿主
+  OverlayController.java  LOGO 呼吸悬浮球、探查/录制双模块、回放进度面板
+  ReplayEngine.java       回放状态机（定位查找、节点动作、手势兜底）
+  ReplayLogic.java        定位匹配、变量解析、滑动解析（可单测）
+  Workflow.java           工作流引用展开、循环检测（可单测）
+  ScheduleTask.java       定时任务与下次触发计算（可单测）
+  ScheduleManager.java    AlarmManager 调度与结果通知
+  ScheduleReceiver.java   定时触发与未执行记录
+  BootReceiver.java       开机恢复调度
+  FreezeState.java        探查冻结状态（可单测）
+  Feedback.java           全局操作反馈（toast）统一入口
   RecordingSession.java   录制会话状态与草稿自动保存
   RecorderLogic.java      输入合并、滚动合并、重复点击去重（可单测）
   Flow.java / FlowStep.java  流程与步骤模型、排序与撤销（可单测）
@@ -115,6 +133,7 @@ bash scripts/preflight.sh
 
 ## 版本
 
+- v2.1.0（2026-12-24）：呼吸悬浮球双模块、探查冻结/清除、回放、定时任务、工作流引用组合、录制命名保存、可见菜单与情境化引导。
 - v2.0.0（2026-12-24）：悬浮窗录制全部动作、流程库与定位编辑、拖拽排序、草稿恢复。
 - v1.2.0（2026-12-22）：移除整屏预览；每行显示局部截图；按 Apple 风格重做界面并支持深色模式。
 - v1.1.0（2026-12-22）：新增控件值、Appium 定位信息和截图。

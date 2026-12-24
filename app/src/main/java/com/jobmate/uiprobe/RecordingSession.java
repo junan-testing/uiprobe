@@ -22,6 +22,8 @@ final class RecordingSession {
     private static long pausedAccumMs;
     private static long pauseStartedElapsed;
     private static Listener listener;
+    /** 录制结束待命名保存的流程（v2.1.0 反馈 6）。 */
+    private static Flow pendingFlow;
     private static Context appContext;
 
     private RecordingSession() {
@@ -136,6 +138,54 @@ final class RecordingSession {
         }
         notifyChanged();
         return result;
+    }
+
+
+    /**
+     * 结束录制但不入库：流程转入待保存，草稿保留，
+     * 界面弹命名对话框（保存/放弃/继续录制）。
+     */
+    static Flow stopForSave() {
+        Flow result;
+        Context context;
+        synchronized (LOCK) {
+            result = draft;
+            context = appContext;
+            recording = false;
+            paused = false;
+            draft = null;
+            pendingFlow = result;
+        }
+        if (context != null && result != null) {
+            FlowStore.saveDraft(context, result);
+        }
+        notifyChanged();
+        return result;
+    }
+
+    static Flow pendingFlow() {
+        synchronized (LOCK) {
+            return pendingFlow;
+        }
+    }
+
+    /** 保存或放弃后清除待保存与草稿。 */
+    static void clearPending(Context context) {
+        synchronized (LOCK) {
+            pendingFlow = null;
+        }
+        if (context != null) {
+            FlowStore.clearDraft(context);
+        }
+    }
+
+    /** 继续录制：把待保存流程作为草稿恢复。 */
+    static Flow takePendingForResume() {
+        synchronized (LOCK) {
+            Flow flow = pendingFlow;
+            pendingFlow = null;
+            return flow;
+        }
     }
 
     static void undoLastStep() {

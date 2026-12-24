@@ -19,6 +19,8 @@ import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
 
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -56,32 +58,310 @@ public final class UiProbeService extends AccessibilityService {
         return instance != null;
     }
 
+    /** 显示悬浮球（探查/录制双模块）。服务连接或界面点「显示悬浮窗」时调用。 */
+    static boolean showOverlay() {
+        if (instance == null) {
+            return false;
+        }
+        instance.ensureOverlay();
+        return instance.overlay != null && instance.overlay.isAttached();
+    }
+
+    private void ensureOverlay() {
+        if (overlay == null) {
+            overlay = new OverlayController(this, new OverlayController.Callback() {
+                @Override
+                public void onStartRecording() {
+                    startRecordingInternal(null);
+                }
+
+                @Override
+                public void onStopRecording() {
+                    finishRecording();
+                }
+
+                @Override
+                public void onFreezeProbe() {
+                    freezeProbe();
+                }
+
+                @Override
+                public void onClearProbe() {
+                    UiSnapshot.clearProbe();
+                    Feedback.toast(UiProbeService.this, "已清除探查，恢复实时探查");
+                    capture();
+                }
+
+                @Override
+                public void onOpenProbePage() {
+                    openMain(MainActivity.EXTRA_OPEN_PROBE);
+                    Feedback.toast(UiProbeService.this,
+                            UiSnapshot.freezeState().isFrozen()
+                                    ? "已打开冻结探查详情" : "已打开探查页");
+                }
+
+                @Override
+                public void onReplayPauseToggle() {
+                    if (replayEngine == null) {
+                        return;
+                    }
+                    if (replayEngine.isPaused()) {
+                        replayEngine.resume();
+                        Feedback.toast(UiProbeService.this, "继续回放");
+                    } else {
+                        replayEngine.pause();
+                        Feedback.toast(UiProbeService.this, "已暂停回放");
+                    }
+                }
+
+                @Override
+                public void onReplayStop() {
+                    if (replayEngine != null) {
+                        replayEngine.stopByUser();
+                    }
+                }
+            });
+        }
+        overlay.show();
+    }
+
+    private void openMain(String extra) {
+        Intent intent = new Intent(this, MainActivity.class);
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        if (extra != null) {
+            intent.putExtra(extra, true);
+        }
+        try {
+            startActivity(intent);
+        } catch (RuntimeException e) {
+            Feedback.toastLong(this, "无法打开界面，请手动打开 UI辅助测试");
+        }
+    }
+
     /** 从界面开始录制：需要无障碍服务在运行，悬浮窗权限另行校验。 */
     static boolean startRecording(android.content.Context context, Flow resumeDraft) {
         if (instance == null) {
             return false;
         }
-        RecordingSession.start(context, resumeDraft);
-        instance.overlay = new OverlayController(instance, instance::finishRecording);
-        instance.overlay.show();
+        instance.startRecordingInternal(resumeDraft);
         return true;
     }
 
+    private void startRecordingInternal(Flow resumeDraft) {
+        if (replayEngine != null && replayEngine.isRunning()) {
+            Feedback.toast(this, "回放进行中，先停止回放再录制");
+            return;
+        }
+        RecordingSession.start(this, resumeDraft);
+        ensureOverlay();
+        Feedback.toast(this, resumeDraft != null
+                ? "继续录制，切到目标应用操作" : "开始录制，切到目标应用操作");
+    }
+
+    /** 录制结束：转待保存并打开命名对话框，不直接入库。 */
     private void finishRecording() {
-        Flow flow = RecordingSession.stop();
+        Flow flow = RecordingSession.stopForSave();
+        if (flow == null || flow.steps.isEmpty()) {
+            RecordingSession.clearPending(this);
+            Feedback.toastLong(this, "没有录到步骤，未保存");
+            return;
+        }
+        Feedback.toast(this, "录制结束，共 " + flow.steps.size() + " 步，请命名保存");
+        openMain(MainActivity.EXTRA_SAVE_RECORDING);
+    }
+
+    /** 冻结当前页探查：捕获一次后锁定，页面变化不再刷新。 */
+    private void freezeProbe() {
+        UiSnapshot.beginFreezeCapture();
+        capture();
+        UiSnapshot.freezeNow();
+        UiSnapshot.State state = UiSnapshot.state();
+        Feedback.toast(this, state.packageName.isEmpty()
+                ? "已冻结，但当前页没有可读控件"
+                : "已冻结探查：" + state.packageName + " · " + state.nodes.size() + " 个控件");
         if (overlay != null) {
-            overlay.hide();
-            overlay = null;
+            overlay.show();
         }
-        if (flow != null && !flow.steps.isEmpty()) {
-            java.util.List<Flow> flows = FlowStore.loadFlows(this);
-            flows.add(0, flow);
-            FlowStore.saveFlows(this, flows);
+    }
+
+    // ---------- 回放 ----------
+
+    private ReplayEngine replayEngine;
+    private String replayScheduleTaskId;
+
+    static boolean isReplaying() {
+        return instance != null && instance.replayEngine != null
+                && instance.replayEngine.isRunning();
+    }
+
+    /** 界面发起回放：steps 为已展开的启用步骤。 */
+    static boolean startReplay(String title, List<FlowStep> steps, Map<String, String> vars) {
+        if (instance == null) {
+            return false;
         }
-        Intent intent = new Intent(this, MainActivity.class);
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-        intent.putExtra(MainActivity.EXTRA_OPEN_FLOWS, true);
-        startActivity(intent);
+        return instance.startReplayInternal(title, steps, vars, null);
+    }
+
+    /** 定时任务发起回放：展开流程/工作流，密码变量会在回放中弹输入。 */
+    static boolean startScheduledReplay(android.content.Context context, ScheduleTask task) {
+        if (instance == null || isReplaying()) {
+            return false;
+        }
+        List<Flow> flows = FlowStore.loadFlows(context);
+        List<FlowStep> steps;
+        String title;
+        if (ScheduleTask.TARGET_WORKFLOW.equals(task.targetType)) {
+            Workflow target = null;
+            for (Workflow workflow : FlowStore.loadWorkflows(context)) {
+                if (workflow.id.equals(task.targetId)) {
+                    target = workflow;
+                    break;
+                }
+            }
+            if (target == null) {
+                return false;
+            }
+            steps = Workflow.expand(target, flows).steps;
+            title = target.name;
+        } else {
+            Flow target = null;
+            for (Flow flow : flows) {
+                if (flow.id.equals(task.targetId)) {
+                    target = flow;
+                    break;
+                }
+            }
+            if (target == null) {
+                return false;
+            }
+            steps = new ArrayList<>();
+            for (FlowStep step : target.steps) {
+                if (step.enabled) {
+                    steps.add(step);
+                }
+            }
+            title = target.name;
+        }
+        if (steps.isEmpty()) {
+            return false;
+        }
+        ScheduleManager.notify(context, "定时任务开始执行", "正在回放「" + title + "」");
+        return instance.startReplayInternal(title, steps, new HashMap<>(), task.id);
+    }
+
+    private boolean startReplayInternal(String title, List<FlowStep> steps,
+                                        Map<String, String> vars, String scheduleTaskId) {
+        if (replayEngine != null && replayEngine.isRunning()) {
+            Feedback.toast(this, "已有回放进行中");
+            return false;
+        }
+        if (RecordingSession.isRecording()) {
+            Feedback.toast(this, "录制进行中，先停止录制再回放");
+            return false;
+        }
+        ensureOverlay();
+        replayScheduleTaskId = scheduleTaskId;
+        replayEngine = new ReplayEngine(new ReplayEngine.Host() {
+            @Override
+            public List<AccessibilityNodeInfo> roots() {
+                ArrayList<AccessibilityNodeInfo> roots = new ArrayList<>();
+                AccessibilityNodeInfo active = getRootInActiveWindow();
+                if (active != null) {
+                    roots.add(active);
+                }
+                List<AccessibilityWindowInfo> windows = getWindows();
+                if (windows != null) {
+                    for (AccessibilityWindowInfo window : windows) {
+                        if (window.getType() == AccessibilityWindowInfo.TYPE_APPLICATION) {
+                            AccessibilityNodeInfo root = window.getRoot();
+                            if (root != null && root != active) {
+                                roots.add(root);
+                            }
+                        }
+                    }
+                }
+                return roots;
+            }
+
+            @Override
+            public boolean dispatchGesture(android.accessibilityservice.GestureDescription gesture,
+                                           GestureResultCallback callback) {
+                return UiProbeService.this.dispatchGesture(gesture, callback, handler);
+            }
+
+            @Override
+            public boolean globalBack() {
+                return performGlobalAction(GLOBAL_ACTION_BACK);
+            }
+
+            @Override
+            public boolean launchPackage(String packageName) {
+                Intent intent = getPackageManager().getLaunchIntentForPackage(packageName);
+                if (intent == null) {
+                    return false;
+                }
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                try {
+                    startActivity(intent);
+                    return true;
+                } catch (RuntimeException e) {
+                    return false;
+                }
+            }
+
+            @Override
+            public void onProgress(int index, int total, FlowStep step, String status) {
+                if (overlay != null) {
+                    overlay.setReplayState(index, total,
+                            FlowStep.actionLabel(step.action) + " · " + step.name,
+                            status, replayEngine != null && replayEngine.isPaused());
+                }
+            }
+
+            @Override
+            public void onFailurePrompt(FlowStep step, String reason,
+                                        ReplayEngine.Decision decision) {
+                Feedback.toastLong(UiProbeService.this, "回放暂停：" + reason);
+                if (overlay != null) {
+                    overlay.showFailurePrompt(step.name, reason, decision);
+                }
+            }
+
+            @Override
+            public void onVariablePrompt(String name, boolean password,
+                                         ReplayEngine.ValueCallback callback) {
+                if (overlay != null) {
+                    overlay.showVariablePrompt(name, password, callback);
+                } else {
+                    callback.onCancel();
+                }
+            }
+
+            @Override
+            public void onFinished(String replayTitle, List<String> lines, boolean allOk) {
+                FlowStore.saveReplayRecord(UiProbeService.this, replayTitle, lines);
+                if (overlay != null) {
+                    overlay.clearReplayState();
+                }
+                String summary = allOk
+                        ? "回放完成，全部 " + lines.size() + " 步成功"
+                        : "回放结束，有步骤未成功，详情见流程页";
+                Feedback.toastLong(UiProbeService.this, summary);
+                if (replayScheduleTaskId != null) {
+                    ScheduleTask marker = new ScheduleTask();
+                    marker.id = replayScheduleTaskId;
+                    ScheduleReceiver.recordResult(UiProbeService.this, marker,
+                            allOk ? "执行成功 · " + lines.size() + " 步" : "执行结束，有失败步");
+                    ScheduleManager.notify(UiProbeService.this,
+                            allOk ? "定时任务执行成功" : "定时任务执行结束",
+                            "「" + replayTitle + "」" + summary);
+                    replayScheduleTaskId = null;
+                }
+            }
+        });
+        Feedback.toast(this, "开始回放「" + title + "」，共 " + steps.size() + " 步");
+        replayEngine.start(title, steps, vars);
+        return true;
     }
 
     @Override
@@ -94,6 +374,8 @@ public final class UiProbeService extends AccessibilityService {
         if (resolver != null && resolver.activityInfo != null) {
             ignoredPackages.add(resolver.activityInfo.packageName);
         }
+        ensureOverlay();
+        ScheduleManager.rescheduleAll(this);
     }
 
     @Override
@@ -331,6 +613,7 @@ public final class UiProbeService extends AccessibilityService {
             failedShotKey = null;
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+                && !UiSnapshot.freezeState().isFrozen()
                 && UiSnapshot.needsScreenshot(key)
                 && !key.equals(shotKeyInFlight)
                 && !key.equals(failedShotKey)) {

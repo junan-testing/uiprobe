@@ -207,12 +207,12 @@ final class FlowJson {
         return s;
     }
 
-    private static String string(Map<?, ?> map, String key) {
+    static String string(Map<?, ?> map, String key) {
         Object value = map.get(key);
         return value instanceof String ? (String) value : "";
     }
 
-    private static long number(Map<?, ?> map, String key) {
+    static long number(Map<?, ?> map, String key) {
         return toLong(map.get(key));
     }
 
@@ -223,8 +223,133 @@ final class FlowJson {
         return 0L;
     }
 
+
+    // ---------- 工作流 / 定时任务 / 回放记录（v2.1.0） ----------
+
+    static String workflowsToJson(List<Workflow> workflows) {
+        StringBuilder out = new StringBuilder();
+        out.append("{\"version\":").append(FORMAT_VERSION).append(",\"workflows\":[");
+        for (int i = 0; i < workflows.size(); i++) {
+            if (i > 0) out.append(',');
+            Workflow w = workflows.get(i);
+            out.append('{');
+            appendString(out, "id", w.id).append(',');
+            appendString(out, "name", w.name).append(',');
+            out.append("\"createdAt\":").append(w.createdAt).append(',');
+            out.append("\"updatedAt\":").append(w.updatedAt).append(',');
+            out.append("\"flowIds\":[");
+            for (int j = 0; j < w.flowIds.size(); j++) {
+                if (j > 0) out.append(',');
+                appendQuoted(out, w.flowIds.get(j));
+            }
+            out.append("]}");
+        }
+        out.append("]}");
+        return out.toString();
+    }
+
+    static List<Workflow> workflowsFromJson(String json) {
+        ArrayList<Workflow> result = new ArrayList<>();
+        Object root = new Parser(json).parseValue();
+        if (root instanceof Map) {
+            Object list = ((Map<?, ?>) root).get("workflows");
+            if (list instanceof List) {
+                for (Object item : (List<?>) list) {
+                    if (!(item instanceof Map)) continue;
+                    Map<?, ?> map = (Map<?, ?>) item;
+                    Workflow w = new Workflow();
+                    w.id = string(map, "id");
+                    w.name = string(map, "name");
+                    w.createdAt = number(map, "createdAt");
+                    w.updatedAt = number(map, "updatedAt");
+                    Object ids = map.get("flowIds");
+                    if (ids instanceof List) {
+                        for (Object id : (List<?>) ids) {
+                            if (id instanceof String) w.flowIds.add((String) id);
+                        }
+                    }
+                    result.add(w);
+                }
+            }
+        }
+        return result;
+    }
+
+    static String schedulesToJson(List<ScheduleTask> tasks) {
+        StringBuilder out = new StringBuilder();
+        out.append("{\"version\":").append(FORMAT_VERSION).append(",\"schedules\":[");
+        for (int i = 0; i < tasks.size(); i++) {
+            if (i > 0) out.append(',');
+            ScheduleTask t = tasks.get(i);
+            out.append('{');
+            appendString(out, "id", t.id).append(',');
+            appendString(out, "targetType", t.targetType).append(',');
+            appendString(out, "targetId", t.targetId).append(',');
+            appendString(out, "targetName", t.targetName).append(',');
+            appendString(out, "mode", t.mode).append(',');
+            out.append("\"triggerAt\":").append(t.triggerAt).append(',');
+            out.append("\"hour\":").append(t.hour).append(',');
+            out.append("\"minute\":").append(t.minute).append(',');
+            out.append("\"intervalMinutes\":").append(t.intervalMinutes).append(',');
+            out.append("\"enabled\":").append(t.enabled).append(',');
+            out.append("\"createdAt\":").append(t.createdAt).append(',');
+            out.append("\"lastRunAt\":").append(t.lastRunAt).append(',');
+            appendString(out, "lastResult", t.lastResult);
+            out.append('}');
+        }
+        out.append("]}");
+        return out.toString();
+    }
+
+    static List<ScheduleTask> schedulesFromJson(String json) {
+        ArrayList<ScheduleTask> result = new ArrayList<>();
+        Object root = new Parser(json).parseValue();
+        if (root instanceof Map) {
+            Object list = ((Map<?, ?>) root).get("schedules");
+            if (list instanceof List) {
+                for (Object item : (List<?>) list) {
+                    if (!(item instanceof Map)) continue;
+                    Map<?, ?> map = (Map<?, ?>) item;
+                    ScheduleTask t = new ScheduleTask();
+                    t.id = string(map, "id");
+                    t.targetType = string(map, "targetType");
+                    t.targetId = string(map, "targetId");
+                    t.targetName = string(map, "targetName");
+                    t.mode = string(map, "mode");
+                    if (t.mode.isEmpty()) t.mode = ScheduleTask.MODE_ONCE;
+                    t.triggerAt = number(map, "triggerAt");
+                    t.hour = (int) number(map, "hour");
+                    t.minute = (int) number(map, "minute");
+                    t.intervalMinutes = (int) number(map, "intervalMinutes");
+                    if (t.intervalMinutes < 1) t.intervalMinutes = 60;
+                    t.enabled = !Boolean.FALSE.equals(map.get("enabled"));
+                    t.createdAt = number(map, "createdAt");
+                    t.lastRunAt = number(map, "lastRunAt");
+                    t.lastResult = string(map, "lastResult");
+                    result.add(t);
+                }
+            }
+        }
+        return result;
+    }
+
+    /** 回放记录：标题 + 时间 + 每步结果行，只保留最近一份。 */
+    static String replayRecordToJson(String title, long at, List<String> lines) {
+        StringBuilder out = new StringBuilder();
+        out.append('{');
+        appendString(out, "title", title).append(',');
+        out.append("\"at\":").append(at).append(',');
+        out.append("\"lines\":[");
+        for (int i = 0; i < lines.size(); i++) {
+            if (i > 0) out.append(',');
+            appendQuoted(out, lines.get(i));
+        }
+        out.append("]}");
+        return out.toString();
+    }
+
     /** 最小 JSON 解析器：对象 / 数组 / 字符串 / 数字 / 布尔 / null。 */
-    private static final class Parser {
+    static final class Parser {
         private final String text;
         private int pos;
 

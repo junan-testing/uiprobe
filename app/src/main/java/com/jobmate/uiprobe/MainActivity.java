@@ -14,6 +14,8 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.app.AlertDialog;
+import android.app.DatePickerDialog;
+import android.app.TimePickerDialog;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
@@ -30,6 +32,8 @@ import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.Switch;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
@@ -39,6 +43,9 @@ import android.widget.Toast;
 
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Calendar;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
@@ -46,6 +53,13 @@ import java.util.UUID;
 
 public final class MainActivity extends Activity {
     static final String EXTRA_OPEN_FLOWS = "open_flows";
+    static final String EXTRA_OPEN_PROBE = "open_probe";
+    static final String EXTRA_SAVE_RECORDING = "save_recording";
+    static final String EXTRA_OPEN_WORKFLOWS = "open_workflows";
+
+    private static final int TAB_PROBE = 0;
+    private static final int TAB_FLOW = 1;
+    private static final int TAB_WORKFLOW = 2;
 
     private static final int WEIGHT_REGULAR = 0;
     private static final int WEIGHT_MEDIUM = 1;
@@ -71,7 +85,18 @@ public final class MainActivity extends Activity {
     private View flowView;
     private Button probeTabButton;
     private Button flowTabButton;
+    private Button workflowTabButton;
+    private int currentTab = TAB_PROBE;
     private boolean showingFlows;
+    private LinearLayout frozenBanner;
+    private TextView frozenText;
+    private LinearLayout statusCards;
+    private final ArrayList<Workflow> workflows = new ArrayList<>();
+    private Workflow openWorkflow;
+    private int workflowSegment;
+    private String pendingPermission;
+    private Runnable undoAction;
+    private boolean saveDialogShowing;
     private final ArrayList<Flow> flows = new ArrayList<>();
     private Flow openFlow;
     private final Flow.History history = new Flow.History();
@@ -84,19 +109,30 @@ public final class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         configureWindow();
         setContentView(buildContent());
-        if (getIntent() != null && getIntent().getBooleanExtra(EXTRA_OPEN_FLOWS, false)) {
-            showTab(true);
+        handleIntent(getIntent());
+    }
+
+    private void handleIntent(Intent intent) {
+        if (intent == null) {
+            return;
         }
-        maybeShowPermissionGuide();
+        if (intent.getBooleanExtra(EXTRA_OPEN_FLOWS, false)) {
+            showTab(TAB_FLOW);
+        } else if (intent.getBooleanExtra(EXTRA_OPEN_WORKFLOWS, false)) {
+            showTab(TAB_WORKFLOW);
+        } else if (intent.getBooleanExtra(EXTRA_OPEN_PROBE, false)) {
+            showTab(TAB_PROBE);
+        }
+        if (intent.getBooleanExtra(EXTRA_SAVE_RECORDING, false)) {
+            uiHandler.post(this::maybeShowSaveRecordingDialog);
+        }
     }
 
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
-        if (intent != null && intent.getBooleanExtra(EXTRA_OPEN_FLOWS, false)) {
-            showTab(true);
-        }
+        handleIntent(intent);
     }
 
     @Override
@@ -105,8 +141,12 @@ public final class MainActivity extends Activity {
         UiSnapshot.attach(this);
         updateServiceStatus();
         render(UiSnapshot.state());
-        if (showingFlows) {
+        checkPendingPermission();
+        maybeShowSaveRecordingDialog();
+        if (currentTab == TAB_FLOW) {
             rebuildFlowView();
+        } else if (currentTab == TAB_WORKFLOW) {
+            rebuildWorkflowView();
         }
     }
 
@@ -146,40 +186,86 @@ public final class MainActivity extends Activity {
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(getColor(R.color.ui_bg));
 
+        FrameLayout frame = new FrameLayout(this);
         contentFrame = new FrameLayout(this);
         probeView = buildProbeContent();
         contentFrame.addView(probeView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        root.addView(contentFrame, new LinearLayout.LayoutParams(
+        frame.addView(contentFrame, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        undoBar = buildUndoBar();
+        FrameLayout.LayoutParams undoParams = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM);
+        undoParams.setMargins(dp(16), 0, dp(16), dp(16));
+        frame.addView(undoBar, undoParams);
+        root.addView(frame, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         LinearLayout tabBar = new LinearLayout(this);
         tabBar.setOrientation(LinearLayout.HORIZONTAL);
         tabBar.setBackgroundColor(getColor(R.color.ui_card));
-        tabBar.setPadding(dp(24), dp(8), dp(24), dp(10));
-        probeTabButton = makeButton();
-        probeTabButton.setText("探查");
-        probeTabButton.setOnClickListener(v -> showTab(false));
-        flowTabButton = makeButton();
-        flowTabButton.setText("流程");
-        flowTabButton.setOnClickListener(v -> showTab(true));
+        tabBar.setPadding(dp(16), dp(8), dp(16), dp(10));
+        probeTabButton = tabButton("探查", TAB_PROBE);
+        flowTabButton = tabButton("流程", TAB_FLOW);
+        workflowTabButton = tabButton("工作流", TAB_WORKFLOW);
         tabBar.addView(probeTabButton, new LinearLayout.LayoutParams(0, dp(44), 1f));
-        LinearLayout.LayoutParams flowTabParams = new LinearLayout.LayoutParams(0, dp(44), 1f);
-        flowTabParams.setMarginStart(dp(12));
-        tabBar.addView(flowTabButton, flowTabParams);
+        LinearLayout.LayoutParams flowParams = new LinearLayout.LayoutParams(0, dp(44), 1f);
+        flowParams.setMarginStart(dp(8));
+        tabBar.addView(flowTabButton, flowParams);
+        LinearLayout.LayoutParams workflowParams = new LinearLayout.LayoutParams(0, dp(44), 1f);
+        workflowParams.setMarginStart(dp(8));
+        tabBar.addView(workflowTabButton, workflowParams);
         root.addView(tabBar);
         styleTabs();
         return root;
     }
 
-    private void showTab(boolean flowsTab) {
-        showingFlows = flowsTab;
-        if (flowsTab) {
+    private Button tabButton(String label, int tab) {
+        Button button = makeButton();
+        button.setText(label);
+        button.setOnClickListener(v -> showTab(tab));
+        return button;
+    }
+
+    private LinearLayout buildUndoBar() {
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(dp(16), dp(8), dp(8), dp(8));
+        bar.setBackground(round(getColor(R.color.ui_text), 16));
+        bar.setElevation(dp(6));
+        TextView label = text("", 14, R.color.ui_bg, WEIGHT_REGULAR);
+        bar.addView(label, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        Button undo = makeButton();
+        undo.setText("撤销");
+        stylePill(undo, true);
+        undo.setOnClickListener(v -> {
+            if (undoAction != null) {
+                undoAction.run();
+                undoAction = null;
+            }
+            hideUndoBar();
+        });
+        bar.addView(undo);
+        bar.setVisibility(View.GONE);
+        return bar;
+    }
+
+    private void showTab(int tab) {
+        currentTab = tab;
+        showingFlows = tab == TAB_FLOW;
+        if (tab == TAB_FLOW) {
             rebuildFlowView();
+        } else if (tab == TAB_WORKFLOW) {
+            rebuildWorkflowView();
         } else {
             contentFrame.removeAllViews();
             contentFrame.addView(probeView, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            updateServiceStatus();
+            render(UiSnapshot.state());
         }
         styleTabs();
     }
@@ -188,8 +274,9 @@ public final class MainActivity extends Activity {
         if (probeTabButton == null) {
             return;
         }
-        stylePill(probeTabButton, !showingFlows);
-        stylePill(flowTabButton, showingFlows);
+        stylePill(probeTabButton, currentTab == TAB_PROBE);
+        stylePill(flowTabButton, currentTab == TAB_FLOW);
+        stylePill(workflowTabButton, currentTab == TAB_WORKFLOW);
     }
 
     private View buildProbeContent() {
@@ -207,6 +294,34 @@ public final class MainActivity extends Activity {
         subtitle.setLineSpacing(0, 1.15f);
         root.addView(withTop(subtitle, 4));
 
+        // 状态卡片代替步骤引导（反馈 9）：绿勾=就绪，点未就绪直接开通
+        statusCards = new LinearLayout(this);
+        statusCards.setOrientation(LinearLayout.HORIZONTAL);
+        root.addView(withTop(statusCards, 14));
+
+        Button showOverlay = makeButton();
+        showOverlay.setText("显示悬浮窗，开始探查");
+        stylePill(showOverlay, true);
+        showOverlay.setOnClickListener(v -> showOverlayBall());
+        root.addView(withTop(showOverlay, 12));
+
+        frozenBanner = card();
+        frozenText = text("", 13, R.color.ui_text, WEIGHT_MEDIUM);
+        frozenBanner.addView(frozenText);
+        LinearLayout frozenActions = row();
+        Button clearFrozen = makeButton();
+        clearFrozen.setText("清除冻结");
+        stylePill(clearFrozen, false);
+        clearFrozen.setOnClickListener(v -> {
+            UiSnapshot.clearProbe();
+            toast("已清除冻结探查，恢复实时探查");
+            render(UiSnapshot.state());
+        });
+        frozenActions.addView(clearFrozen);
+        frozenBanner.addView(withTop(frozenActions, 8));
+        frozenBanner.setVisibility(View.GONE);
+        root.addView(withTop(frozenBanner, 12));
+
         LinearLayout infoCard = card();
         LinearLayout statusRow = row();
         statusDot = new View(this);
@@ -222,8 +337,8 @@ public final class MainActivity extends Activity {
 
         settingsButton = makeButton();
         settingsButton.setText(R.string.open_accessibility);
-        settingsButton.setOnClickListener(v ->
-                startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+        settingsButton.setOnClickListener(v -> ensureAccessibility(() ->
+                toast("无障碍已开启")));
         stylePill(settingsButton, true);
         statusRow.addView(settingsButton);
         infoCard.addView(statusRow);
@@ -363,7 +478,101 @@ public final class MainActivity extends Activity {
         countView.setText(getString(R.string.names_count, state.nodes.size()));
         copyAllButton.setEnabled(!state.nodes.isEmpty());
         copyAllButton.setAlpha(state.nodes.isEmpty() ? 0.35f : 1f);
-        emptyView.setText(hasPackage ? R.string.empty_page : R.string.empty_names);
+        emptyView.setText(hasPackage ? getString(R.string.empty_page)
+                : "还没有探查数据\n点上方「显示悬浮窗」，进目标应用页面后"
+                + "点悬浮球展开，选「冻结探查」锁定这一页");
+        FreezeState freeze = UiSnapshot.freezeState();
+        if (frozenBanner != null) {
+            frozenBanner.setVisibility(freeze.isFrozen() ? View.VISIBLE : View.GONE);
+            if (freeze.isFrozen()) {
+                frozenText.setText("已冻结探查 · " + freeze.frozenPackage() + " · "
+                        + new SimpleDateFormat("HH:mm:ss", Locale.CHINA)
+                        .format(new Date(freeze.frozenAt()))
+                        + "\n只显示这一页详情，页面变化不会刷新");
+            }
+        }
+        rebuildStatusCards();
+    }
+
+    /** 三张状态卡：无障碍 / 悬浮窗 / 后台白名单，点未就绪直接开通。 */
+    private void rebuildStatusCards() {
+        if (statusCards == null) {
+            return;
+        }
+        statusCards.removeAllViews();
+        boolean accessibility = isServiceEnabled();
+        boolean overlay = OverlayController.canDrawOverlays(this);
+        statusCards.addView(statusCard("无障碍", accessibility,
+                () -> ensureAccessibility(() -> toast("无障碍已开启"))),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout.LayoutParams mid = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        mid.setMarginStart(dp(8));
+        statusCards.addView(statusCard("悬浮窗", overlay,
+                () -> ensureOverlay(() -> toast("悬浮窗已允许"))), mid);
+        LinearLayout.LayoutParams right = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        right.setMarginStart(dp(8));
+        boolean battery = isIgnoringBatteryOptimizations();
+        statusCards.addView(statusCard("后台运行", battery, () -> {
+            if (battery) {
+                toast("已允许后台运行，定时与录制更可靠");
+            } else {
+                pendingPermission = "battery";
+                toastLong("请允许忽略电池优化，小米还需在应用设置里开自启动");
+                openBatterySettings();
+            }
+        }), right);
+    }
+
+    private View statusCard(String label, boolean ready, Runnable onClick) {
+        LinearLayout card = card();
+        card.setGravity(Gravity.CENTER);
+        ImageView icon = new ImageView(this);
+        icon.setImageResource(ready ? R.drawable.ic_check : R.drawable.ic_clock);
+        icon.setColorFilter(getColor(ready ? R.color.ui_green : R.color.ui_tertiary));
+        card.addView(icon, new LinearLayout.LayoutParams(dp(22), dp(22)));
+        TextView name = text(label, 13, R.color.ui_text, WEIGHT_MEDIUM);
+        name.setGravity(Gravity.CENTER);
+        card.addView(withTop(name, 4));
+        TextView state = text(ready ? "已就绪" : "点此开通", 11,
+                ready ? R.color.ui_green : R.color.ui_accent_text, WEIGHT_REGULAR);
+        state.setGravity(Gravity.CENTER);
+        card.addView(withTop(state, 2));
+        card.setContentDescription(label + (ready ? "已就绪" : "未开通，点此开通"));
+        card.setOnClickListener(v -> onClick.run());
+        return card;
+    }
+
+    private boolean isIgnoringBatteryOptimizations() {
+        android.os.PowerManager manager =
+                (android.os.PowerManager) getSystemService(Context.POWER_SERVICE);
+        return manager != null && manager.isIgnoringBatteryOptimizations(getPackageName());
+    }
+
+    private void openBatterySettings() {
+        try {
+            Intent intent = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    Uri.parse("package:" + getPackageName()));
+            startActivity(intent);
+        } catch (RuntimeException e) {
+            try {
+                startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+            } catch (RuntimeException ignored) {
+                toastLong("请到系统设置里允许本应用后台运行");
+            }
+        }
+    }
+
+    private void showOverlayBall() {
+        ensureAccessibility(() -> ensureOverlay(() -> {
+            if (UiProbeService.showOverlay()) {
+                toast("悬浮窗已显示，切到目标应用点悬浮球冻结探查");
+                moveTaskToBack(true);
+            } else {
+                toastLong("悬浮窗显示失败，请确认无障碍与悬浮窗都已开启");
+            }
+        }));
     }
 
     private void copyAll() {
@@ -490,6 +699,269 @@ public final class MainActivity extends Activity {
         return Math.round(value * getResources().getDisplayMetrics().density);
     }
 
+
+    // ---------- 通用反馈与情境化权限引导（反馈 1/9） ----------
+
+    private void toast(String message) {
+        Feedback.toast(this, message);
+    }
+
+    private void toastLong(String message) {
+        Feedback.toastLong(this, message);
+    }
+
+    /** 只在点到需要无障碍的功能时才引导；回来自动检测并提示成功。 */
+    private void ensureAccessibility(Runnable onReady) {
+        if (isServiceEnabled() && UiProbeService.isRunning()) {
+            onReady.run();
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("需要开启无障碍")
+                .setMessage("无障碍负责读取控件、记录动作和回放执行。开启后回来会自动检测。")
+                .setNegativeButton("先不用", (d, w) -> toast("未开启无障碍，探查与录制暂不可用"))
+                .setPositiveButton("去开启", (d, w) -> {
+                    pendingPermission = "accessibility";
+                    startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+                })
+                .show();
+    }
+
+    private void ensureOverlay(Runnable onReady) {
+        if (OverlayController.canDrawOverlays(this)) {
+            onReady.run();
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("需要允许悬浮窗")
+                .setMessage("悬浮球是探查冻结与录制控制入口。允许后回来会自动检测。")
+                .setNegativeButton("先不用", (d, w) -> toast("未允许悬浮窗，无法冻结探查与录制"))
+                .setPositiveButton("去允许", (d, w) -> {
+                    pendingPermission = "overlay";
+                    openOverlaySettings();
+                })
+                .show();
+    }
+
+    /** 从系统设置回来自动检测刚才申请的权限，成功/未成都有提示。 */
+    private void checkPendingPermission() {
+        if (pendingPermission == null) {
+            return;
+        }
+        String pending = pendingPermission;
+        pendingPermission = null;
+        switch (pending) {
+            case "accessibility":
+                toast(isServiceEnabled() ? "无障碍已开启，可以探查和录制了"
+                        : "无障碍还没开启，探查与录制暂不可用");
+                break;
+            case "overlay":
+                if (OverlayController.canDrawOverlays(this)) {
+                    UiProbeService.showOverlay();
+                    toast("悬浮窗已允许，悬浮球已显示");
+                } else {
+                    toast("悬浮窗还没允许，无法冻结探查与录制");
+                }
+                break;
+            case "battery":
+                toast(isIgnoringBatteryOptimizations()
+                        ? "已允许后台运行，定时与录制更可靠"
+                        : "后台运行还没放行，定时任务可能被系统延迟");
+                break;
+            case "exact_alarm":
+                toast(ScheduleManager.canExact(this)
+                        ? "精确闹钟已允许，定时将准时执行"
+                        : "未允许精确闹钟，定时可能延迟几分钟");
+                break;
+            default:
+                break;
+        }
+        updateServiceStatus();
+    }
+
+    /** Apple 风格操作表：图标+文字行，危险项红色。 */
+    private void showActionSheet(String title, String[] labels, int[] icons,
+                                 int dangerIndex, java.util.function.IntConsumer onPick) {
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(8), dp(4), dp(8), dp(8));
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(title)
+                .setView(content)
+                .setNegativeButton("取消", null)
+                .create();
+        for (int i = 0; i < labels.length; i++) {
+            final int index = i;
+            LinearLayout item = row();
+            item.setPadding(dp(12), dp(12), dp(12), dp(12));
+            item.setBackground(new RippleDrawable(
+                    ColorStateList.valueOf(getColor(R.color.ui_ripple_secondary)),
+                    round(getColor(R.color.ui_fill), 12), null));
+            ImageView icon = new ImageView(this);
+            icon.setImageResource(icons[i]);
+            icon.setColorFilter(index == dangerIndex ? 0xFFD70015
+                    : getColor(R.color.ui_accent_text));
+            item.addView(icon, new LinearLayout.LayoutParams(dp(22), dp(22)));
+            TextView label = text(labels[i], 15,
+                    index == dangerIndex ? R.color.ui_text : R.color.ui_text, WEIGHT_MEDIUM);
+            if (index == dangerIndex) {
+                label.setTextColor(0xFFD70015);
+            }
+            LinearLayout.LayoutParams labelParams = new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            labelParams.setMarginStart(dp(12));
+            item.addView(label, labelParams);
+            item.setContentDescription(labels[i]);
+            item.setOnClickListener(v -> {
+                dialog.dismiss();
+                onPick.accept(index);
+            });
+            content.addView(withTop(item, i == 0 ? 0 : 6));
+        }
+        dialog.show();
+    }
+
+    /** 可见的「…」菜单按钮（反馈 7：不能只靠长按）。 */
+    private ImageView moreButton(String description, View.OnClickListener listener) {
+        ImageView button = new ImageView(this);
+        button.setImageResource(R.drawable.ic_more);
+        button.setColorFilter(getColor(R.color.ui_secondary));
+        button.setContentDescription(description);
+        button.setPadding(dp(10), dp(10), dp(10), dp(10));
+        button.setBackground(new RippleDrawable(
+                ColorStateList.valueOf(getColor(R.color.ui_ripple_secondary)),
+                circle(getColor(R.color.ui_fill)), null));
+        button.setOnClickListener(listener);
+        button.setLayoutParams(new LinearLayout.LayoutParams(dp(44), dp(44)));
+        return button;
+    }
+
+    // ---------- 录制结束命名保存（反馈 6） ----------
+
+    private void maybeShowSaveRecordingDialog() {
+        Flow pending = RecordingSession.pendingFlow();
+        if (pending == null || saveDialogShowing || isFinishing()) {
+            return;
+        }
+        saveDialogShowing = true;
+        String defaultName = "流程-" + new SimpleDateFormat("MMdd-HHmm", Locale.CHINA)
+                .format(new Date());
+        EditText input = editText(defaultName);
+        input.setSelectAllOnFocus(true);
+        LinearLayout wrapper = new LinearLayout(this);
+        wrapper.setOrientation(LinearLayout.VERTICAL);
+        wrapper.setPadding(dp(20), dp(8), dp(20), 0);
+        wrapper.addView(text("录了 " + pending.steps.size() + " 步，给这个流程起个名字",
+                13, R.color.ui_secondary, WEIGHT_REGULAR));
+        wrapper.addView(withTop(input, 8));
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("保存流程")
+                .setView(wrapper)
+                .setCancelable(false)
+                .setNegativeButton("放弃", (d, w) -> {
+                    saveDialogShowing = false;
+                    new AlertDialog.Builder(this)
+                            .setTitle("放弃这次录制？")
+                            .setMessage("「" + pending.steps.size() + " 步」将被丢弃，无法恢复。")
+                            .setNegativeButton("取消", (d2, w2) -> maybeShowSaveRecordingDialog())
+                            .setPositiveButton("放弃", (d2, w2) -> {
+                                RecordingSession.clearPending(this);
+                                toast("已放弃这次录制");
+                                showTab(TAB_FLOW);
+                            })
+                            .show();
+                })
+                .setNeutralButton("继续录制", (d, w) -> {
+                    saveDialogShowing = false;
+                    Flow resume = RecordingSession.takePendingForResume();
+                    toast("继续录制");
+                    startRecordingFlow(resume);
+                })
+                .setPositiveButton("保存", (d, w) -> {
+                    saveDialogShowing = false;
+                    String name = input.getText().toString().trim();
+                    pending.name = name.isEmpty() ? defaultName : name;
+                    pending.touch();
+                    flows.clear();
+                    flows.addAll(FlowStore.loadFlows(this));
+                    flows.add(0, pending);
+                    saveFlows();
+                    RecordingSession.clearPending(this);
+                    openFlow = pending;
+                    toast("已保存流程「" + pending.name + "」");
+                    showTab(TAB_FLOW);
+                })
+                .create();
+        dialog.setOnDismissListener(d -> saveDialogShowing = false);
+        dialog.show();
+    }
+
+    // ---------- 回放发起 ----------
+
+    /** 回放前收集变量（含密码掩码），确认后切后台执行，悬浮窗显示进度。 */
+    private void startReplay(String title, java.util.List<FlowStep> steps) {
+        if (steps.isEmpty()) {
+            toastLong("没有可回放的步骤（步骤可能都被禁用了）");
+            return;
+        }
+        ensureAccessibility(() -> ensureOverlay(() -> {
+            java.util.List<String> vars = ReplayLogic.neededVariables(steps);
+            if (vars.isEmpty()) {
+                launchReplay(title, steps, new HashMap<>());
+                return;
+            }
+            LinearLayout content = new LinearLayout(this);
+            content.setOrientation(LinearLayout.VERTICAL);
+            content.setPadding(dp(20), dp(8), dp(20), 0);
+            content.addView(text("回放需要输入以下变量，只用于本次回放、不保存",
+                    13, R.color.ui_secondary, WEIGHT_REGULAR));
+            Map<String, EditText> inputs = new HashMap<>();
+            for (String name : vars) {
+                content.addView(withTop(text("${" + name + "}", 13,
+                        R.color.ui_secondary, WEIGHT_REGULAR), 12));
+                EditText input = editText("");
+                if ("password".equals(name)) {
+                    input.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+                            | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+                }
+                inputs.put(name, input);
+                content.addView(withTop(input, 4));
+            }
+            new AlertDialog.Builder(this)
+                    .setTitle("回放「" + title + "」")
+                    .setView(content)
+                    .setNegativeButton("取消", (d, w) -> toast("已取消回放"))
+                    .setPositiveButton("开始回放", (d, w) -> {
+                        Map<String, String> values = new HashMap<>();
+                        for (Map.Entry<String, EditText> entry : inputs.entrySet()) {
+                            values.put(entry.getKey(), entry.getValue().getText().toString());
+                        }
+                        launchReplay(title, steps, values);
+                    })
+                    .show();
+        }));
+    }
+
+    private void launchReplay(String title, java.util.List<FlowStep> steps,
+                              Map<String, String> values) {
+        if (UiProbeService.startReplay(title, steps, values)) {
+            toast("开始回放「" + title + "」，悬浮窗可暂停/停止");
+            moveTaskToBack(true);
+        } else {
+            toastLong("回放启动失败：请确认无障碍已开启且没有回放/录制进行中");
+        }
+    }
+
+    private java.util.List<FlowStep> enabledSteps(Flow flow) {
+        ArrayList<FlowStep> result = new ArrayList<>();
+        for (FlowStep step : flow.steps) {
+            if (step.enabled) {
+                result.add(step);
+            }
+        }
+        return result;
+    }
+
     // ---------- 流程页签 ----------
 
     private void rebuildFlowView() {
@@ -562,6 +1034,7 @@ public final class MainActivity extends Activity {
             stylePill(discard, false);
             discard.setOnClickListener(v -> {
                 FlowStore.clearDraft(this);
+                toast("已丢弃录制草稿");
                 rebuildFlowView();
             });
             LinearLayout.LayoutParams discardParams = new LinearLayout.LayoutParams(
@@ -583,14 +1056,15 @@ public final class MainActivity extends Activity {
                 button.setText("开启无障碍");
                 stylePill(button, true);
                 button.setOnClickListener(v ->
-                        startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+                        ensureAccessibility(() -> toast("无障碍已开启")));
                 actions.addView(button);
             }
             if (!OverlayController.canDrawOverlays(this)) {
                 Button button = makeButton();
                 button.setText("开启悬浮窗");
                 stylePill(button, true);
-                button.setOnClickListener(v -> openOverlaySettings());
+                button.setOnClickListener(v ->
+                        ensureOverlay(() -> toast("悬浮窗已允许")));
                 LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.WRAP_CONTENT,
                         ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -604,7 +1078,7 @@ public final class MainActivity extends Activity {
         if (flows.isEmpty()) {
             LinearLayout empty = card();
             TextView emptyText = text("还没有流程\n点「开始录制」，切到目标应用操作，"
-                    + "悬浮窗点停止即可生成流程。", 14, R.color.ui_secondary, WEIGHT_REGULAR);
+                    + "悬浮球点停止后命名保存。", 14, R.color.ui_secondary, WEIGHT_REGULAR);
             emptyText.setGravity(Gravity.CENTER);
             emptyText.setLineSpacing(0, 1.2f);
             empty.addView(emptyText);
@@ -613,7 +1087,12 @@ public final class MainActivity extends Activity {
 
         for (Flow flow : flows) {
             LinearLayout item = card();
-            item.addView(text(flow.name, 16, R.color.ui_text, WEIGHT_MEDIUM));
+            LinearLayout titleRow = row();
+            titleRow.addView(text(flow.name, 16, R.color.ui_text, WEIGHT_MEDIUM),
+                    new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            titleRow.addView(moreButton("流程「" + flow.name + "」的更多操作",
+                    v -> showFlowMenu(flow)));
+            item.addView(titleRow);
             String meta = flow.steps.size() + " 步"
                     + (flow.targetPackage.isEmpty() ? "" : " · " + flow.targetPackage)
                     + " · " + formatTime(flow.updatedAt);
@@ -635,48 +1114,85 @@ public final class MainActivity extends Activity {
     }
 
     private void showFlowMenu(Flow flow) {
-        String[] items = {"重命名", "复制", "导出 JSON", "删除"};
-        new AlertDialog.Builder(this)
-                .setTitle(flow.name)
-                .setItems(items, (dialog, which) -> {
-                    switch (which) {
-                        case 0:
-                            promptText("重命名流程", flow.name, value -> {
-                                flow.name = value;
-                                flow.touch();
-                                saveFlows();
-                                rebuildFlowView();
-                            });
-                            break;
-                        case 1: {
-                            Flow copy = flow.copy();
-                            copy.id = UUID.randomUUID().toString();
-                            copy.name = flow.name + " 副本";
-                            copy.createdAt = System.currentTimeMillis();
-                            copy.touch();
-                            flows.add(0, copy);
+        String[] labels = {"回放", "设定时任务", "重命名", "复制", "导出 JSON", "删除"};
+        int[] icons = {R.drawable.ic_play, R.drawable.ic_clock, R.drawable.ic_edit,
+                R.drawable.ic_copy, R.drawable.ic_share, R.drawable.ic_clear};
+        showActionSheet(flow.name, labels, icons, 5, which -> {
+            switch (which) {
+                case 0:
+                    startReplay(flow.name, enabledSteps(flow));
+                    break;
+                case 1:
+                    showScheduleDialog(ScheduleTask.TARGET_FLOW, flow.id, flow.name);
+                    break;
+                case 2:
+                    promptText("重命名流程", flow.name, value -> {
+                        if (!value.isEmpty()) {
+                            flow.name = value;
+                            flow.touch();
                             saveFlows();
+                            toast("已重命名为「" + value + "」");
                             rebuildFlowView();
-                            break;
                         }
-                        case 2:
-                            exportFlow(flow);
-                            break;
-                        default:
-                            new AlertDialog.Builder(this)
-                                    .setTitle("删除流程？")
-                                    .setMessage("「" + flow.name + "」将被删除，无法恢复。")
-                                    .setNegativeButton("取消", null)
-                                    .setPositiveButton("删除", (d, w) -> {
-                                        flows.remove(flow);
-                                        if (openFlow == flow) {
-                                            openFlow = null;
-                                        }
-                                        saveFlows();
-                                        rebuildFlowView();
-                                    })
-                                    .show();
+                    });
+                    break;
+                case 3: {
+                    Flow copy = flow.copy();
+                    copy.id = UUID.randomUUID().toString();
+                    copy.name = flow.name + " 副本";
+                    copy.createdAt = System.currentTimeMillis();
+                    copy.touch();
+                    flows.add(0, copy);
+                    saveFlows();
+                    toast("已复制为「" + copy.name + "」");
+                    rebuildFlowView();
+                    break;
+                }
+                case 4:
+                    exportFlow(flow);
+                    break;
+                default:
+                    deleteFlow(flow);
+            }
+        });
+    }
+
+    private void deleteFlow(Flow flow) {
+        java.util.List<Workflow> referencing =
+                Workflow.referencing(flow.id, FlowStore.loadWorkflows(this));
+        if (!referencing.isEmpty()) {
+            StringBuilder names = new StringBuilder();
+            for (Workflow workflow : referencing) {
+                if (names.length() > 0) {
+                    names.append("、");
+                }
+                names.append("「").append(workflow.name).append("」");
+            }
+            new AlertDialog.Builder(this)
+                    .setTitle("不能删除这个流程")
+                    .setMessage("它被工作流 " + names + " 引用。先到工作流里移除引用，再删除。")
+                    .setPositiveButton("知道了", null)
+                    .show();
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("删除流程？")
+                .setMessage("「" + flow.name + "」将被删除，删除后 5 秒内可撤销。")
+                .setNegativeButton("取消", null)
+                .setPositiveButton("删除", (d, w) -> {
+                    int index = flows.indexOf(flow);
+                    flows.remove(flow);
+                    if (openFlow == flow) {
+                        openFlow = null;
                     }
+                    saveFlows();
+                    rebuildFlowView();
+                    showUndoBar("已删除流程「" + flow.name + "」", () -> {
+                        flows.add(Math.max(0, Math.min(index, flows.size())), flow);
+                        saveFlows();
+                        toast("已恢复流程「" + flow.name + "」");
+                        rebuildFlowView();
+                    });
                 })
                 .show();
     }
@@ -695,11 +1211,28 @@ public final class MainActivity extends Activity {
         });
         header.addView(back);
         header.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
+        Button replay = makeButton();
+        replay.setText("回放");
+        stylePill(replay, true);
+        replay.setOnClickListener(v -> startReplay(flow.name, enabledSteps(flow)));
+        header.addView(replay);
+        Button schedule = makeButton();
+        schedule.setText("定时");
+        stylePill(schedule, false);
+        schedule.setOnClickListener(v ->
+                showScheduleDialog(ScheduleTask.TARGET_FLOW, flow.id, flow.name));
+        LinearLayout.LayoutParams scheduleParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        scheduleParams.setMarginStart(dp(8));
+        header.addView(schedule, scheduleParams);
         Button export = makeButton();
         export.setText("导出");
         stylePill(export, false);
         export.setOnClickListener(v -> exportFlow(flow));
-        header.addView(export);
+        LinearLayout.LayoutParams exportParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        exportParams.setMarginStart(dp(8));
+        header.addView(export, exportParams);
         page.addView(header);
 
         TextView title = text(flow.name, 24, R.color.ui_text, WEIGHT_BOLD);
@@ -712,7 +1245,7 @@ public final class MainActivity extends Activity {
         page.addView(withTop(title, 10));
         page.addView(withTop(text(flow.steps.size() + " 步"
                         + (flow.targetPackage.isEmpty() ? "" : " · " + flow.targetPackage)
-                        + " · 长按拖动手柄排序，点步骤编辑定位",
+                        + " · 点步骤编辑定位，拖动手柄排序，点 … 更多操作",
                 12, R.color.ui_secondary, WEIGHT_REGULAR), 4));
 
         LinearLayout stepsBox = new LinearLayout(this);
@@ -728,35 +1261,7 @@ public final class MainActivity extends Activity {
         addStep.setOnClickListener(v -> showAddStepDialog(flow));
         page.addView(withTop(addStep, 16));
 
-        FrameLayout frame = new FrameLayout(this);
-        frame.addView(scrollPage(page), new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        undoBar = new LinearLayout(this);
-        undoBar.setOrientation(LinearLayout.HORIZONTAL);
-        undoBar.setGravity(Gravity.CENTER_VERTICAL);
-        undoBar.setPadding(dp(16), dp(8), dp(8), dp(8));
-        undoBar.setBackground(round(getColor(R.color.ui_text), 16));
-        TextView undoText = text("已修改步骤顺序", 14, R.color.ui_bg, WEIGHT_REGULAR);
-        undoBar.addView(undoText, new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        Button undoButton = makeButton();
-        undoButton.setText("撤销");
-        stylePill(undoButton, true);
-        undoButton.setOnClickListener(v -> {
-            if (history.undoInto(flow)) {
-                saveFlows();
-            }
-            hideUndoBar();
-            rebuildFlowView();
-        });
-        undoBar.addView(undoButton);
-        undoBar.setVisibility(View.GONE);
-        FrameLayout.LayoutParams undoParams = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.BOTTOM);
-        undoParams.setMargins(dp(16), 0, dp(16), dp(16));
-        frame.addView(undoBar, undoParams);
-        return frame;
+        return scrollPage(page);
     }
 
     private View buildStepCard(Flow flow, int index, LinearLayout stepsBox) {
@@ -775,6 +1280,8 @@ public final class MainActivity extends Activity {
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         nameParams.setMarginStart(dp(10));
         header.addView(name, nameParams);
+        header.addView(moreButton("步骤「" + step.name + "」的更多操作",
+                v -> showStepMenu(flow, index)));
         TextView handle = text("≡", 20, R.color.ui_tertiary, WEIGHT_REGULAR);
         handle.setGravity(Gravity.CENTER);
         handle.setContentDescription("拖动排序");
@@ -857,7 +1364,7 @@ public final class MainActivity extends Activity {
                                 flow.moveStep(index, target);
                                 saveFlows();
                                 rebuildFlowView();
-                                showUndoBar("已调整步骤顺序");
+                                showUndoBar("已调整步骤顺序", () -> { if (history.undoInto(flow)) { saveFlows(); } toast("已撤销排序"); rebuildFlowView(); });
                             }
                         }
                         return true;
@@ -869,10 +1376,11 @@ public final class MainActivity extends Activity {
         });
     }
 
-    private void showUndoBar(String message) {
+    private void showUndoBar(String message, Runnable action) {
         if (undoBar == null) {
             return;
         }
+        undoAction = action;
         ((TextView) undoBar.getChildAt(0)).setText(message);
         undoBar.setVisibility(View.VISIBLE);
         if (undoTimeout != null) {
@@ -912,10 +1420,13 @@ public final class MainActivity extends Activity {
                             break;
                         case "改名":
                             promptText("步骤名称", step.name, value -> {
-                                step.name = value;
-                                flow.touch();
-                                saveFlows();
-                                rebuildFlowView();
+                                if (!value.isEmpty()) {
+                                    step.name = value;
+                                    flow.touch();
+                                    saveFlows();
+                                    toast("已改名为「" + value + "」");
+                                    rebuildFlowView();
+                                }
                             });
                             break;
                         case "备注":
@@ -923,6 +1434,7 @@ public final class MainActivity extends Activity {
                                 step.note = value;
                                 flow.touch();
                                 saveFlows();
+                                toast(value.isEmpty() ? "已清除备注" : "已保存备注");
                                 rebuildFlowView();
                             });
                             break;
@@ -931,6 +1443,7 @@ public final class MainActivity extends Activity {
                             step.enabled = !step.enabled;
                             flow.touch();
                             saveFlows();
+                            toast(step.enabled ? "已启用该步" : "已禁用该步，回放时跳过");
                             rebuildFlowView();
                             break;
                         case "转为变量":
@@ -938,6 +1451,7 @@ public final class MainActivity extends Activity {
                                 step.inputText = FlowStep.toVariable(value);
                                 flow.touch();
                                 saveFlows();
+                                toast("已转为变量 " + step.inputText + "，回放时输入");
                                 rebuildFlowView();
                             });
                             break;
@@ -949,7 +1463,7 @@ public final class MainActivity extends Activity {
                                 flow.moveStep(index, target);
                                 saveFlows();
                                 rebuildFlowView();
-                                showUndoBar("已调整步骤顺序");
+                                showUndoBar("已调整步骤顺序", () -> { if (history.undoInto(flow)) { saveFlows(); } toast("已撤销排序"); rebuildFlowView(); });
                             }
                             break;
                         }
@@ -958,7 +1472,7 @@ public final class MainActivity extends Activity {
                             flow.removeStep(index);
                             saveFlows();
                             rebuildFlowView();
-                            showUndoBar("已删除步骤");
+                            showUndoBar("已删除步骤", () -> { if (history.undoInto(flow)) { saveFlows(); } toast("已恢复步骤"); rebuildFlowView(); });
                     }
                 })
                 .show();
@@ -1035,6 +1549,9 @@ public final class MainActivity extends Activity {
                     step.needsLocator = step.locatorValue.isEmpty();
                     flow.touch();
                     saveFlows();
+                    toast(step.needsLocator ? "定位内容为空，这一步仍需补定位"
+                            : "已保存定位：" + FlowStep.locatorModeLabel(step.locatorMode)
+                            + " · " + step.locatorValue);
                     rebuildFlowView();
                 })
                 .show();
@@ -1071,7 +1588,7 @@ public final class MainActivity extends Activity {
                     flow.touch();
                     saveFlows();
                     rebuildFlowView();
-                    showUndoBar("已添加步骤");
+                    showUndoBar("已添加步骤", () -> { if (history.undoInto(flow)) { saveFlows(); } toast("已撤销添加"); rebuildFlowView(); });
                 })
                 .show();
     }
@@ -1084,27 +1601,22 @@ public final class MainActivity extends Activity {
         share.putExtra(Intent.EXTRA_TEXT, json);
         try {
             startActivity(Intent.createChooser(share, "导出流程 JSON"));
+            toast("已打开导出，选择要分享到的应用");
         } catch (RuntimeException e) {
             copy("流程 JSON", json);
+            toast("没有可分享的应用，JSON 已复制到剪贴板");
         }
     }
 
     private void startRecordingFlow(Flow resumeDraft) {
-        if (!isServiceEnabled() || !UiProbeService.isRunning()) {
-            Toast.makeText(this, "请先开启无障碍服务", Toast.LENGTH_LONG).show();
-            startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
-            return;
-        }
-        if (!OverlayController.canDrawOverlays(this)) {
-            Toast.makeText(this, "请先允许悬浮窗", Toast.LENGTH_LONG).show();
-            openOverlaySettings();
-            return;
-        }
-        if (UiProbeService.startRecording(this, resumeDraft)) {
-            Toast.makeText(this, "录制中：切到目标应用操作，悬浮窗点停止结束",
-                    Toast.LENGTH_LONG).show();
-            moveTaskToBack(true);
-        }
+        ensureAccessibility(() -> ensureOverlay(() -> {
+            if (UiProbeService.startRecording(this, resumeDraft)) {
+                toast("录制中：切到目标应用操作，悬浮球点停止结束");
+                moveTaskToBack(true);
+            } else {
+                toastLong("录制启动失败，请确认无障碍服务正在运行");
+            }
+        }));
     }
 
     private void openOverlaySettings() {
@@ -1117,46 +1629,621 @@ public final class MainActivity extends Activity {
         }
     }
 
-    /** 首次三步权限引导：无障碍 → 悬浮窗 → 小米后台白名单，可跳过并说明降级。 */
-    private void maybeShowPermissionGuide() {
-        android.content.SharedPreferences prefs =
-                getSharedPreferences("uiprobe", MODE_PRIVATE);
-        if (prefs.getBoolean("guide_done", false)) {
-            return;
+    // ---------- 工作流页签（引用组合）与定时任务 ----------
+
+    private void rebuildWorkflowView() {
+        workflows.clear();
+        workflows.addAll(FlowStore.loadWorkflows(this));
+        flows.clear();
+        flows.addAll(FlowStore.loadFlows(this));
+        if (openWorkflow != null) {
+            Workflow refreshed = null;
+            for (Workflow workflow : workflows) {
+                if (workflow.id.equals(openWorkflow.id)) {
+                    refreshed = workflow;
+                    break;
+                }
+            }
+            openWorkflow = refreshed;
         }
-        prefs.edit().putBoolean("guide_done", true).apply();
-        showGuideStep(0);
+        View page = openWorkflow != null ? buildWorkflowDetail(openWorkflow)
+                : workflowSegment == 1 ? buildScheduleList() : buildWorkflowList();
+        contentFrame.removeAllViews();
+        contentFrame.addView(page, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
     }
 
-    private void showGuideStep(int step) {
-        String[] titles = {"第 1 步：开启无障碍服务", "第 2 步：允许悬浮窗",
-                "第 3 步：后台运行白名单"};
-        String[] messages = {
-                "无障碍服务负责读取控件并记录点击、输入等动作。跳过则只能查看界面，无法探查与录制。",
-                "悬浮窗是录制时的控制面板（暂停、撤销、停止）。跳过则无法开始录制，探查功能不受影响。",
-                "小米等系统会限制后台进程。建议在系统设置中允许本应用自启动，并把省电策略设为无限制，避免录制被杀。跳过可能导致录制中断（草稿会自动保存）。"};
-        AlertDialog.Builder builder = new AlertDialog.Builder(this)
-                .setTitle(titles[step])
-                .setMessage(messages[step])
-                .setNegativeButton("跳过", (dialog, which) -> {
-                    if (step < 2) {
-                        showGuideStep(step + 1);
-                    }
-                });
-        if (step == 0) {
-            builder.setPositiveButton("去开启", (dialog, which) -> {
-                startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
-                showGuideStep(1);
-            });
-        } else if (step == 1) {
-            builder.setPositiveButton("去允许", (dialog, which) -> {
-                openOverlaySettings();
-                showGuideStep(2);
-            });
-        } else {
-            builder.setPositiveButton("知道了", null);
+    private void saveWorkflows() {
+        FlowStore.saveWorkflows(this, workflows);
+    }
+
+    private LinearLayout segmentBar() {
+        LinearLayout tabs = new LinearLayout(this);
+        tabs.setOrientation(LinearLayout.HORIZONTAL);
+        tabs.setBackground(round(getColor(R.color.ui_fill), 12));
+        tabs.setPadding(dp(3), dp(3), dp(3), dp(3));
+        Button workflowTab = makeButton();
+        workflowTab.setText("工作流");
+        stylePill(workflowTab, workflowSegment == 0);
+        workflowTab.setOnClickListener(v -> {
+            workflowSegment = 0;
+            openWorkflow = null;
+            rebuildWorkflowView();
+        });
+        Button scheduleTab = makeButton();
+        scheduleTab.setText("定时任务");
+        stylePill(scheduleTab, workflowSegment == 1);
+        scheduleTab.setOnClickListener(v -> {
+            workflowSegment = 1;
+            openWorkflow = null;
+            rebuildWorkflowView();
+        });
+        tabs.addView(workflowTab, new LinearLayout.LayoutParams(0, dp(40), 1f));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, dp(40), 1f);
+        params.setMarginStart(dp(6));
+        tabs.addView(scheduleTab, params);
+        return tabs;
+    }
+
+    private View buildWorkflowList() {
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout header = row();
+        TextView title = text("工作流", 30, R.color.ui_text, WEIGHT_BOLD);
+        title.setLetterSpacing(-0.02f);
+        header.addView(title, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        Button create = makeButton();
+        create.setText("新建工作流");
+        stylePill(create, true);
+        create.setOnClickListener(v -> promptText("工作流名称", "工作流", value -> {
+            if (value.isEmpty()) {
+                toast("名称不能为空");
+                return;
+            }
+            Workflow workflow = new Workflow();
+            workflow.id = UUID.randomUUID().toString();
+            workflow.name = value;
+            workflow.createdAt = System.currentTimeMillis();
+            workflow.updatedAt = workflow.createdAt;
+            workflows.add(0, workflow);
+            saveWorkflows();
+            openWorkflow = workflow;
+            toast("已创建工作流「" + value + "」，添加要引用的流程吧");
+            rebuildWorkflowView();
+        }));
+        header.addView(create);
+        page.addView(header);
+        page.addView(withTop(text("把多个流程按顺序引用组合成一个大工作流，"
+                + "改源流程会自动同步", 14, R.color.ui_secondary, WEIGHT_REGULAR), 4));
+        page.addView(withTop(segmentBar(), 14));
+
+        if (workflows.isEmpty()) {
+            LinearLayout empty = card();
+            TextView emptyText = text("还没有工作流\n点「新建工作流」，再把同步、海投等流程"
+                    + "按顺序加进来，就能一键回放或定时执行。",
+                    14, R.color.ui_secondary, WEIGHT_REGULAR);
+            emptyText.setGravity(Gravity.CENTER);
+            emptyText.setLineSpacing(0, 1.2f);
+            empty.addView(emptyText);
+            page.addView(withTop(empty, 14));
         }
-        builder.show();
+        for (Workflow workflow : workflows) {
+            LinearLayout item = card();
+            LinearLayout titleRow = row();
+            titleRow.addView(text(workflow.name, 16, R.color.ui_text, WEIGHT_MEDIUM),
+                    new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            titleRow.addView(moreButton("工作流「" + workflow.name + "」的更多操作",
+                    v -> showWorkflowMenu(workflow)));
+            item.addView(titleRow);
+            String meta = workflow.flowIds.size() + " 个流程 · 共 "
+                    + Workflow.totalSteps(workflow, flows) + " 步 · "
+                    + formatTime(workflow.updatedAt);
+            TextView metaView = text(meta, 12, R.color.ui_secondary, WEIGHT_REGULAR);
+            metaView.setTypeface(Typeface.MONOSPACE);
+            item.addView(withTop(metaView, 4));
+            item.setOnClickListener(v -> {
+                openWorkflow = workflow;
+                rebuildWorkflowView();
+            });
+            item.setOnLongClickListener(v -> {
+                showWorkflowMenu(workflow);
+                return true;
+            });
+            page.addView(withTop(item, 12));
+        }
+        return scrollPage(page);
+    }
+
+    private void showWorkflowMenu(Workflow workflow) {
+        String[] labels = {"回放", "设定时任务", "重命名", "删除"};
+        int[] icons = {R.drawable.ic_play, R.drawable.ic_clock,
+                R.drawable.ic_edit, R.drawable.ic_clear};
+        showActionSheet(workflow.name, labels, icons, 3, which -> {
+            switch (which) {
+                case 0:
+                    replayWorkflow(workflow);
+                    break;
+                case 1:
+                    showScheduleDialog(ScheduleTask.TARGET_WORKFLOW, workflow.id, workflow.name);
+                    break;
+                case 2:
+                    promptText("重命名工作流", workflow.name, value -> {
+                        if (!value.isEmpty()) {
+                            workflow.name = value;
+                            workflow.touch();
+                            saveWorkflows();
+                            toast("已重命名为「" + value + "」");
+                            rebuildWorkflowView();
+                        }
+                    });
+                    break;
+                default:
+                    new AlertDialog.Builder(this)
+                            .setTitle("删除工作流？")
+                            .setMessage("「" + workflow.name + "」将被删除，"
+                                    + "引用的流程本身不受影响。删除后 5 秒内可撤销。")
+                            .setNegativeButton("取消", null)
+                            .setPositiveButton("删除", (d, w) -> {
+                                int index = workflows.indexOf(workflow);
+                                workflows.remove(workflow);
+                                if (openWorkflow == workflow) {
+                                    openWorkflow = null;
+                                }
+                                saveWorkflows();
+                                rebuildWorkflowView();
+                                showUndoBar("已删除工作流「" + workflow.name + "」", () -> {
+                                    workflows.add(Math.max(0,
+                                            Math.min(index, workflows.size())), workflow);
+                                    saveWorkflows();
+                                    toast("已恢复工作流「" + workflow.name + "」");
+                                    rebuildWorkflowView();
+                                });
+                            })
+                            .show();
+            }
+        });
+    }
+
+    private void replayWorkflow(Workflow workflow) {
+        Workflow.Expanded expanded = Workflow.expand(workflow, flows);
+        if (expanded.missingRefs > 0) {
+            toastLong("有 " + expanded.missingRefs + " 个引用流程已不存在，将跳过");
+        }
+        startReplay(workflow.name, expanded.steps);
+    }
+
+    private View buildWorkflowDetail(Workflow workflow) {
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout header = row();
+        Button back = makeButton();
+        back.setText("‹ 工作流");
+        stylePill(back, false);
+        back.setOnClickListener(v -> {
+            openWorkflow = null;
+            rebuildWorkflowView();
+        });
+        header.addView(back);
+        header.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
+        Button replay = makeButton();
+        replay.setText("回放");
+        stylePill(replay, true);
+        replay.setOnClickListener(v -> replayWorkflow(workflow));
+        header.addView(replay);
+        Button schedule = makeButton();
+        schedule.setText("定时");
+        stylePill(schedule, false);
+        schedule.setOnClickListener(v -> showScheduleDialog(
+                ScheduleTask.TARGET_WORKFLOW, workflow.id, workflow.name));
+        LinearLayout.LayoutParams scheduleParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        scheduleParams.setMarginStart(dp(8));
+        header.addView(schedule, scheduleParams);
+        page.addView(header);
+
+        TextView title = text(workflow.name, 24, R.color.ui_text, WEIGHT_BOLD);
+        page.addView(withTop(title, 10));
+        Workflow.Expanded expanded = Workflow.expand(workflow, flows);
+        page.addView(withTop(text(workflow.flowIds.size() + " 个引用流程 · 展开共 "
+                        + expanded.steps.size() + " 步"
+                        + (expanded.missingRefs > 0
+                        ? " · " + expanded.missingRefs + " 个引用已失效" : "")
+                        + " · 拖动手柄排序，点 … 移除",
+                12, R.color.ui_secondary, WEIGHT_REGULAR), 4));
+
+        if (workflow.flowIds.isEmpty()) {
+            LinearLayout empty = card();
+            TextView emptyText = text("还没有引用流程\n点下方「添加引用流程」，"
+                    + "把要串起来的流程按顺序加进来。",
+                    14, R.color.ui_secondary, WEIGHT_REGULAR);
+            emptyText.setGravity(Gravity.CENTER);
+            empty.addView(emptyText);
+            page.addView(withTop(empty, 14));
+        }
+        for (int i = 0; i < workflow.flowIds.size(); i++) {
+            page.addView(buildWorkflowRefCard(workflow, i));
+        }
+
+        Button add = makeButton();
+        add.setText("添加引用流程");
+        stylePill(add, true);
+        add.setOnClickListener(v -> showAddRefDialog(workflow));
+        page.addView(withTop(add, 16));
+        return scrollPage(page);
+    }
+
+    private View buildWorkflowRefCard(Workflow workflow, int index) {
+        String flowId = workflow.flowIds.get(index);
+        Flow flow = null;
+        for (Flow item : flows) {
+            if (item.id.equals(flowId)) {
+                flow = item;
+                break;
+            }
+        }
+        LinearLayout card = card();
+        LinearLayout header = row();
+        TextView number = text(String.valueOf(index + 1), 13, R.color.ui_accent_text,
+                WEIGHT_BOLD);
+        number.setGravity(Gravity.CENTER);
+        number.setBackground(circle(getColor(R.color.ui_fill)));
+        header.addView(number, new LinearLayout.LayoutParams(dp(26), dp(26)));
+        String name = flow == null ? "已失效的引用" : flow.name;
+        LinearLayout.LayoutParams nameParams = new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        nameParams.setMarginStart(dp(10));
+        header.addView(text(name, 15, R.color.ui_text, WEIGHT_MEDIUM), nameParams);
+        final Flow target = flow;
+        header.addView(moreButton("引用「" + name + "」的更多操作", v -> {
+            String[] labels = target == null
+                    ? new String[]{"移除引用"}
+                    : new String[]{"打开流程", "上移", "下移", "移除引用"};
+            int[] icons = target == null
+                    ? new int[]{R.drawable.ic_clear}
+                    : new int[]{R.drawable.ic_open, R.drawable.ic_undo,
+                    R.drawable.ic_skip, R.drawable.ic_clear};
+            showActionSheet(name, labels, icons, labels.length - 1, which -> {
+                String label = labels[which];
+                switch (label) {
+                    case "打开流程":
+                        openFlow = target;
+                        showTab(TAB_FLOW);
+                        break;
+                    case "上移":
+                    case "下移": {
+                        int to = "上移".equals(label) ? index - 1 : index + 1;
+                        if (to >= 0 && to < workflow.flowIds.size()) {
+                            workflow.moveRef(index, to);
+                            saveWorkflows();
+                            toast("已调整引用顺序");
+                            rebuildWorkflowView();
+                        } else {
+                            toast("已经到头了");
+                        }
+                        break;
+                    }
+                    default:
+                        workflow.flowIds.remove(index);
+                        workflow.touch();
+                        saveWorkflows();
+                        toast("已移除引用「" + name + "」，流程本身未删除");
+                        rebuildWorkflowView();
+                }
+            });
+        }));
+        TextView handle = text("≡", 20, R.color.ui_tertiary, WEIGHT_REGULAR);
+        handle.setGravity(Gravity.CENTER);
+        handle.setContentDescription("拖动排序");
+        header.addView(handle, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        card.addView(header);
+        String meta = flow == null ? "源流程已被删除，点 … 移除这个引用"
+                : flow.steps.size() + " 步 · 引用（改源流程自动同步）";
+        card.addView(withTop(text(meta, 12, R.color.ui_secondary, WEIGHT_REGULAR), 4));
+        attachRefDragHandle(handle, card, workflow, index);
+        return withTop(card, 10);
+    }
+
+    private void attachRefDragHandle(View handle, View card, Workflow workflow, int index) {
+        handle.setOnTouchListener(new View.OnTouchListener() {
+            private float startY;
+            private boolean dragging;
+
+            @Override
+            public boolean onTouch(View v, MotionEvent event) {
+                switch (event.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        startY = event.getRawY();
+                        dragging = false;
+                        v.getParent().requestDisallowInterceptTouchEvent(true);
+                        return true;
+                    case MotionEvent.ACTION_MOVE: {
+                        float dy = event.getRawY() - startY;
+                        if (!dragging && Math.abs(dy) > dp(8)) {
+                            dragging = true;
+                            card.setElevation(dp(8));
+                        }
+                        if (dragging) {
+                            card.setTranslationY(dy);
+                        }
+                        return true;
+                    }
+                    case MotionEvent.ACTION_UP:
+                    case MotionEvent.ACTION_CANCEL: {
+                        float dy = event.getRawY() - startY;
+                        card.setTranslationY(0);
+                        card.setElevation(0);
+                        if (dragging) {
+                            int cardHeight = Math.max(1, card.getHeight() + dp(10));
+                            int target = index + Math.round(dy / cardHeight);
+                            target = Math.max(0,
+                                    Math.min(workflow.flowIds.size() - 1, target));
+                            if (target != index) {
+                                workflow.moveRef(index, target);
+                                saveWorkflows();
+                                toast("已调整引用顺序");
+                                rebuildWorkflowView();
+                            }
+                        }
+                        return true;
+                    }
+                    default:
+                        return false;
+                }
+            }
+        });
+    }
+
+    private void showAddRefDialog(Workflow workflow) {
+        if (flows.isEmpty()) {
+            toastLong("还没有流程，先到流程页录一个");
+            return;
+        }
+        String[] labels = new String[flows.size()];
+        int[] icons = new int[flows.size()];
+        for (int i = 0; i < flows.size(); i++) {
+            labels[i] = flows.get(i).name + "（" + flows.get(i).steps.size() + " 步）";
+            icons[i] = R.drawable.ic_flow;
+        }
+        showActionSheet("添加引用流程", labels, icons, -1, which -> {
+            Flow flow = flows.get(which);
+            if (Workflow.wouldCycle(workflow, flow.id)) {
+                toastLong("不能引用自己，会形成循环");
+                return;
+            }
+            workflow.flowIds.add(flow.id);
+            workflow.touch();
+            saveWorkflows();
+            toast("已引用「" + flow.name + "」，排在第 " + workflow.flowIds.size() + " 位");
+            rebuildWorkflowView();
+        });
+    }
+
+    // ---------- 定时任务 ----------
+
+    private View buildScheduleList() {
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        TextView title = text("定时任务", 30, R.color.ui_text, WEIGHT_BOLD);
+        title.setLetterSpacing(-0.02f);
+        page.addView(title);
+        page.addView(withTop(text("到时自动回放流程或工作流；"
+                + "在流程/工作流详情点「定时」创建", 14, R.color.ui_secondary,
+                WEIGHT_REGULAR), 4));
+        page.addView(withTop(segmentBar(), 14));
+
+        if (!ScheduleManager.canExact(this)) {
+            LinearLayout banner = card();
+            banner.addView(text("精确闹钟未允许", 15, R.color.ui_text, WEIGHT_MEDIUM));
+            banner.addView(withTop(text("定时可能延迟几分钟执行。允许后回来会自动检测。",
+                    13, R.color.ui_secondary, WEIGHT_REGULAR), 4));
+            Button button = makeButton();
+            button.setText("去允许精确闹钟");
+            stylePill(button, true);
+            button.setOnClickListener(v -> {
+                pendingPermission = "exact_alarm";
+                try {
+                    startActivity(new Intent(
+                            Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                            Uri.parse("package:" + getPackageName())));
+                } catch (RuntimeException e) {
+                    toastLong("请到系统设置里允许本应用设置精确闹钟");
+                }
+            });
+            banner.addView(withTop(button, 10));
+            page.addView(withTop(banner, 14));
+        }
+        if (!isIgnoringBatteryOptimizations()) {
+            LinearLayout banner = card();
+            banner.addView(text("后台运行可能被限制", 15, R.color.ui_text, WEIGHT_MEDIUM));
+            banner.addView(withTop(text("小米等系统可能延迟或拦截定时回放。"
+                    + "建议允许忽略电池优化，并在应用设置里开启自启动。",
+                    13, R.color.ui_secondary, WEIGHT_REGULAR), 4));
+            Button button = makeButton();
+            button.setText("去放行后台运行");
+            stylePill(button, false);
+            button.setOnClickListener(v -> {
+                pendingPermission = "battery";
+                openBatterySettings();
+            });
+            banner.addView(withTop(button, 10));
+            page.addView(withTop(banner, 12));
+        }
+
+        java.util.List<ScheduleTask> tasks = FlowStore.loadSchedules(this);
+        if (tasks.isEmpty()) {
+            LinearLayout empty = card();
+            TextView emptyText = text("还没有定时任务\n到流程或工作流详情点「定时」，"
+                    + "选一次性、每天或间隔重复，到时自动执行。",
+                    14, R.color.ui_secondary, WEIGHT_REGULAR);
+            emptyText.setGravity(Gravity.CENTER);
+            emptyText.setLineSpacing(0, 1.2f);
+            empty.addView(emptyText);
+            page.addView(withTop(empty, 14));
+        }
+        for (ScheduleTask task : tasks) {
+            page.addView(buildScheduleCard(task, tasks));
+        }
+        return scrollPage(page);
+    }
+
+    private View buildScheduleCard(ScheduleTask task, java.util.List<ScheduleTask> tasks) {
+        LinearLayout item = card();
+        LinearLayout titleRow = row();
+        titleRow.addView(text(task.targetName, 16, R.color.ui_text, WEIGHT_MEDIUM),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        Switch toggle = new Switch(this);
+        toggle.setChecked(task.enabled);
+        toggle.setContentDescription("定时任务「" + task.targetName + "」开关");
+        toggle.setOnCheckedChangeListener((button, checked) -> {
+            task.enabled = checked;
+            FlowStore.saveSchedules(this, tasks);
+            long next = ScheduleManager.schedule(this, task);
+            toast(checked
+                    ? "已开启定时，下次 " + formatDateTime(next)
+                    : "已关闭定时「" + task.targetName + "」");
+            rebuildWorkflowView();
+        });
+        titleRow.addView(toggle);
+        titleRow.addView(moreButton("定时任务「" + task.targetName + "」的更多操作", v -> {
+            String[] labels = {"立即执行一次", "删除"};
+            int[] icons = {R.drawable.ic_play, R.drawable.ic_clear};
+            showActionSheet(task.targetName, labels, icons, 1, which -> {
+                if (which == 0) {
+                    runScheduleNow(task);
+                } else {
+                    new AlertDialog.Builder(this)
+                            .setTitle("删除定时任务？")
+                            .setMessage("「" + task.targetName + "」的定时将被删除，"
+                                    + "流程/工作流本身不受影响。")
+                            .setNegativeButton("取消", null)
+                            .setPositiveButton("删除", (d, w) -> {
+                                ScheduleManager.cancel(this, task.id);
+                                tasks.remove(task);
+                                FlowStore.saveSchedules(this, tasks);
+                                toast("已删除定时任务");
+                                rebuildWorkflowView();
+                            })
+                            .show();
+                }
+            });
+        }));
+        item.addView(titleRow);
+        long next = task.nextTriggerAt(System.currentTimeMillis());
+        String meta = ScheduleTask.modeLabel(task.mode) + " · "
+                + (task.enabled
+                ? (next > 0 ? "下次 " + formatDateTime(next) : "已过期")
+                : "已关闭");
+        if (!task.lastResult.isEmpty()) {
+            meta += "\n最近：" + task.lastResult
+                    + (task.lastRunAt > 0 ? " · " + formatTime(task.lastRunAt) : "");
+        }
+        item.addView(withTop(text(meta, 12, R.color.ui_secondary, WEIGHT_REGULAR), 4));
+        return withTop(item, 12);
+    }
+
+    private void runScheduleNow(ScheduleTask task) {
+        ensureAccessibility(() -> ensureOverlay(() -> {
+            if (UiProbeService.startScheduledReplay(this, task)) {
+                toast("开始执行「" + task.targetName + "」");
+                moveTaskToBack(true);
+            } else {
+                toastLong("执行失败：目标不存在或已有回放进行中");
+            }
+        }));
+    }
+
+    /** 创建定时：一次性 / 每天 / 间隔重复。 */
+    private void showScheduleDialog(String targetType, String targetId, String targetName) {
+        String[] labels = {"一次性（选日期时间）", "每天固定时间", "间隔重复"};
+        int[] icons = {R.drawable.ic_clock, R.drawable.ic_clock, R.drawable.ic_retry};
+        showActionSheet("给「" + targetName + "」设定时", labels, icons, -1, which -> {
+            if (which == 0) {
+                Calendar now = Calendar.getInstance();
+                new DatePickerDialog(this, (view, year, month, day) -> {
+                    new TimePickerDialog(this, (timeView, hour, minute) -> {
+                        Calendar cal = Calendar.getInstance();
+                        cal.set(year, month, day, hour, minute, 0);
+                        cal.set(Calendar.MILLISECOND, 0);
+                        if (cal.getTimeInMillis() <= System.currentTimeMillis()) {
+                            toastLong("时间已过去，请选未来的时间");
+                            return;
+                        }
+                        createSchedule(targetType, targetId, targetName,
+                                ScheduleTask.MODE_ONCE, cal.getTimeInMillis(), hour, minute, 60);
+                    }, now.get(Calendar.HOUR_OF_DAY), now.get(Calendar.MINUTE), true).show();
+                }, now.get(Calendar.YEAR), now.get(Calendar.MONTH),
+                        now.get(Calendar.DAY_OF_MONTH)).show();
+            } else if (which == 1) {
+                Calendar now = Calendar.getInstance();
+                new TimePickerDialog(this, (timeView, hour, minute) ->
+                        createSchedule(targetType, targetId, targetName,
+                                ScheduleTask.MODE_DAILY, 0, hour, minute, 60),
+                        now.get(Calendar.HOUR_OF_DAY), now.get(Calendar.MINUTE), true).show();
+            } else {
+                promptText("间隔分钟数", "60", value -> {
+                    int minutes;
+                    try {
+                        minutes = Integer.parseInt(value);
+                    } catch (NumberFormatException e) {
+                        toastLong("请输入数字分钟数");
+                        return;
+                    }
+                    if (minutes < 1) {
+                        toastLong("间隔至少 1 分钟");
+                        return;
+                    }
+                    createSchedule(targetType, targetId, targetName,
+                            ScheduleTask.MODE_INTERVAL,
+                            System.currentTimeMillis() + minutes * 60_000L, 0, 0, minutes);
+                });
+            }
+        });
+    }
+
+    private void createSchedule(String targetType, String targetId, String targetName,
+                                String mode, long triggerAt, int hour, int minute,
+                                int intervalMinutes) {
+        requestNotificationPermission();
+        ScheduleTask task = new ScheduleTask();
+        task.id = UUID.randomUUID().toString();
+        task.targetType = targetType;
+        task.targetId = targetId;
+        task.targetName = targetName;
+        task.mode = mode;
+        task.triggerAt = triggerAt;
+        task.hour = hour;
+        task.minute = minute;
+        task.intervalMinutes = intervalMinutes;
+        task.enabled = true;
+        task.createdAt = System.currentTimeMillis();
+        java.util.List<ScheduleTask> tasks = FlowStore.loadSchedules(this);
+        tasks.add(0, task);
+        FlowStore.saveSchedules(this, tasks);
+        long next = ScheduleManager.schedule(this, task);
+        String message = "已设定时「" + targetName + "」，下次 " + formatDateTime(next);
+        if (!ScheduleManager.canExact(this)) {
+            message += "（未允许精确闹钟，可能延迟）";
+        }
+        toastLong(message);
+        workflowSegment = 1;
+        openWorkflow = null;
+        showTab(TAB_WORKFLOW);
+    }
+
+    private void requestNotificationPermission() {
+        if (android.os.Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission("android.permission.POST_NOTIFICATIONS")
+                != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 41);
+        }
+    }
+
+    private String formatDateTime(long millis) {
+        if (millis <= 0) {
+            return "—";
+        }
+        return new SimpleDateFormat("MM-dd HH:mm", Locale.CHINA).format(new Date(millis));
     }
 
     private interface TextCallback {

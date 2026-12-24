@@ -24,5 +24,5 @@
     <string name="value_empty">—</string>
     <string name="id_empty">无 id</string>
     <string name="footer">点击控件复制定位信息 · 流程保存在本机，不联网</string>
-    <string name="accessibility_description">读取当前应用可见控件并生成局部截图；录制时记录点击、长按、滑动、输入与返回动作生成流程（密码不记明文）。数据仅保存在本机，不联网上传。</string>
+    <string name="accessibility_description">读取当前应用可见控件并生成局部截图；悬浮窗冻结探查当前页；录制点击、长按、滑动、输入与返回动作生成流程（密码不记明文）；回放与定时执行流程时会按定位自动点击、输入与滑动。数据仅保存在本机，不联网上传。</string>
 </resources>

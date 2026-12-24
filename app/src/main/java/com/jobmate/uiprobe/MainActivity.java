@@ -13,6 +13,8 @@ import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
+import android.animation.ObjectAnimator;
+import android.animation.ValueAnimator;
 import android.app.AlertDialog;
 import android.app.DatePickerDialog;
 import android.app.TimePickerDialog;
@@ -33,6 +35,7 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
+import android.widget.SeekBar;
 import android.widget.Switch;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
@@ -60,6 +63,7 @@ public final class MainActivity extends Activity {
     private static final int TAB_PROBE = 0;
     private static final int TAB_FLOW = 1;
     private static final int TAB_WORKFLOW = 2;
+    private static final int TAB_SETTINGS = 3;
 
     private static final int WEIGHT_REGULAR = 0;
     private static final int WEIGHT_MEDIUM = 1;
@@ -86,6 +90,16 @@ public final class MainActivity extends Activity {
     private Button probeTabButton;
     private Button flowTabButton;
     private Button workflowTabButton;
+    private Button settingsTabButton;
+    private LinearLayout a11yBanner;
+    private ImageView a11yBannerIcon;
+    private ObjectAnimator bannerBreathing;
+    private AppSettings settings;
+    private AppSettings.Palette palette;
+    private Boolean lastA11yEnabled;
+    private int settingsSubpage; // 0 设置首页 1 日志 2 主题 3 更新日志 4 开源许可
+    private int logLevelFilter = -1;
+    private String logKeyword = "";
     private int currentTab = TAB_PROBE;
     private boolean showingFlows;
     private LinearLayout frozenBanner;
@@ -107,6 +121,8 @@ public final class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        settings = AppSettings.load(this);
+        palette = settings.palette(this);
         configureWindow();
         setContentView(buildContent());
         handleIntent(getIntent());
@@ -141,12 +157,16 @@ public final class MainActivity extends Activity {
         UiSnapshot.attach(this);
         updateServiceStatus();
         render(UiSnapshot.state());
+        boolean pendingA11y = "accessibility".equals(pendingPermission);
         checkPendingPermission();
         maybeShowSaveRecordingDialog();
+        updateA11yBanner(pendingA11y);
         if (currentTab == TAB_FLOW) {
             rebuildFlowView();
         } else if (currentTab == TAB_WORKFLOW) {
             rebuildWorkflowView();
+        } else if (currentTab == TAB_SETTINGS) {
+            rebuildSettingsView();
         }
     }
 
@@ -172,11 +192,9 @@ public final class MainActivity extends Activity {
 
     private void configureWindow() {
         Window window = getWindow();
-        window.setStatusBarColor(getColor(R.color.ui_bg));
-        window.setNavigationBarColor(getColor(R.color.ui_bg));
-        boolean night = (getResources().getConfiguration().uiMode
-                & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
-        int flags = night ? 0
+        window.setStatusBarColor(palette.bg);
+        window.setNavigationBarColor(palette.bg);
+        int flags = palette.dark ? 0
                 : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
         window.getDecorView().setSystemUiVisibility(flags);
     }
@@ -184,7 +202,9 @@ public final class MainActivity extends Activity {
     private View buildContent() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(getColor(R.color.ui_bg));
+        root.setBackgroundColor(c(R.color.ui_bg));
+        a11yBanner = buildA11yBanner();
+        root.addView(a11yBanner);
 
         FrameLayout frame = new FrameLayout(this);
         contentFrame = new FrameLayout(this);
@@ -204,11 +224,12 @@ public final class MainActivity extends Activity {
 
         LinearLayout tabBar = new LinearLayout(this);
         tabBar.setOrientation(LinearLayout.HORIZONTAL);
-        tabBar.setBackgroundColor(getColor(R.color.ui_card));
+        tabBar.setBackgroundColor(c(R.color.ui_card));
         tabBar.setPadding(dp(16), dp(8), dp(16), dp(10));
         probeTabButton = tabButton("探查", TAB_PROBE);
         flowTabButton = tabButton("流程", TAB_FLOW);
         workflowTabButton = tabButton("工作流", TAB_WORKFLOW);
+        settingsTabButton = tabButton("设置", TAB_SETTINGS);
         tabBar.addView(probeTabButton, new LinearLayout.LayoutParams(0, dp(44), 1f));
         LinearLayout.LayoutParams flowParams = new LinearLayout.LayoutParams(0, dp(44), 1f);
         flowParams.setMarginStart(dp(8));
@@ -216,6 +237,9 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams workflowParams = new LinearLayout.LayoutParams(0, dp(44), 1f);
         workflowParams.setMarginStart(dp(8));
         tabBar.addView(workflowTabButton, workflowParams);
+        LinearLayout.LayoutParams settingsParams = new LinearLayout.LayoutParams(0, dp(44), 1f);
+        settingsParams.setMarginStart(dp(8));
+        tabBar.addView(settingsTabButton, settingsParams);
         root.addView(tabBar);
         styleTabs();
         return root;
@@ -224,8 +248,29 @@ public final class MainActivity extends Activity {
     private Button tabButton(String label, int tab) {
         Button button = makeButton();
         button.setText(label);
+        int iconRes = tab == TAB_PROBE ? R.drawable.ic_probe
+                : tab == TAB_FLOW ? R.drawable.ic_flow
+                : tab == TAB_WORKFLOW ? R.drawable.ic_workflow
+                : R.drawable.ic_settings;
+        android.graphics.drawable.Drawable icon = getDrawable(iconRes);
+        if (icon != null) {
+            icon = icon.mutate();
+            icon.setBounds(0, 0, dp(22), dp(22));
+            button.setCompoundDrawables(icon, null, null, null);
+            button.setCompoundDrawablePadding(dp(4));
+        }
         button.setOnClickListener(v -> showTab(tab));
         return button;
+    }
+
+    private void tintTabIcon(Button button, boolean selected) {
+        if (button == null) {
+            return;
+        }
+        android.graphics.drawable.Drawable[] drawables = button.getCompoundDrawables();
+        if (drawables[0] != null) {
+            drawables[0].setTint(selected ? 0xFFFFFFFF : palette.secondary);
+        }
     }
 
     private LinearLayout buildUndoBar() {
@@ -233,7 +278,7 @@ public final class MainActivity extends Activity {
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setPadding(dp(16), dp(8), dp(8), dp(8));
-        bar.setBackground(round(getColor(R.color.ui_text), 16));
+        bar.setBackground(round(c(R.color.ui_text), 16));
         bar.setElevation(dp(6));
         TextView label = text("", 14, R.color.ui_bg, WEIGHT_REGULAR);
         bar.addView(label, new LinearLayout.LayoutParams(0,
@@ -260,6 +305,9 @@ public final class MainActivity extends Activity {
             rebuildFlowView();
         } else if (tab == TAB_WORKFLOW) {
             rebuildWorkflowView();
+        } else if (tab == TAB_SETTINGS) {
+            settingsSubpage = 0;
+            rebuildSettingsView();
         } else {
             contentFrame.removeAllViews();
             contentFrame.addView(probeView, new FrameLayout.LayoutParams(
@@ -277,12 +325,18 @@ public final class MainActivity extends Activity {
         stylePill(probeTabButton, currentTab == TAB_PROBE);
         stylePill(flowTabButton, currentTab == TAB_FLOW);
         stylePill(workflowTabButton, currentTab == TAB_WORKFLOW);
+        stylePill(settingsTabButton, currentTab == TAB_SETTINGS);
+        tintTabIcon(probeTabButton, currentTab == TAB_PROBE);
+        tintTabIcon(flowTabButton, currentTab == TAB_FLOW);
+        tintTabIcon(workflowTabButton, currentTab == TAB_WORKFLOW);
+        tintTabIcon(settingsTabButton, currentTab == TAB_SETTINGS);
+        updateA11yBanner(false);
     }
 
     private View buildProbeContent() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(getColor(R.color.ui_bg));
+        root.setBackgroundColor(c(R.color.ui_bg));
         root.setPadding(dp(16), dp(12), dp(16), dp(10));
 
         TextView title = text(getString(R.string.screen_title), 30, R.color.ui_text, WEIGHT_BOLD);
@@ -314,6 +368,7 @@ public final class MainActivity extends Activity {
         stylePill(clearFrozen, false);
         clearFrozen.setOnClickListener(v -> {
             UiSnapshot.clearProbe();
+            OpLog.info(this, "清除冻结探查，恢复实时探查");
             toast("已清除冻结探查，恢复实时探查");
             render(UiSnapshot.state());
         });
@@ -326,7 +381,7 @@ public final class MainActivity extends Activity {
         LinearLayout statusRow = row();
         statusDot = new View(this);
         statusDot.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        statusDot.setBackground(circle(getColor(R.color.ui_tertiary)));
+        statusDot.setBackground(circle(c(R.color.ui_tertiary)));
         LinearLayout.LayoutParams dotParams = new LinearLayout.LayoutParams(dp(8), dp(8));
         dotParams.setMarginEnd(dp(9));
         statusRow.addView(statusDot, dotParams);
@@ -344,7 +399,7 @@ public final class MainActivity extends Activity {
         infoCard.addView(statusRow);
 
         View divider = new View(this);
-        divider.setBackgroundColor(getColor(R.color.ui_separator));
+        divider.setBackgroundColor(c(R.color.ui_separator));
         LinearLayout.LayoutParams dividerParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(1));
         dividerParams.topMargin = dp(12);
@@ -398,7 +453,7 @@ public final class MainActivity extends Activity {
 
         FrameLayout listFrame = new FrameLayout(this);
         ListView listView = new ListView(this);
-        listView.setBackground(round(getColor(R.color.ui_card), 16));
+        listView.setBackground(round(c(R.color.ui_card), 16));
         listView.setClipToOutline(true);
         listView.setDivider(null);
         listView.setDividerHeight(0);
@@ -420,7 +475,7 @@ public final class MainActivity extends Activity {
         emptyView.setGravity(Gravity.CENTER);
         emptyView.setLineSpacing(0, 1.15f);
         emptyView.setPadding(dp(24), dp(24), dp(24), dp(24));
-        emptyView.setBackground(round(getColor(R.color.ui_card), 16));
+        emptyView.setBackground(round(c(R.color.ui_card), 16));
         listView.setEmptyView(emptyView);
         listFrame.addView(listView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -437,6 +492,11 @@ public final class MainActivity extends Activity {
         footer.setLineSpacing(0, 1.1f);
         root.addView(withTop(footer, 8));
         return root;
+    }
+
+    /** 资源色映射到当前主题调色板（浅色 A 版 / 深色 C 版 + 主题色）。 */
+    private int c(int colorRes) {
+        return palette == null ? getColor(colorRes) : palette.color(colorRes);
     }
 
     private void updateServiceStatus() {
@@ -617,7 +677,7 @@ public final class MainActivity extends Activity {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(16), dp(14), dp(16), dp(14));
-        card.setBackground(round(getColor(R.color.ui_card), 16));
+        card.setBackground(round(c(R.color.ui_card), 16));
         return card;
     }
 
@@ -658,7 +718,7 @@ public final class MainActivity extends Activity {
         TextView text = new TextView(this);
         text.setText(value);
         text.setTextSize(size);
-        text.setTextColor(getColor(color));
+        text.setTextColor(c(color));
         Typeface typeface = weight == WEIGHT_BOLD ? Typeface.DEFAULT_BOLD
                 : weight == WEIGHT_MEDIUM ? MEDIUM_TYPEFACE : Typeface.DEFAULT;
         text.setTypeface(typeface);
@@ -795,12 +855,12 @@ public final class MainActivity extends Activity {
             LinearLayout item = row();
             item.setPadding(dp(12), dp(12), dp(12), dp(12));
             item.setBackground(new RippleDrawable(
-                    ColorStateList.valueOf(getColor(R.color.ui_ripple_secondary)),
-                    round(getColor(R.color.ui_fill), 12), null));
+                    ColorStateList.valueOf(c(R.color.ui_ripple_secondary)),
+                    round(c(R.color.ui_fill), 12), null));
             ImageView icon = new ImageView(this);
             icon.setImageResource(icons[i]);
             icon.setColorFilter(index == dangerIndex ? 0xFFD70015
-                    : getColor(R.color.ui_accent_text));
+                    : c(R.color.ui_accent_text));
             item.addView(icon, new LinearLayout.LayoutParams(dp(22), dp(22)));
             TextView label = text(labels[i], 15,
                     index == dangerIndex ? R.color.ui_text : R.color.ui_text, WEIGHT_MEDIUM);
@@ -825,12 +885,12 @@ public final class MainActivity extends Activity {
     private ImageView moreButton(String description, View.OnClickListener listener) {
         ImageView button = new ImageView(this);
         button.setImageResource(R.drawable.ic_more);
-        button.setColorFilter(getColor(R.color.ui_secondary));
+        button.setColorFilter(c(R.color.ui_secondary));
         button.setContentDescription(description);
         button.setPadding(dp(10), dp(10), dp(10), dp(10));
         button.setBackground(new RippleDrawable(
-                ColorStateList.valueOf(getColor(R.color.ui_ripple_secondary)),
-                circle(getColor(R.color.ui_fill)), null));
+                ColorStateList.valueOf(c(R.color.ui_ripple_secondary)),
+                circle(c(R.color.ui_fill)), null));
         button.setOnClickListener(listener);
         button.setLayoutParams(new LinearLayout.LayoutParams(dp(44), dp(44)));
         return button;
@@ -888,7 +948,8 @@ public final class MainActivity extends Activity {
                     saveFlows();
                     RecordingSession.clearPending(this);
                     openFlow = pending;
-                    toast("已保存流程「" + pending.name + "」");
+                    OpLog.info(this, "录制保存为流程「" + pending.name + "」");
+                                toast("已保存流程「" + pending.name + "」");
                     showTab(TAB_FLOW);
                 })
                 .create();
@@ -989,7 +1050,7 @@ public final class MainActivity extends Activity {
 
     private ScrollView scrollPage(LinearLayout content) {
         ScrollView scroll = new ScrollView(this);
-        scroll.setBackgroundColor(getColor(R.color.ui_bg));
+        scroll.setBackgroundColor(c(R.color.ui_bg));
         scroll.setFillViewport(true);
         content.setPadding(dp(16), dp(12), dp(16), dp(24));
         scroll.addView(content, new ScrollView.LayoutParams(
@@ -1273,7 +1334,7 @@ public final class MainActivity extends Activity {
         TextView number = text(String.valueOf(index + 1), 13, R.color.ui_accent_text,
                 WEIGHT_BOLD);
         number.setGravity(Gravity.CENTER);
-        number.setBackground(circle(getColor(R.color.ui_fill)));
+        number.setBackground(circle(c(R.color.ui_fill)));
         header.addView(number, new LinearLayout.LayoutParams(dp(26), dp(26)));
         TextView name = text(step.name, 15, R.color.ui_text, WEIGHT_MEDIUM);
         LinearLayout.LayoutParams nameParams = new LinearLayout.LayoutParams(0,
@@ -1601,6 +1662,7 @@ public final class MainActivity extends Activity {
         share.putExtra(Intent.EXTRA_TEXT, json);
         try {
             startActivity(Intent.createChooser(share, "导出流程 JSON"));
+            OpLog.info(this, "导出流程「" + flow.name + "」");
             toast("已打开导出，选择要分享到的应用");
         } catch (RuntimeException e) {
             copy("流程 JSON", json);
@@ -1660,7 +1722,7 @@ public final class MainActivity extends Activity {
     private LinearLayout segmentBar() {
         LinearLayout tabs = new LinearLayout(this);
         tabs.setOrientation(LinearLayout.HORIZONTAL);
-        tabs.setBackground(round(getColor(R.color.ui_fill), 12));
+        tabs.setBackground(round(c(R.color.ui_fill), 12));
         tabs.setPadding(dp(3), dp(3), dp(3), dp(3));
         Button workflowTab = makeButton();
         workflowTab.setText("工作流");
@@ -1887,7 +1949,7 @@ public final class MainActivity extends Activity {
         TextView number = text(String.valueOf(index + 1), 13, R.color.ui_accent_text,
                 WEIGHT_BOLD);
         number.setGravity(Gravity.CENTER);
-        number.setBackground(circle(getColor(R.color.ui_fill)));
+        number.setBackground(circle(c(R.color.ui_fill)));
         header.addView(number, new LinearLayout.LayoutParams(dp(26), dp(26)));
         String name = flow == null ? "已失效的引用" : flow.name;
         LinearLayout.LayoutParams nameParams = new LinearLayout.LayoutParams(0,
@@ -2269,8 +2331,8 @@ public final class MainActivity extends Activity {
         EditText input = new EditText(this);
         input.setText(value);
         input.setTextSize(15);
-        input.setTextColor(getColor(R.color.ui_text));
-        input.setBackground(round(getColor(R.color.ui_fill), 12));
+        input.setTextColor(c(R.color.ui_text));
+        input.setBackground(round(c(R.color.ui_fill), 12));
         input.setPadding(dp(12), dp(10), dp(12), dp(10));
         input.setSingleLine(true);
         return input;
@@ -2282,6 +2344,566 @@ public final class MainActivity extends Activity {
         }
         return new SimpleDateFormat("MM-dd HH:mm", Locale.CHINA).format(new Date(millis));
     }
+
+
+    // ---------- v2.2.0 无障碍横幅（所有页面顶部） ----------
+
+    private LinearLayout buildA11yBanner() {
+        LinearLayout banner = row();
+        banner.setPadding(dp(16), dp(10), dp(16), dp(10));
+        banner.setContentDescription("无障碍权限未开启，点此去开启");
+        a11yBannerIcon = new ImageView(this);
+        a11yBannerIcon.setImageResource(R.drawable.ic_warning);
+        banner.addView(a11yBannerIcon, new LinearLayout.LayoutParams(dp(24), dp(24)));
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        TextView title = new TextView(this);
+        title.setText("无障碍权限未开启");
+        title.setTextSize(15);
+        title.setTypeface(MEDIUM_TYPEFACE);
+        TextView sub = new TextView(this);
+        sub.setText("探查、录制、回放暂不可用，点此去开启");
+        sub.setTextSize(12);
+        texts.addView(title);
+        texts.addView(sub);
+        LinearLayout.LayoutParams textParams = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        textParams.setMarginStart(dp(10));
+        banner.addView(texts, textParams);
+        TextView go = new TextView(this);
+        go.setText("去开启");
+        go.setTextSize(14);
+        go.setTypeface(MEDIUM_TYPEFACE);
+        banner.addView(go);
+        banner.setOnClickListener(v -> {
+            OpLog.warn(this, "点击无障碍横幅，跳转系统无障碍设置");
+            pendingPermission = "accessibility";
+            try {
+                startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+            } catch (RuntimeException e) {
+                toastLong("无法打开无障碍设置，请到系统设置中手动开启");
+            }
+        });
+        // 浅色 A 版：琥珀浅底高亮；深色 C 版：深底 + 黄色警告
+        if (palette.dark) {
+            banner.setBackgroundColor(0xFF2A2108);
+            a11yBannerIcon.setColorFilter(0xFFFFD60A);
+            title.setTextColor(0xFFFFE9A8);
+            sub.setTextColor(0xFFD8C58F);
+            go.setTextColor(0xFFFFD60A);
+        } else {
+            banner.setBackgroundColor(0xFFFFF1D6);
+            a11yBannerIcon.setColorFilter(0xFFB25E09);
+            title.setTextColor(0xFF7A4A00);
+            sub.setTextColor(0xFF9A6A1F);
+            go.setTextColor(0xFFB25E09);
+        }
+        banner.setVisibility(View.GONE);
+        return banner;
+    }
+
+    /** 横幅随无障碍状态显隐；从未开启变开启时给成功提示并记日志。 */
+    private void updateA11yBanner(boolean alreadyToasted) {
+        if (a11yBanner == null) {
+            return;
+        }
+        boolean enabled = isServiceEnabled();
+        boolean visible = AppSettings.bannerVisible(enabled);
+        a11yBanner.setVisibility(visible ? View.VISIBLE : View.GONE);
+        if (visible) {
+            if (bannerBreathing == null && a11yBannerIcon != null) {
+                bannerBreathing = ObjectAnimator.ofFloat(a11yBannerIcon, View.ALPHA, 1f, 0.35f);
+                bannerBreathing.setDuration(800);
+                bannerBreathing.setRepeatMode(ValueAnimator.REVERSE);
+                bannerBreathing.setRepeatCount(ValueAnimator.INFINITE);
+                bannerBreathing.start();
+            }
+        } else if (bannerBreathing != null) {
+            bannerBreathing.cancel();
+            bannerBreathing = null;
+            if (a11yBannerIcon != null) {
+                a11yBannerIcon.setAlpha(1f);
+            }
+        }
+        if (lastA11yEnabled != null && !lastA11yEnabled && enabled) {
+            OpLog.info(this, "无障碍权限已开启");
+            if (!alreadyToasted) {
+                toast("无障碍已开启，可以探查和录制了");
+            }
+        } else if (lastA11yEnabled != null && lastA11yEnabled && !enabled) {
+            OpLog.warn(this, "无障碍权限被关闭");
+        }
+        lastA11yEnabled = enabled;
+    }
+
+    // ---------- v2.2.0 设置页 ----------
+
+    private void rebuildSettingsView() {
+        View view;
+        switch (settingsSubpage) {
+            case 1:
+                view = buildLogPage();
+                break;
+            case 2:
+                view = buildThemePage();
+                break;
+            case 3:
+                view = buildTextPage("更新日志", CHANGELOG_TEXT);
+                break;
+            case 4:
+                view = buildTextPage("开源许可", LICENSE_TEXT);
+                break;
+            default:
+                view = buildSettingsHome();
+                break;
+        }
+        contentFrame.removeAllViews();
+        contentFrame.addView(view, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    private ScrollView settingsScroll(LinearLayout content) {
+        ScrollView scroll = new ScrollView(this);
+        scroll.setBackgroundColor(palette.bg);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(16), dp(12), dp(16), dp(24));
+        scroll.addView(content);
+        return scroll;
+    }
+
+    private TextView sectionLabel(String label) {
+        TextView view = text(label, 13, R.color.ui_secondary, WEIGHT_REGULAR);
+        return view;
+    }
+
+    private View settingsRow(int iconRes, String title, String subtitle, String value,
+                             boolean danger, Runnable onClick) {
+        LinearLayout item = row();
+        item.setPadding(0, dp(12), 0, dp(12));
+        ImageView icon = new ImageView(this);
+        icon.setImageResource(iconRes);
+        icon.setColorFilter(danger ? palette.red : palette.accent);
+        item.addView(icon, new LinearLayout.LayoutParams(dp(20), dp(20)));
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        texts.addView(text(title, 15, R.color.ui_text, WEIGHT_REGULAR));
+        if (subtitle != null && !subtitle.isEmpty()) {
+            texts.addView(text(subtitle, 12, R.color.ui_secondary, WEIGHT_REGULAR));
+        }
+        LinearLayout.LayoutParams textParams = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        textParams.setMarginStart(dp(12));
+        item.addView(texts, textParams);
+        if (value != null && !value.isEmpty()) {
+            item.addView(text(value, 13, R.color.ui_secondary, WEIGHT_REGULAR));
+        }
+        if (onClick != null) {
+            ImageView chevron = new ImageView(this);
+            chevron.setImageResource(R.drawable.ic_chevron);
+            chevron.setColorFilter(palette.tertiary);
+            LinearLayout.LayoutParams chevronParams =
+                    new LinearLayout.LayoutParams(dp(18), dp(18));
+            chevronParams.setMarginStart(dp(6));
+            item.addView(chevron, chevronParams);
+            item.setOnClickListener(v -> onClick.run());
+        }
+        item.setContentDescription(title);
+        return item;
+    }
+
+    private View divider() {
+        View view = new View(this);
+        view.setBackgroundColor(palette.separator);
+        view.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(1)));
+        return view;
+    }
+
+    private String appVersion() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Exception e) {
+            return "2.2.0";
+        }
+    }
+
+    private View buildSettingsHome() {
+        LinearLayout content = new LinearLayout(this);
+        content.addView(text("设置", 30, R.color.ui_text, WEIGHT_BOLD));
+
+        LinearLayout main = card();
+        main.setPadding(dp(16), dp(2), dp(16), dp(2));
+        main.addView(settingsRow(R.drawable.ic_info, "版本信息", "UI 辅助测试",
+                "v" + appVersion(), false,
+                () -> toast("当前版本 v" + appVersion() + "，已是最新")));
+        main.addView(divider());
+        List<OpLog.Entry> logs = OpLog.readAll(this);
+        int errors = OpLog.countLevel(logs, OpLog.ERROR);
+        main.addView(settingsRow(R.drawable.ic_log, "操作日志", "分优先级记录，可查找",
+                errors > 0 ? errors + " 条错误" : logs.size() + " 条", false,
+                () -> {
+                    settingsSubpage = 1;
+                    rebuildSettingsView();
+                }));
+        main.addView(divider());
+        main.addView(settingsRow(R.drawable.ic_palette, "主题与颜色",
+                AppSettings.MODE_LABELS[settings.mode] + " · "
+                        + AppSettings.ACCENT_NAMES[settings.accentIndex]
+                        + " · 气泡不透明度 " + settings.bubbleOpacity + "%",
+                "", false,
+                () -> {
+                    settingsSubpage = 2;
+                    rebuildSettingsView();
+                }));
+        content.addView(withTop(main, 14));
+
+        content.addView(withTop(sectionLabel("关于 UI 辅助测试"), 18));
+        LinearLayout about = card();
+        about.setPadding(dp(16), dp(2), dp(16), dp(2));
+        about.addView(settingsRow(R.drawable.ic_clock, "更新日志", null,
+                "v" + appVersion(), false,
+                () -> {
+                    settingsSubpage = 3;
+                    rebuildSettingsView();
+                }));
+        about.addView(divider());
+        about.addView(settingsRow(R.drawable.ic_star, "给 UI 辅助测试点个 Star", null, "",
+                false, () -> openUrl("https://gitee.com/lyh53/appium-ui-probe",
+                        "正在打开 Gitee，感谢 Star")));
+        about.addView(divider());
+        about.addView(settingsRow(R.drawable.ic_license, "开源许可",
+                "含 Iconsax Free 图标许可", "", false,
+                () -> {
+                    settingsSubpage = 4;
+                    rebuildSettingsView();
+                }));
+        about.addView(divider());
+        about.addView(settingsRow(R.drawable.ic_user, "开发者", null, "JunAn", false, null));
+        about.addView(divider());
+        about.addView(settingsRow(R.drawable.ic_git, "Gitee 主页", "gitee.com/lyh53", "",
+                false, () -> openUrl("https://gitee.com/lyh53", "正在打开 Gitee 主页")));
+        content.addView(withTop(about, 8));
+        return settingsScroll(content);
+    }
+
+    private void openUrl(String url, String toastMessage) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+            toast(toastMessage);
+            OpLog.debug(this, "打开外部链接：" + url);
+        } catch (RuntimeException e) {
+            toastLong("没有可打开链接的应用：" + url);
+        }
+    }
+
+    private LinearLayout subpageHeader(String title) {
+        LinearLayout header = row();
+        ImageView back = new ImageView(this);
+        back.setImageResource(R.drawable.ic_back);
+        back.setColorFilter(palette.accent);
+        back.setPadding(dp(4), dp(4), dp(4), dp(4));
+        back.setContentDescription("返回设置");
+        back.setOnClickListener(v -> {
+            settingsSubpage = 0;
+            rebuildSettingsView();
+        });
+        header.addView(back, new LinearLayout.LayoutParams(dp(32), dp(32)));
+        TextView titleView = text(title, 24, R.color.ui_text, WEIGHT_BOLD);
+        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        titleParams.setMarginStart(dp(6));
+        header.addView(titleView, titleParams);
+        return header;
+    }
+
+    private View buildLogPage() {
+        LinearLayout content = new LinearLayout(this);
+        content.addView(subpageHeader("操作日志"));
+
+        EditText search = new EditText(this);
+        search.setHint("查找日志…");
+        search.setSingleLine(true);
+        search.setText(logKeyword);
+        search.setTextColor(palette.text);
+        search.setHintTextColor(palette.tertiary);
+        search.setBackground(round(palette.fill, 12));
+        search.setPadding(dp(14), dp(10), dp(14), dp(10));
+        content.addView(withTop(search, 12));
+
+        LinearLayout chips = row();
+        String[] labels = {"全部", "错误", "警告", "信息", "调试"};
+        for (int i = 0; i < labels.length; i++) {
+            final int level = i - 1;
+            Button chip = makeButton();
+            chip.setText(labels[i]);
+            chip.setTextSize(13);
+            stylePill(chip, logLevelFilter == level);
+            chip.setOnClickListener(v -> {
+                logLevelFilter = level;
+                logKeyword = search.getText().toString();
+                rebuildSettingsView();
+            });
+            LinearLayout.LayoutParams chipParams = new LinearLayout.LayoutParams(
+                    0, dp(36), 1f);
+            if (i > 0) {
+                chipParams.setMarginStart(dp(6));
+            }
+            chips.addView(chip, chipParams);
+        }
+        content.addView(withTop(chips, 10));
+
+        LinearLayout listCard = card();
+        listCard.setPadding(dp(16), dp(6), dp(16), dp(6));
+        LinearLayout logList = new LinearLayout(this);
+        logList.setOrientation(LinearLayout.VERTICAL);
+        listCard.addView(logList);
+        content.addView(withTop(listCard, 12));
+
+        Runnable renderLogs = () -> {
+            logList.removeAllViews();
+            List<OpLog.Entry> result = OpLog.filter(
+                    OpLog.readAll(this), logLevelFilter, search.getText().toString());
+            if (result.isEmpty()) {
+                logList.addView(text("没有符合条件的日志", 14,
+                        R.color.ui_secondary, WEIGHT_REGULAR));
+                return;
+            }
+            SimpleDateFormat format = new SimpleDateFormat("MM-dd HH:mm:ss", Locale.CHINA);
+            for (int i = 0; i < result.size(); i++) {
+                OpLog.Entry entry = result.get(i);
+                LinearLayout item = new LinearLayout(this);
+                item.setOrientation(LinearLayout.VERTICAL);
+                item.setPadding(0, dp(8), 0, dp(8));
+                LinearLayout head = row();
+                TextView tag = text(OpLog.levelLabel(entry.level), 11,
+                        R.color.ui_on_accent, WEIGHT_MEDIUM);
+                tag.setPadding(dp(8), dp(2), dp(8), dp(2));
+                tag.setBackground(round(levelColor(entry.level), 8));
+                head.addView(tag);
+                TextView time = text(format.format(new Date(entry.time)), 12,
+                        R.color.ui_secondary, WEIGHT_REGULAR);
+                LinearLayout.LayoutParams timeParams = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                timeParams.setMarginStart(dp(8));
+                head.addView(time, timeParams);
+                item.addView(head);
+                item.addView(withTop(text(entry.message, 14,
+                        R.color.ui_text, WEIGHT_REGULAR), 4));
+                logList.addView(item);
+                if (i < result.size() - 1) {
+                    logList.addView(divider());
+                }
+            }
+        };
+        renderLogs.run();
+        search.addTextChangedListener(new android.text.TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+                logKeyword = s.toString();
+                renderLogs.run();
+            }
+
+            @Override
+            public void afterTextChanged(android.text.Editable s) {
+            }
+        });
+
+        Button clear = makeButton();
+        clear.setText("清空日志");
+        stylePill(clear, false);
+        clear.setTextColor(palette.red);
+        clear.setOnClickListener(v -> new AlertDialog.Builder(this)
+                .setTitle("清空操作日志？")
+                .setMessage("清空后无法恢复。")
+                .setNegativeButton("取消", null)
+                .setPositiveButton("清空", (d, w) -> {
+                    OpLog.clear(this);
+                    OpLog.info(this, "操作日志已清空");
+                    toast("日志已清空");
+                    rebuildSettingsView();
+                })
+                .show());
+        content.addView(withTop(clear, 14));
+        return settingsScroll(content);
+    }
+
+    private int levelColor(int level) {
+        switch (level) {
+            case OpLog.ERROR:
+                return palette.red;
+            case OpLog.WARN:
+                return palette.dark ? 0xFFB25E09 : 0xFFF07D00;
+            case OpLog.INFO:
+                return palette.accent;
+            default:
+                return palette.tertiary;
+        }
+    }
+
+    private View buildThemePage() {
+        LinearLayout content = new LinearLayout(this);
+        content.addView(subpageHeader("主题与颜色"));
+
+        content.addView(withTop(sectionLabel("外观模式"), 16));
+        LinearLayout modeCard = card();
+        LinearLayout modes = row();
+        for (int i = 0; i < AppSettings.MODE_LABELS.length; i++) {
+            final int mode = i;
+            Button button = makeButton();
+            button.setText(AppSettings.MODE_LABELS[i]);
+            stylePill(button, settings.mode == mode);
+            button.setOnClickListener(v -> {
+                if (settings.mode != mode) {
+                    settings.mode = mode;
+                    applyAppearance("外观已切换为" + AppSettings.MODE_LABELS[mode]);
+                }
+            });
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, dp(44), 1f);
+            if (i > 0) {
+                params.setMarginStart(dp(8));
+            }
+            modes.addView(button, params);
+        }
+        modeCard.addView(modes);
+        content.addView(withTop(modeCard, 8));
+
+        content.addView(withTop(sectionLabel("主题色"), 18));
+        LinearLayout accentCard = card();
+        LinearLayout swatches = row();
+        swatches.setGravity(Gravity.CENTER_VERTICAL);
+        for (int i = 0; i < AppSettings.ACCENTS.length; i++) {
+            final int index = i;
+            FrameLayout swatch = new FrameLayout(this);
+            View dot = new View(this);
+            dot.setBackground(circle(AppSettings.ACCENTS[i]));
+            FrameLayout.LayoutParams dotParams = new FrameLayout.LayoutParams(dp(36), dp(36),
+                    Gravity.CENTER);
+            swatch.addView(dot, dotParams);
+            if (settings.accentIndex == i) {
+                ImageView check = new ImageView(this);
+                check.setImageResource(R.drawable.ic_check);
+                check.setColorFilter(0xFFFFFFFF);
+                swatch.addView(check, new FrameLayout.LayoutParams(dp(20), dp(20),
+                        Gravity.CENTER));
+            }
+            swatch.setContentDescription("主题色" + AppSettings.ACCENT_NAMES[i]);
+            swatch.setOnClickListener(v -> {
+                if (settings.accentIndex != index) {
+                    settings.accentIndex = index;
+                    applyAppearance("主题色已切换为" + AppSettings.ACCENT_NAMES[index]);
+                }
+            });
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, dp(48), 1f);
+            swatches.addView(swatch, params);
+        }
+        accentCard.addView(swatches);
+        content.addView(withTop(accentCard, 8));
+
+        content.addView(withTop(sectionLabel("悬浮气泡不透明度"), 18));
+        LinearLayout opacityCard = card();
+        LinearLayout head = row();
+        head.addView(text("不透明度", 15, R.color.ui_text, WEIGHT_REGULAR),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView percent = text(settings.bubbleOpacity + "%", 14,
+                R.color.ui_secondary, WEIGHT_MEDIUM);
+        head.addView(percent);
+        opacityCard.addView(head);
+        FrameLayout preview = new FrameLayout(this);
+        preview.setBackground(round(palette.fill, 14));
+        TextView bubble = text("探查", 13, R.color.ui_on_accent, WEIGHT_BOLD);
+        bubble.setGravity(Gravity.CENTER);
+        bubble.setBackground(circle(palette.accent));
+        bubble.setAlpha(settings.bubbleOpacity / 100f);
+        FrameLayout.LayoutParams bubbleParams = new FrameLayout.LayoutParams(dp(56), dp(56),
+                Gravity.END | Gravity.BOTTOM);
+        bubbleParams.setMargins(0, dp(18), dp(16), dp(14));
+        preview.addView(bubble, bubbleParams);
+        opacityCard.addView(withTop(preview, 10));
+        SeekBar seek = new SeekBar(this);
+        seek.setMax(AppSettings.OPACITY_MAX - AppSettings.OPACITY_MIN);
+        seek.setProgress(settings.bubbleOpacity - AppSettings.OPACITY_MIN);
+        seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                settings.bubbleOpacity = AppSettings.clampOpacity(
+                        progress + AppSettings.OPACITY_MIN);
+                percent.setText(settings.bubbleOpacity + "%");
+                bubble.setAlpha(settings.bubbleOpacity / 100f);
+            }
+
+            @Override
+            public void onStartTrackingTouch(SeekBar bar) {
+            }
+
+            @Override
+            public void onStopTrackingTouch(SeekBar bar) {
+                settings.save(MainActivity.this);
+                UiProbeService.applyAppearance();
+                OpLog.debug(MainActivity.this,
+                        "气泡不透明度设为 " + settings.bubbleOpacity + "%");
+                toast("气泡不透明度已设为 " + settings.bubbleOpacity + "%");
+            }
+        });
+        opacityCard.addView(withTop(seek, 10));
+        content.addView(withTop(opacityCard, 8));
+        return settingsScroll(content);
+    }
+
+    /** 保存外观并整体重建界面，悬浮窗同步生效。 */
+    private void applyAppearance(String message) {
+        settings.save(this);
+        palette = settings.palette(this);
+        OpLog.info(this, message);
+        UiProbeService.applyAppearance();
+        setContentView(buildContent());
+        currentTab = TAB_SETTINGS;
+        settingsSubpage = 2;
+        rebuildSettingsView();
+        styleTabs();
+        updateA11yBanner(false);
+        toast(message);
+    }
+
+    private View buildTextPage(String title, String body) {
+        LinearLayout content = new LinearLayout(this);
+        content.addView(subpageHeader(title));
+        LinearLayout card = card();
+        TextView text = text(body, 14, R.color.ui_text, WEIGHT_REGULAR);
+        text.setLineSpacing(0, 1.35f);
+        card.addView(text);
+        content.addView(withTop(card, 14));
+        return settingsScroll(content);
+    }
+
+    private static final String CHANGELOG_TEXT =
+            "v2.2.0（2026-12-24）\n"
+            + "· 无障碍未开启时所有页面顶部高亮横幅，警告图标呼吸，点击直达系统设置\n"
+            + "· 新增设置页：版本、操作日志（分优先级可查找）、主题与颜色、关于\n"
+            + "· 主题：浅色 A 版 / 深色 C 版 / 跟随系统，五种主题色，气泡不透明度\n"
+            + "· 图标全套换 Iconsax Free Linear 线性风格\n\n"
+            + "v2.1.0（2026-12-24）\n"
+            + "· 呼吸悬浮球双模块、探查冻结/清除、回放、定时任务、工作流引用组合\n"
+            + "· 录制命名保存、可见菜单、情境化引导\n\n"
+            + "v2.0.0（2026-12-24）\n"
+            + "· 悬浮窗录制全部动作、流程库、五种定位编辑、拖拽排序、草稿恢复\n\n"
+            + "v1.2.0\n"
+            + "· 控件探查：名称/值/resource-id/bounds 与局部截图，复制 Appium 定位信息";
+
+    private static final String LICENSE_TEXT =
+            "UI 辅助测试（UiProbe）\n"
+            + "开发者：JunAn\n"
+            + "Gitee：https://gitee.com/lyh53/appium-ui-probe\n\n"
+            + "本应用图标采用 Iconsax Free 的 Linear 线性图标风格"
+            + "（24px 网格、统一描边、圆角端点、单色着色），"
+            + "依据 Iconsax Free License 使用，特此保留许可说明与致谢。\n"
+            + "Iconsax: https://iconsax.io\n\n"
+            + "本应用为本地工具：流程、日志与设置仅保存在本机，不上传任何数据；"
+            + "密码输入只记录变量占位，不保存明文。";
+
 
     private final class NodeAdapter extends ArrayAdapter<UiNode> {
         NodeAdapter() {
@@ -2330,7 +2952,7 @@ public final class MainActivity extends Activity {
                 item.addView(content);
 
                 View separator = new View(MainActivity.this);
-                separator.setBackgroundColor(getColor(R.color.ui_separator));
+                separator.setBackgroundColor(c(R.color.ui_separator));
                 LinearLayout.LayoutParams separatorParams = new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, dp(1));
                 separatorParams.setMarginStart(dp(14));

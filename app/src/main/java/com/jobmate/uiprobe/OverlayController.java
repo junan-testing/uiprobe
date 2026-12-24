@@ -51,12 +51,46 @@ final class OverlayController implements RecordingSession.Listener {
         void onReplayStop();
     }
 
-    private static final int BLUE = 0xFF0071EC;
     private static final int RED = 0xFFD70015;
     private static final int GREEN = 0xFF1E7D32;
     private static final int GREY = 0xFF8E9AAF;
-    private static final int INK = 0xFF111827;
-    private static final int SECONDARY = 0xFF5F6B7A;
+
+    // v2.2.0 外观跟随设置：主题色 / 深浅色 / 气泡不透明度
+    private AppSettings.Palette palette() {
+        return AppSettings.load(context).palette(context);
+    }
+
+    private int accent() {
+        return palette().accent;
+    }
+
+    private int ink() {
+        return palette().text;
+    }
+
+    private int secondary() {
+        return palette().secondary;
+    }
+
+    /** 设置变更后实时生效：不透明度 + 面板/悬浮球配色重建。 */
+    void refreshAppearance() {
+        if (!attached || root == null) {
+            return;
+        }
+        float alpha = AppSettings.load(context).bubbleOpacity / 100f;
+        if (ball != null) {
+            ball.setAlpha(alpha);
+        }
+        if (panel != null) {
+            panel.setAlpha(alpha);
+            panel.setBackground(round(panelBg(), 20));
+        }
+        refresh();
+    }
+
+    private int panelBg() {
+        return palette().dark ? 0xF7171B24 : 0xF7FFFFFF;
+    }
 
     private final Context context;
     private final WindowManager windowManager;
@@ -111,6 +145,7 @@ final class OverlayController implements RecordingSession.Listener {
             return;
         }
         root = buildView();
+        refreshAppearance();
         params = new WindowManager.LayoutParams(
                 WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.WRAP_CONTENT,
@@ -184,16 +219,16 @@ final class OverlayController implements RecordingSession.Listener {
             promptActive = true;
             rebuildPanel();
             panelBody.removeAllViews();
-            panelBody.addView(text("这一步没成功", 15, INK, true));
-            panelBody.addView(withTop(text(stepName + "\n" + reason, 13, SECONDARY, false), 4));
+            panelBody.addView(text("这一步没成功", 15, ink(), true));
+            panelBody.addView(withTop(text(stepName + "\n" + reason, 13, secondary(), false), 4));
             LinearLayout actions = row();
-            actions.addView(iconButton(R.drawable.ic_retry, "重试", BLUE, v -> {
+            actions.addView(iconButton(R.drawable.ic_retry, "重试", accent(), v -> {
                 Feedback.toast(context, "重试这一步");
                 promptActive = false;
                 decision.retry();
                 refresh();
             }));
-            actions.addView(withStart(iconButton(R.drawable.ic_skip, "跳过", INK, v -> {
+            actions.addView(withStart(iconButton(R.drawable.ic_skip, "跳过", ink(), v -> {
                 Feedback.toast(context, "已跳过这一步");
                 promptActive = false;
                 decision.skip();
@@ -218,15 +253,15 @@ final class OverlayController implements RecordingSession.Listener {
             rebuildPanel();
             panelBody.removeAllViews();
             panelBody.addView(text(password ? "输入密码" : "输入变量 ${" + name + "}",
-                    15, INK, true));
+                    15, ink(), true));
             panelBody.addView(withTop(text(
                     password ? "密码只用于本次回放，不会保存" : "只用于本次回放",
-                    12, SECONDARY, false), 4));
+                    12, secondary(), false), 4));
             EditText input = new EditText(context);
             input.setSingleLine(true);
             input.setTextSize(15);
-            input.setTextColor(INK);
-            input.setBackground(round(0xFFEEF3FA, 12));
+            input.setTextColor(ink());
+            input.setBackground(round(palette().fill, 12));
             input.setPadding(dp(12), dp(10), dp(12), dp(10));
             if (password) {
                 input.setInputType(InputType.TYPE_CLASS_TEXT
@@ -279,7 +314,7 @@ final class OverlayController implements RecordingSession.Listener {
         panel = new LinearLayout(context);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setPadding(dp(14), dp(12), dp(14), dp(12));
-        panel.setBackground(round(0xF7FFFFFF, 20));
+        panel.setBackground(round(panelBg(), 20));
         panel.setElevation(dp(8));
         LinearLayout.LayoutParams panelParams = new LinearLayout.LayoutParams(
                 dp(288), LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -288,7 +323,7 @@ final class OverlayController implements RecordingSession.Listener {
 
         ball = new FrameLayout(context);
         ring = new View(context);
-        ring.setBackground(ringDrawable(BLUE));
+        ring.setBackground(ringDrawable(accent()));
         ball.addView(ring, new FrameLayout.LayoutParams(dp(56), dp(56)));
         ImageView logo = new ImageView(context);
         logo.setImageResource(R.drawable.ic_launcher);
@@ -322,7 +357,7 @@ final class OverlayController implements RecordingSession.Listener {
         }
         LinearLayout tabs = new LinearLayout(context);
         tabs.setOrientation(LinearLayout.HORIZONTAL);
-        tabs.setBackground(round(0xFFEEF3FA, 12));
+        tabs.setBackground(round(palette().fill, 12));
         tabs.setPadding(dp(3), dp(3), dp(3), dp(3));
         TextView probeTab = tabButton("探查", probeModule);
         probeTab.setOnClickListener(v -> {
@@ -364,16 +399,16 @@ final class OverlayController implements RecordingSession.Listener {
         } else {
             status = "还没有探查数据\n切到目标应用页面，点冻结锁定这一页";
         }
-        panelBody.addView(text(status, 13, SECONDARY, false));
+        panelBody.addView(text(status, 13, secondary(), false));
         LinearLayout actions = row();
         actions.addView(iconButton(R.drawable.ic_freeze,
-                freeze.isFrozen() ? "重新冻结" : "冻结探查", BLUE,
+                freeze.isFrozen() ? "重新冻结" : "冻结探查", accent(),
                 v -> callback.onFreezeProbe()));
         actions.addView(withStart(iconButton(R.drawable.ic_clear, "清除", RED, v -> {
             callback.onClearProbe();
             refresh();
         }), 10));
-        actions.addView(withStart(iconButton(R.drawable.ic_open, "查看详情", INK,
+        actions.addView(withStart(iconButton(R.drawable.ic_open, "查看详情", ink(),
                 v -> callback.onOpenProbePage()), 10));
         panelBody.addView(withTop(actions, 12));
     }
@@ -381,7 +416,7 @@ final class OverlayController implements RecordingSession.Listener {
     private void buildRecordBody() {
         if (!RecordingSession.isRecording()) {
             panelBody.addView(text("录制流程\n开始后切到目标应用正常操作，"
-                    + "点击、输入、滑动、返回都会记下来", 13, SECONDARY, false));
+                    + "点击、输入、滑动、返回都会记下来", 13, secondary(), false));
             LinearLayout actions = row();
             actions.addView(iconButton(R.drawable.ic_record, "开始录制", RED, v -> {
                 callback.onStartRecording();
@@ -394,15 +429,15 @@ final class OverlayController implements RecordingSession.Listener {
         String status = String.format(Locale.US, "%02d:%02d · %d 步%s",
                 elapsed / 60, elapsed % 60, RecordingSession.stepCount(),
                 RecordingSession.isPaused() ? " · 已暂停" : " · 录制中");
-        TextView statusView = text(status, 15, INK, true);
+        TextView statusView = text(status, 15, ink(), true);
         statusView.setTypeface(Typeface.MONOSPACE);
         panelBody.addView(statusView);
         panelBody.addView(withTop(text(RecordingSession.lastStepSummary(),
-                12, SECONDARY, false), 4));
+                12, secondary(), false), 4));
         LinearLayout actions = row();
         boolean paused = RecordingSession.isPaused();
         actions.addView(iconButton(paused ? R.drawable.ic_play : R.drawable.ic_pause,
-                paused ? "继续" : "暂停", BLUE, v -> {
+                paused ? "继续" : "暂停", accent(), v -> {
                     if (RecordingSession.isPaused()) {
                         RecordingSession.resume();
                         Feedback.toast(context, "继续录制");
@@ -412,7 +447,7 @@ final class OverlayController implements RecordingSession.Listener {
                     }
                     refresh();
                 }));
-        actions.addView(withStart(iconButton(R.drawable.ic_undo, "撤销一步", INK, v -> {
+        actions.addView(withStart(iconButton(R.drawable.ic_undo, "撤销一步", ink(), v -> {
             int before = RecordingSession.stepCount();
             RecordingSession.undoLastStep();
             Feedback.toast(context, RecordingSession.stepCount() < before
@@ -426,12 +461,12 @@ final class OverlayController implements RecordingSession.Listener {
 
     private void buildReplayBody() {
         panelBody.addView(text("回放中 · 第 " + (replayIndex + 1) + "/" + replayTotal + " 步",
-                15, INK, true));
-        panelBody.addView(withTop(text(replayStepName, 13, INK, false), 4));
-        panelBody.addView(withTop(text(replayStatus, 12, SECONDARY, false), 3));
+                15, ink(), true));
+        panelBody.addView(withTop(text(replayStepName, 13, ink(), false), 4));
+        panelBody.addView(withTop(text(replayStatus, 12, secondary(), false), 3));
         LinearLayout actions = row();
         actions.addView(iconButton(replayPaused ? R.drawable.ic_play : R.drawable.ic_pause,
-                replayPaused ? "继续" : "暂停", BLUE, v -> callback.onReplayPauseToggle()));
+                replayPaused ? "继续" : "暂停", accent(), v -> callback.onReplayPauseToggle()));
         actions.addView(withStart(iconButton(R.drawable.ic_stop, "停止", RED,
                 v -> callback.onReplayStop()), 10));
         panelBody.addView(withTop(actions, 12));
@@ -444,8 +479,8 @@ final class OverlayController implements RecordingSession.Listener {
             return;
         }
         TextView tip = text("小提示：探查页点「冻结」锁定当前页；录制页点红圈开始录。"
-                + "点这里关闭提示。", 12, 0xFF0062CE, false);
-        tip.setBackground(round(0xFFE8F2FE, 12));
+                + "点这里关闭提示。", 12, accent(), false);
+        tip.setBackground(round(palette().fill, 12));
         tip.setPadding(dp(10), dp(8), dp(10), dp(8));
         tip.setOnClickListener(v -> {
             prefs.edit().putBoolean("overlay_tip_done", true).apply();
@@ -484,10 +519,10 @@ final class OverlayController implements RecordingSession.Listener {
             color = GREEN;
             breathe = !replayPaused;
         } else if (UiSnapshot.freezeState().isFrozen()) {
-            color = BLUE;
+            color = accent();
             breathe = false;
         } else {
-            color = BLUE;
+            color = accent();
             breathe = true;
         }
         ring.setBackground(ringDrawable(color));
@@ -597,7 +632,7 @@ final class OverlayController implements RecordingSession.Listener {
     }
 
     private TextView tabButton(String label, boolean selected) {
-        TextView tab = text(label, 14, selected ? INK : SECONDARY, selected);
+        TextView tab = text(label, 14, selected ? ink() : secondary(), selected);
         tab.setGravity(Gravity.CENTER);
         tab.setBackground(round(selected ? 0xFFFFFFFF : 0x00000000, 10));
         tab.setContentDescription(label + "模块");
@@ -612,13 +647,13 @@ final class OverlayController implements RecordingSession.Listener {
         button.setGravity(Gravity.CENTER);
         button.setPadding(dp(10), dp(8), dp(10), dp(6));
         button.setBackground(new RippleDrawable(
-                ColorStateList.valueOf(0x1F007AFF), round(0xFFEEF3FA, 16), null));
+                ColorStateList.valueOf((accent() & 0x00FFFFFF) | 0x26000000), round(palette().fill, 16), null));
         button.setContentDescription(label);
         ImageView icon = new ImageView(context);
         icon.setImageResource(iconRes);
         icon.setColorFilter(tint);
         button.addView(icon, new LinearLayout.LayoutParams(dp(26), dp(26)));
-        TextView caption = text(label, 11, INK, false);
+        TextView caption = text(label, 11, ink(), false);
         caption.setGravity(Gravity.CENTER);
         button.addView(withTop(caption, 3));
         button.setOnClickListener(listener);

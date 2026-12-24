@@ -38,14 +38,17 @@ public final class ScheduleReceiver extends BroadcastReceiver {
         ScheduleManager.schedule(context, task);
 
         if (!UiProbeService.isRunning()) {
+            OpLog.error(context, "定时任务「" + task.targetName + "」未执行：无障碍服务未开启");
             recordResult(context, task, "未执行：无障碍服务未开启");
             ScheduleManager.notify(context, "定时任务未执行",
                     "「" + task.targetName + "」到时未执行：无障碍服务未开启。"
                             + "请在 UI辅助测试中开启后重试。");
             return;
         }
+        OpLog.info(context, "定时任务到时执行：「" + task.targetName + "」");
         boolean started = UiProbeService.startScheduledReplay(context, task);
         if (!started) {
+            OpLog.error(context, "定时任务「" + task.targetName + "」未执行：目标不存在或正在回放");
             recordResult(context, task, "未执行：目标不存在或正在回放");
             ScheduleManager.notify(context, "定时任务未执行",
                     "「" + task.targetName + "」未执行：目标流程不存在或已有回放进行中。");

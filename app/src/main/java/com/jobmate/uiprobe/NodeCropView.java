@@ -38,11 +38,11 @@ final class NodeCropView extends View {
         radius = 10f * density;
         borderRadius = 4f * density;
         borderWidth = 1.5f * density;
-        backgroundPaint.setColor(context.getColor(R.color.ui_fill));
-        dimPaint.setColor(context.getColor(R.color.ui_image_dim));
+        backgroundPaint.setColor(AppSettings.load(context).palette(context).fill);
+        dimPaint.setColor(AppSettings.load(context).palette(context).dark ? 0x4D000000 : 0x26000000);
         borderPaint.setStyle(Paint.Style.STROKE);
         borderPaint.setStrokeWidth(borderWidth);
-        borderPaint.setColor(context.getColor(R.color.ui_blue));
+        borderPaint.setColor(AppSettings.load(context).accent());
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
     }
 

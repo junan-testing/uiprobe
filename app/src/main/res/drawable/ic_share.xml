@@ -1,7 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Iconsax Free Linear 风格：24 网格、统一 1.5 描边、圆角端点、单色着色（tint 运行时注入）。许可见设置-开源许可。 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp" android:height="24dp"
     android:viewportWidth="24" android:viewportHeight="24"
     android:tint="#111827">
-    <path android:fillColor="#111827" android:pathData="M12,3 L16,7 L14.5,8.5 L13,7 L13,14 L11,14 L11,7 L9.5,8.5 L8,7 Z M5,11 L7,11 L7,19 L17,19 L17,11 L19,11 L19,21 L5,21 Z" />
+    <path android:fillColor="#00000000" android:strokeColor="#111827"
+        android:strokeWidth="1.5" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M12,15 V4 M8,7.5 L12,3.5 L16,7.5 M5,13 v6.5 A1.5,1.5 0 0 0 6.5,21 h11 A1.5,1.5 0 0 0 19,19.5 V13" />
 </vector>

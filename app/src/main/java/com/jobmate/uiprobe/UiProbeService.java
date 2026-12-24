@@ -59,6 +59,13 @@ public final class UiProbeService extends AccessibilityService {
     }
 
     /** 显示悬浮球（探查/录制双模块）。服务连接或界面点「显示悬浮窗」时调用。 */
+    /** 设置页改主题/不透明度后，悬浮窗实时生效。 */
+    static void applyAppearance() {
+        if (instance != null && instance.overlay != null) {
+            instance.overlay.refreshAppearance();
+        }
+    }
+
     static boolean showOverlay() {
         if (instance == null) {
             return false;
@@ -154,6 +161,7 @@ public final class UiProbeService extends AccessibilityService {
         }
         RecordingSession.start(this, resumeDraft);
         ensureOverlay();
+        OpLog.info(this, resumeDraft != null ? "继续录制" : "开始录制");
         Feedback.toast(this, resumeDraft != null
                 ? "继续录制，切到目标应用操作" : "开始录制，切到目标应用操作");
     }
@@ -163,9 +171,11 @@ public final class UiProbeService extends AccessibilityService {
         Flow flow = RecordingSession.stopForSave();
         if (flow == null || flow.steps.isEmpty()) {
             RecordingSession.clearPending(this);
+            OpLog.warn(this, "录制结束但没有步骤，未保存");
             Feedback.toastLong(this, "没有录到步骤，未保存");
             return;
         }
+        OpLog.info(this, "录制结束，共 " + flow.steps.size() + " 步，等待命名保存");
         Feedback.toast(this, "录制结束，共 " + flow.steps.size() + " 步，请命名保存");
         openMain(MainActivity.EXTRA_SAVE_RECORDING);
     }
@@ -176,6 +186,7 @@ public final class UiProbeService extends AccessibilityService {
         capture();
         UiSnapshot.freezeNow();
         UiSnapshot.State state = UiSnapshot.state();
+        OpLog.info(this, "冻结探查：" + state.packageName + " · " + state.nodes.size() + " 个控件");
         Feedback.toast(this, state.packageName.isEmpty()
                 ? "已冻结，但当前页没有可读控件"
                 : "已冻结探查：" + state.packageName + " · " + state.nodes.size() + " 个控件");
@@ -321,6 +332,7 @@ public final class UiProbeService extends AccessibilityService {
             @Override
             public void onFailurePrompt(FlowStep step, String reason,
                                         ReplayEngine.Decision decision) {
+                OpLog.error(UiProbeService.this, "回放暂停：" + reason);
                 Feedback.toastLong(UiProbeService.this, "回放暂停：" + reason);
                 if (overlay != null) {
                     overlay.showFailurePrompt(step.name, reason, decision);
@@ -346,6 +358,8 @@ public final class UiProbeService extends AccessibilityService {
                 String summary = allOk
                         ? "回放完成，全部 " + lines.size() + " 步成功"
                         : "回放结束，有步骤未成功，详情见流程页";
+                OpLog.append(UiProbeService.this, allOk ? OpLog.INFO : OpLog.ERROR,
+                        "回放「" + replayTitle + "」" + summary);
                 Feedback.toastLong(UiProbeService.this, summary);
                 if (replayScheduleTaskId != null) {
                     ScheduleTask marker = new ScheduleTask();
@@ -359,6 +373,7 @@ public final class UiProbeService extends AccessibilityService {
                 }
             }
         });
+        OpLog.info(this, "开始回放「" + title + "」，共 " + steps.size() + " 步");
         Feedback.toast(this, "开始回放「" + title + "」，共 " + steps.size() + " 步");
         replayEngine.start(title, steps, vars);
         return true;

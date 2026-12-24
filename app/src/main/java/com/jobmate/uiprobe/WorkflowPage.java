@@ -1,59 +1,23 @@
 package com.jobmate.uiprobe;
 
-import android.accessibilityservice.AccessibilityServiceInfo;
-import android.app.Activity;
-import android.content.ClipData;
-import android.content.ClipboardManager;
-import android.content.Context;
-import android.content.Intent;
-import android.content.pm.ResolveInfo;
-import android.content.res.ColorStateList;
-import android.content.res.Configuration;
-import android.graphics.Color;
-import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.RippleDrawable;
-import android.animation.ObjectAnimator;
-import android.animation.ValueAnimator;
-import android.app.AlertDialog;
-import android.app.DatePickerDialog;
-import android.app.TimePickerDialog;
-import android.net.Uri;
-import android.os.Bundle;
-import android.os.Handler;
-import android.os.Looper;
-import android.provider.Settings;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.Window;
-import android.view.accessibility.AccessibilityManager;
-import android.widget.ArrayAdapter;
 import android.widget.Button;
-import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
-import android.widget.SeekBar;
-import android.widget.Switch;
-import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
-import android.widget.ListView;
-import android.widget.ScrollView;
 import android.widget.TextView;
-import android.widget.Toast;
-import java.text.SimpleDateFormat;
-import java.util.ArrayList;
-import java.util.Calendar;
-import java.util.HashMap;
-import java.util.Map;
-import java.util.Date;
-import java.util.List;
-import java.util.Locale;
+
 import java.util.UUID;
 
-/** 由 MainActivity 拆出的WorkflowPage：仅搬移，不改行为与数据格式。 */
+/**
+ * 工作流页（v2.4.0 Apple HIG）：大标题 + 胶囊主按钮 + 系统分段控件
+ * 「工作流 / 定时任务」+ 引用卡片；引用展开、排序、移除与逻辑保持不变。
+ */
 final class WorkflowPage {
     final MainActivity a;
 
@@ -83,12 +47,11 @@ final class WorkflowPage {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
     }
 
-
     void saveWorkflows() {
         FlowStore.saveWorkflows(a, a.workflows);
     }
 
-
+    /** IosSegmented：fill 底槽 44 高 12 圆角 + 选中项 card 底 10 圆角（内边距 3）。 */
     LinearLayout segmentBar() {
         LinearLayout tabs = new LinearLayout(a);
         tabs.setOrientation(LinearLayout.HORIZONTAL);
@@ -96,6 +59,9 @@ final class WorkflowPage {
         tabs.setPadding(a.ui.dp(3), a.ui.dp(3), a.ui.dp(3), a.ui.dp(3));
         Button workflowTab = a.ui.makeButton();
         workflowTab.setText("工作流");
+        workflowTab.setTextSize(13);
+        workflowTab.setMinHeight(a.ui.dp(38));
+        workflowTab.setMinimumHeight(a.ui.dp(38));
         a.ui.styleSegment(workflowTab, a.workflowSegment == 0);
         workflowTab.setOnClickListener(v -> {
             a.workflowSegment = 0;
@@ -104,31 +70,31 @@ final class WorkflowPage {
         });
         Button scheduleTab = a.ui.makeButton();
         scheduleTab.setText("定时任务");
+        scheduleTab.setTextSize(13);
+        scheduleTab.setMinHeight(a.ui.dp(38));
+        scheduleTab.setMinimumHeight(a.ui.dp(38));
         a.ui.styleSegment(scheduleTab, a.workflowSegment == 1);
         scheduleTab.setOnClickListener(v -> {
             a.workflowSegment = 1;
             a.openWorkflow = null;
             rebuildWorkflowView();
         });
-        tabs.addView(workflowTab, new LinearLayout.LayoutParams(0, a.ui.dp(36), 1f));
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, a.ui.dp(34), 1f);
-        params.setMarginStart(a.ui.dp(6));
+        tabs.addView(workflowTab, new LinearLayout.LayoutParams(0, a.ui.dp(38), 1f));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, a.ui.dp(38), 1f);
+        params.setMarginStart(a.ui.dp(2));
         tabs.addView(scheduleTab, params);
         return tabs;
     }
-
 
     View buildWorkflowList() {
         LinearLayout page = new LinearLayout(a);
         page.setOrientation(LinearLayout.VERTICAL);
         LinearLayout header = a.ui.row();
-        TextView title = a.ui.text("工作流", 28, R.color.ui_text, a.WEIGHT_BOLD);
+        TextView title = a.ui.text("工作流", 34, R.color.ui_text, a.WEIGHT_BOLD);
         title.setLetterSpacing(-0.02f);
         header.addView(title, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        Button create = a.ui.makeButton();
-        create.setText("新建工作流");
-        a.ui.stylePill(create, true);
+        Button create = a.flowPage.smallPill("新建", true, R.drawable.ic_plus);
         create.setOnClickListener(v -> a.promptText("工作流名称", "工作流", value -> {
             if (value.isEmpty()) {
                 a.ui.toast("名称不能为空");
@@ -147,37 +113,59 @@ final class WorkflowPage {
         }));
         header.addView(create);
         page.addView(header);
-        page.addView(a.ui.withTop(a.ui.text("把多个流程按顺序引用组合成一个大工作流，"
-                + "改源流程会自动同步", 13, R.color.ui_secondary, a.WEIGHT_REGULAR), 4));
         page.addView(a.ui.withTop(segmentBar(), 14));
+        page.addView(a.ui.withTop(a.ui.text("把多个流程按顺序引用组合成一个大工作流，"
+                + "修改源流程会自动同步", 15, R.color.ui_secondary, a.WEIGHT_REGULAR), 8));
+        a.mountBanner(page);
 
         if (a.workflows.isEmpty()) {
             LinearLayout empty = a.ui.card();
-            TextView emptyText = a.ui.text("还没有工作流\n点「新建工作流」，再把同步、海投等流程"
+            TextView emptyText = a.ui.text("还没有工作流\n点「新建」，再把同步、海投等流程"
                     + "按顺序加进来，就能一键回放或定时执行。",
                     14, R.color.ui_secondary, a.WEIGHT_REGULAR);
             emptyText.setGravity(Gravity.CENTER);
-            emptyText.setLineSpacing(0, 1.2f);
+            emptyText.setLineSpacing(0, 1.25f);
+            emptyText.setPadding(0, a.ui.dp(10), 0, a.ui.dp(10));
             empty.addView(emptyText);
             page.addView(a.ui.withTop(empty, 14));
         }
         for (Workflow workflow : a.workflows) {
             LinearLayout item = a.ui.card();
             LinearLayout titleRow = a.ui.row();
-            TextView workflowTitle = a.ui.text(workflow.name, 16, R.color.ui_text, a.WEIGHT_BOLD);
+            titleRow.setGravity(Gravity.TOP);
+            LinearLayout main = new LinearLayout(a);
+            main.setOrientation(LinearLayout.VERTICAL);
+            TextView workflowTitle = a.ui.text(workflow.name, 17, R.color.ui_text, a.WEIGHT_BOLD);
+            workflowTitle.setLetterSpacing(-0.01f);
             workflowTitle.setSingleLine(true);
             workflowTitle.setEllipsize(TextUtils.TruncateAt.END);
-            titleRow.addView(workflowTitle,
-                    new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            titleRow.addView(a.moreButton("工作流「" + workflow.name + "」的更多操作",
-                    v -> showWorkflowMenu(workflow)));
-            item.addView(titleRow);
+            main.addView(workflowTitle);
             String meta = workflow.flowIds.size() + " 个流程 · 共 "
                     + Workflow.totalSteps(workflow, a.flows) + " 步 · "
                     + a.formatTime(workflow.updatedAt);
-            TextView metaView = a.ui.text(meta, 12, R.color.ui_secondary, a.WEIGHT_REGULAR);
-            metaView.setTypeface(Typeface.MONOSPACE);
-            item.addView(a.ui.withTop(metaView, 4));
+            TextView metaView = a.ui.text(meta, 13, R.color.ui_secondary, a.WEIGHT_REGULAR);
+            metaView.setSingleLine(true);
+            metaView.setEllipsize(TextUtils.TruncateAt.END);
+            main.addView(a.ui.withTop(metaView, 2));
+            titleRow.addView(main, new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            titleRow.addView(a.moreButton("工作流「" + workflow.name + "」的更多操作",
+                    v -> showWorkflowMenu(workflow)));
+            item.addView(titleRow);
+
+            LinearLayout actions = a.ui.row();
+            Button replay = a.flowPage.smallPill("回放", false, R.drawable.ic_play);
+            replay.setOnClickListener(v -> replayWorkflow(workflow));
+            actions.addView(replay, new LinearLayout.LayoutParams(0, a.ui.dp(44), 1f));
+            Button schedule = a.flowPage.smallPill("定时", false, R.drawable.ic_clock);
+            schedule.setOnClickListener(v -> a.showScheduleDialog(
+                    ScheduleTask.TARGET_WORKFLOW, workflow.id, workflow.name));
+            LinearLayout.LayoutParams scheduleParams =
+                    new LinearLayout.LayoutParams(0, a.ui.dp(44), 1f);
+            scheduleParams.setMarginStart(a.ui.dp(8));
+            actions.addView(schedule, scheduleParams);
+            item.addView(a.ui.withTop(actions, 12));
+
             item.setOnClickListener(v -> {
                 a.openWorkflow = workflow;
                 rebuildWorkflowView();
@@ -188,9 +176,14 @@ final class WorkflowPage {
             });
             page.addView(a.ui.withTop(item, 12));
         }
+        if (!a.workflows.isEmpty()) {
+            TextView foot = a.ui.text("删除被引用的流程会被拦截并列出引用方",
+                    12, R.color.ui_tertiary, a.WEIGHT_REGULAR);
+            foot.setGravity(Gravity.CENTER);
+            page.addView(a.ui.withTop(foot, 16));
+        }
         return a.flowPage.scrollPage(page);
     }
-
 
     void showWorkflowMenu(Workflow workflow) {
         String[] labels = {"回放", "设定时任务", "重命名", "删除"};
@@ -216,12 +209,9 @@ final class WorkflowPage {
                     });
                     break;
                 default:
-                    new AlertDialog.Builder(a)
-                            .setTitle("删除工作流？")
-                            .setMessage("「" + workflow.name + "」将被删除，"
-                                    + "引用的流程本身不受影响。删除后 5 秒内可撤销。")
-                            .setNegativeButton("取消", null)
-                            .setPositiveButton("删除", (d, w) -> {
+                    AppleDialog.confirm(a, "删除工作流？",
+                            "「" + workflow.name + "」将被删除，引用的流程本身不受影响。删除后 5 秒内可撤销。",
+                            "取消", "删除", true, () -> {
                                 int index = a.workflows.indexOf(workflow);
                                 a.workflows.remove(workflow);
                                 if (a.openWorkflow == workflow) {
@@ -236,12 +226,10 @@ final class WorkflowPage {
                                     a.ui.toast("已恢复工作流「" + workflow.name + "」");
                                     rebuildWorkflowView();
                                 });
-                            })
-                            .show();
+                            });
             }
         });
     }
-
 
     void replayWorkflow(Workflow workflow) {
         Workflow.Expanded expanded = Workflow.expand(workflow, a.flows);
@@ -251,45 +239,51 @@ final class WorkflowPage {
         a.startReplay(workflow.name, expanded.steps);
     }
 
-
     View buildWorkflowDetail(Workflow workflow) {
         LinearLayout page = new LinearLayout(a);
         page.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout header = a.ui.row();
-        Button back = a.ui.makeButton();
-        back.setText("‹ 工作流");
-        a.ui.stylePill(back, false);
+        LinearLayout nav = a.ui.row();
+        ImageView back = new ImageView(a);
+        back.setImageResource(R.drawable.ic_back);
+        back.setColorFilter(a.palette.accent);
+        back.setPadding(a.ui.dp(8), a.ui.dp(8), a.ui.dp(8), a.ui.dp(8));
+        back.setContentDescription("返回工作流列表");
         back.setOnClickListener(v -> {
             a.openWorkflow = null;
             rebuildWorkflowView();
         });
-        header.addView(back);
-        header.addView(new View(a), new LinearLayout.LayoutParams(0, 1, 1f));
-        Button replay = a.ui.makeButton();
-        replay.setText("回放");
-        a.ui.stylePill(replay, true);
+        LinearLayout.LayoutParams backParams = new LinearLayout.LayoutParams(
+                a.ui.dp(40), a.ui.dp(40));
+        backParams.setMarginStart(-a.ui.dp(8));
+        nav.addView(back, backParams);
+        TextView title = a.ui.text(workflow.name, 20, R.color.ui_text, a.WEIGHT_BOLD);
+        title.setSingleLine(true);
+        title.setEllipsize(TextUtils.TruncateAt.END);
+        title.setLetterSpacing(-0.015f);
+        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        titleParams.setMarginStart(a.ui.dp(2));
+        titleParams.setMarginEnd(a.ui.dp(8));
+        nav.addView(title, titleParams);
+        Button replay = a.flowPage.smallPill("回放", true, R.drawable.ic_play);
         replay.setOnClickListener(v -> replayWorkflow(workflow));
-        header.addView(replay);
-        Button schedule = a.ui.makeButton();
-        schedule.setText("定时");
-        a.ui.stylePill(schedule, false);
-        schedule.setOnClickListener(v -> a.showScheduleDialog(
-                ScheduleTask.TARGET_WORKFLOW, workflow.id, workflow.name));
-        LinearLayout.LayoutParams scheduleParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        scheduleParams.setMarginStart(a.ui.dp(8));
-        header.addView(schedule, scheduleParams);
-        page.addView(header);
+        nav.addView(replay);
+        page.addView(nav);
 
-        TextView title = a.ui.text(workflow.name, 23, R.color.ui_text, a.WEIGHT_BOLD);
-        page.addView(a.ui.withTop(title, 10));
         Workflow.Expanded expanded = Workflow.expand(workflow, a.flows);
         page.addView(a.ui.withTop(a.ui.text(workflow.flowIds.size() + " 个引用流程 · 展开共 "
-                        + expanded.steps.size() + " 步"
-                        + (expanded.missingRefs > 0
-                        ? " · " + expanded.missingRefs + " 个引用已失效" : "")
-                        + " · 拖动手柄排序，点 … 移除",
-                12, R.color.ui_secondary, a.WEIGHT_REGULAR), 4));
+                + expanded.steps.size() + " 步"
+                + (expanded.missingRefs > 0
+                ? " · " + expanded.missingRefs + " 个引用已失效" : "")
+                + " · 拖动手柄排序，点 … 移除",
+                13, R.color.ui_secondary, a.WEIGHT_REGULAR), 6));
+
+        LinearLayout actions = a.ui.row();
+        Button schedule = a.flowPage.smallPill("定时", false, R.drawable.ic_clock);
+        schedule.setOnClickListener(v -> a.showScheduleDialog(
+                ScheduleTask.TARGET_WORKFLOW, workflow.id, workflow.name));
+        actions.addView(schedule);
+        page.addView(a.ui.withTop(actions, 12));
 
         if (workflow.flowIds.isEmpty()) {
             LinearLayout empty = a.ui.card();
@@ -297,6 +291,8 @@ final class WorkflowPage {
                     + "把要串起来的流程按顺序加进来。",
                     14, R.color.ui_secondary, a.WEIGHT_REGULAR);
             emptyText.setGravity(Gravity.CENTER);
+            emptyText.setLineSpacing(0, 1.25f);
+            emptyText.setPadding(0, a.ui.dp(10), 0, a.ui.dp(10));
             empty.addView(emptyText);
             page.addView(a.ui.withTop(empty, 14));
         }
@@ -305,8 +301,10 @@ final class WorkflowPage {
         }
 
         Button add = a.ui.makeButton();
-        add.setText("＋ 添加引用流程");
+        add.setText("添加引用流程");
+        add.setTextSize(15);
         a.ui.styleDashed(add);
+        a.ui.setPillIcon(add, R.drawable.ic_plus);
         add.setOnClickListener(v -> showAddRefDialog(workflow));
         LinearLayout.LayoutParams addParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, a.ui.dp(50));
@@ -314,7 +312,6 @@ final class WorkflowPage {
         page.addView(add, addParams);
         return a.flowPage.scrollPage(page);
     }
-
 
     View buildWorkflowRefCard(Workflow workflow, int index) {
         String flowId = workflow.flowIds.get(index);
@@ -326,17 +323,22 @@ final class WorkflowPage {
             }
         }
         LinearLayout card = a.ui.card();
+        card.setPadding(a.ui.dp(14), a.ui.dp(13), a.ui.dp(14), a.ui.dp(12));
         LinearLayout header = a.ui.row();
         TextView number = a.ui.text(String.valueOf(index + 1), 13, R.color.ui_accent_text,
                 a.WEIGHT_BOLD);
         number.setGravity(Gravity.CENTER);
         number.setBackground(a.ui.circle(a.palette.tonal));
-        header.addView(number, new LinearLayout.LayoutParams(a.ui.dp(34), a.ui.dp(34)));
+        header.addView(number, new LinearLayout.LayoutParams(a.ui.dp(26), a.ui.dp(26)));
         String name = flow == null ? "已失效的引用" : flow.name;
-        LinearLayout.LayoutParams nameParams = new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        TextView nameView = a.ui.text(name, 17, R.color.ui_text, a.WEIGHT_BOLD);
+        nameView.setLetterSpacing(-0.01f);
+        nameView.setSingleLine(true);
+        nameView.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams nameParams = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         nameParams.setMarginStart(a.ui.dp(10));
-        header.addView(a.ui.text(name, 15, R.color.ui_text, a.WEIGHT_MEDIUM), nameParams);
+        header.addView(nameView, nameParams);
         final Flow target = flow;
         header.addView(a.moreButton("引用「" + name + "」的更多操作", v -> {
             String[] labels = target == null
@@ -378,17 +380,18 @@ final class WorkflowPage {
         ImageView handle = new ImageView(a);
         handle.setImageResource(R.drawable.ic_drag);
         handle.setColorFilter(a.palette.tertiary);
-        handle.setPadding(a.ui.dp(12), a.ui.dp(12), a.ui.dp(12), a.ui.dp(12));
+        handle.setPadding(a.ui.dp(10), a.ui.dp(10), a.ui.dp(10), a.ui.dp(10));
         handle.setContentDescription("拖动排序");
-        header.addView(handle, new LinearLayout.LayoutParams(a.ui.dp(44), a.ui.dp(44)));
+        handle.setLayoutParams(new LinearLayout.LayoutParams(a.ui.dp(44), a.ui.dp(44)));
+        header.addView(handle);
         card.addView(header);
         String meta = flow == null ? "源流程已被删除，点 … 移除这个引用"
                 : flow.steps.size() + " 步 · 引用（改源流程自动同步）";
-        card.addView(a.ui.withTop(a.ui.text(meta, 12, R.color.ui_secondary, a.WEIGHT_REGULAR), 4));
+        card.addView(a.ui.withTop(a.ui.text(meta, 13, R.color.ui_secondary,
+                a.WEIGHT_REGULAR), 4));
         attachRefDragHandle(handle, card, workflow, index);
         return a.ui.withTop(card, 10);
     }
-
 
     void attachRefDragHandle(View handle, View card, Workflow workflow, int index) {
         handle.setOnTouchListener(new View.OnTouchListener() {
@@ -440,7 +443,6 @@ final class WorkflowPage {
         });
     }
 
-
     void showAddRefDialog(Workflow workflow) {
         if (a.flows.isEmpty()) {
             a.ui.toastLong("还没有流程，先到流程页录一个");
@@ -465,6 +467,4 @@ final class WorkflowPage {
             rebuildWorkflowView();
         });
     }
-
-
 }

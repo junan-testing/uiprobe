@@ -1,10 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Iconsax Free Linear 风格：24 网格、统一 1.5 描边、圆角端点、单色着色（tint 运行时注入）。许可见设置-开源许可。 -->
+<!-- Iconsax Free Bulk 风格（24 网格、实色主体 + 40% 底色双色层次）。许可见设置-开源许可。 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp" android:height="24dp"
     android:viewportWidth="24" android:viewportHeight="24"
     android:tint="#111827">
-    <path android:fillColor="#00000000" android:strokeColor="#111827"
-        android:strokeWidth="1.5" android:strokeLineCap="round" android:strokeLineJoin="round"
-        android:pathData="M12,21 a9,9 0 1,0 0,-18 a9,9 0 0,0 0,18 M12,11 v5.5 M12,7.8 h.01" />
+    <path android:fillColor="#111827" android:fillAlpha=".4"
+        android:pathData="M12 22c5.523 0 10-4.477 10-10S17.523 2 12 2 2 6.477 2 12s4.477 10 10 10Z" />
+    <path android:fillColor="#111827"
+        android:pathData="M12 13.75c.41 0 .75-.34.75-.75V8c0-.41-.34-.75-.75-.75s-.75.34-.75.75v5c0 .41.34.75.75.75ZM12.92 15.619c-.05-.12-.12-.23-.21-.33-.1-.09-.21-.16-.33-.21a1 1 0 0 0-.76 0c-.12.05-.23.12-.33.21-.09.1-.16.21-.21.33-.05.12-.08.25-.08.38s.03.26.08.38c.05.13.12.23.21.33.1.09.21.16.33.21.12.05.25.08.38.08s.26-.03.38-.08.23-.12.33-.21c.09-.1.16-.2.21-.33.05-.12.08-.25.08-.38s-.03-.26-.08-.38Z" />
 </vector>

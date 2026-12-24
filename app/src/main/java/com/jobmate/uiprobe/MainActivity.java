@@ -1,59 +1,47 @@
 package com.jobmate.uiprobe;
 
-import android.accessibilityservice.AccessibilityServiceInfo;
+import android.animation.ValueAnimator;
 import android.app.Activity;
-import android.content.ClipData;
-import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
-import android.content.pm.ResolveInfo;
 import android.content.res.ColorStateList;
-import android.content.res.Configuration;
-import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.RippleDrawable;
-import android.animation.ObjectAnimator;
-import android.animation.ValueAnimator;
-import android.app.AlertDialog;
-import android.app.DatePickerDialog;
-import android.app.TimePickerDialog;
-import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
 import android.text.TextUtils;
 import android.view.Gravity;
-import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewParent;
 import android.view.Window;
-import android.view.accessibility.AccessibilityManager;
+import android.view.animation.AccelerateDecelerateInterpolator;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
-import android.widget.SeekBar;
-import android.widget.Switch;
-import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
-import android.widget.ListView;
 import android.widget.ScrollView;
+import android.widget.Switch;
 import android.widget.TextView;
-import android.widget.Toast;
 
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Calendar;
-import java.util.HashMap;
-import java.util.Map;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
 
+/**
+ * 主界面（v2.4.0 Apple HIG 重设计）：大标题页面 + 悬浮玻璃胶囊标签栏 +
+ * 标题下单行无障碍提醒；生命周期、权限引导、录制保存、回放与定时逻辑保持不变。
+ */
 public final class MainActivity extends Activity {
     static final String EXTRA_OPEN_FLOWS = "open_flows";
     static final String EXTRA_OPEN_PROBE = "open_probe";
@@ -89,7 +77,7 @@ public final class MainActivity extends Activity {
     Button packageCopyButton;
     Button copyAllButton;
 
-    // 流程页签状态
+    // 页面容器与底部玻璃标签栏
     FrameLayout contentFrame;
     View probeView;
     View flowView;
@@ -98,12 +86,14 @@ public final class MainActivity extends Activity {
     LinearLayout workflowTabButton;
     LinearLayout settingsTabButton;
     LinearLayout a11yBanner;
+    TextView a11yBannerText;
     ImageView a11yBannerIcon;
-    ObjectAnimator bannerBreathing;
+    View a11yHalo;
+    ValueAnimator a11yBreath;
     AppSettings settings;
     AppSettings.Palette palette;
     Boolean lastA11yEnabled;
-    int settingsSubpage; // 0 设置首页 1 日志 2 主题 3 更新日志 4 开源许可
+    int settingsSubpage; // 0 设置首页 1 日志 2 主题 3 更新日志 4 开源许可 5 Apache 全文
     int logLevelFilter = -1;
     String logKeyword = "";
     int currentTab = TAB_PROBE;
@@ -167,7 +157,9 @@ public final class MainActivity extends Activity {
         checkPendingPermission();
         maybeShowSaveRecordingDialog();
         updateA11yBanner(pendingA11y);
-        if (currentTab == TAB_FLOW) {
+        if (currentTab == TAB_PROBE) {
+            probePage.onShown();
+        } else if (currentTab == TAB_FLOW) {
             flowPage.rebuildFlowView();
         } else if (currentTab == TAB_WORKFLOW) {
             workflowPage.rebuildWorkflowView();
@@ -179,12 +171,14 @@ public final class MainActivity extends Activity {
     @Override
     protected void onPause() {
         UiSnapshot.detach(this);
+        stopBannerBreath();
         super.onPause();
     }
 
     @Override
     protected void onDestroy() {
         UiSnapshot.detach(this);
+        stopBannerBreath();
         super.onDestroy();
     }
 
@@ -206,79 +200,81 @@ public final class MainActivity extends Activity {
     }
 
     View buildContent() {
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(probePage.c(R.color.ui_bg));
-        a11yBanner = buildA11yBanner();
-        LinearLayout.LayoutParams bannerParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        bannerParams.setMargins(ui.dp(16), ui.dp(8), ui.dp(16), ui.dp(2));
-        root.addView(a11yBanner, bannerParams);
-
-        FrameLayout frame = new FrameLayout(this);
+        stopBannerBreath();
+        a11yHalo = null;
+        a11yBannerIcon = null;
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(palette.bg);
         contentFrame = new FrameLayout(this);
-        probeView = probePage.buildProbeContent();
-        contentFrame.addView(probeView, new FrameLayout.LayoutParams(
+        root.addView(contentFrame, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        frame.addView(contentFrame, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        undoBar = buildUndoBar();
-        FrameLayout.LayoutParams undoParams = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.BOTTOM);
-        undoParams.setMargins(ui.dp(16), 0, ui.dp(16), ui.dp(16));
-        frame.addView(undoBar, undoParams);
-        root.addView(frame, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        View navDivider = new View(this);
-        navDivider.setBackgroundColor(palette.separator);
-        root.addView(navDivider, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ui.dp(1)));
         LinearLayout tabBar = new LinearLayout(this);
         tabBar.setOrientation(LinearLayout.HORIZONTAL);
-        tabBar.setBackgroundColor(palette.navBg);
-        tabBar.setPadding(ui.dp(8), ui.dp(6), ui.dp(8), ui.dp(8));
+        tabBar.setGravity(Gravity.CENTER_VERTICAL);
+        int barBg = palette.navBg;
+        GradientDrawable bg = ui.round(barBg, 999);
+        bg.setStroke(Math.max(1, ui.dp(0.5f)), palette.glassBorder);
+        tabBar.setBackground(bg);
+        tabBar.setPadding(ui.dp(8), ui.dp(6), ui.dp(8), ui.dp(6));
+        tabBar.setElevation(ui.dp(14));
         probeTabButton = tabButton("探查", TAB_PROBE);
         flowTabButton = tabButton("流程", TAB_FLOW);
         workflowTabButton = tabButton("工作流", TAB_WORKFLOW);
         settingsTabButton = tabButton("设置", TAB_SETTINGS);
-        tabBar.addView(probeTabButton, new LinearLayout.LayoutParams(0, ui.dp(52), 1f));
-        tabBar.addView(flowTabButton, new LinearLayout.LayoutParams(0, ui.dp(52), 1f));
-        tabBar.addView(workflowTabButton, new LinearLayout.LayoutParams(0, ui.dp(52), 1f));
-        tabBar.addView(settingsTabButton, new LinearLayout.LayoutParams(0, ui.dp(52), 1f));
-        root.addView(tabBar);
+        tabBar.addView(probeTabButton);
+        tabBar.addView(flowTabButton);
+        tabBar.addView(workflowTabButton);
+        tabBar.addView(settingsTabButton);
+        FrameLayout.LayoutParams tabParams = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        tabParams.bottomMargin = ui.dp(18);
+        root.addView(tabBar, tabParams);
+        undoBar = buildUndoBar();
+        FrameLayout.LayoutParams undoParams = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM);
+        undoParams.setMargins(ui.dp(16), 0, ui.dp(16), ui.dp(92));
+        root.addView(undoBar, undoParams);
+        probeView = probePage.buildProbeContent();
+        contentFrame.addView(probeView, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        a11yBanner = buildA11yBanner();
         styleTabs();
         return root;
     }
 
     /**
-     * 底部导航项（v2.3.0 整改）：图标在上、文字在下、横排单行，
-     * 固定高度 + 单行省略保护，绝不竖排换行（真机截图问题）。
+     * 悬浮玻璃胶囊标签栏项：图标在上胶囊 + 文字在下，单行不换行。
      */
     LinearLayout tabButton(String label, int tab) {
         LinearLayout item = new LinearLayout(this);
         item.setOrientation(LinearLayout.VERTICAL);
         item.setGravity(Gravity.CENTER);
-        item.setPadding(ui.dp(2), ui.dp(4), ui.dp(2), ui.dp(2));
+        item.setPadding(ui.dp(6), ui.dp(2), ui.dp(6), ui.dp(2));
+        item.setContentDescription(label);
+        FrameLayout iconWrap = new FrameLayout(this);
         int iconRes = tab == TAB_PROBE ? R.drawable.ic_probe
                 : tab == TAB_FLOW ? R.drawable.ic_flow
                 : tab == TAB_WORKFLOW ? R.drawable.ic_workflow
                 : R.drawable.ic_settings;
         ImageView icon = new ImageView(this);
         icon.setImageResource(iconRes);
-        item.addView(icon, new LinearLayout.LayoutParams(ui.dp(23), ui.dp(23)));
-        TextView text = ui.text(OverlayLogic.tabLabel(label), 11,
-                R.color.ui_tertiary, WEIGHT_MEDIUM);
+        FrameLayout.LayoutParams iconParams = new FrameLayout.LayoutParams(
+                ui.dp(24), ui.dp(24), Gravity.CENTER);
+        iconWrap.addView(icon, iconParams);
+        item.addView(iconWrap, new LinearLayout.LayoutParams(ui.dp(48), ui.dp(28)));
+        TextView text = ui.text(OverlayLogic.tabLabel(label), 10,
+                R.color.ui_secondary, WEIGHT_MEDIUM);
         text.setSingleLine(true);
         text.setMaxLines(1);
         text.setEllipsize(TextUtils.TruncateAt.END);
         text.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams textParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        textParams.topMargin = ui.dp(3);
+        textParams.topMargin = ui.dp(2);
         item.addView(text, textParams);
-        item.setContentDescription(label);
         item.setOnClickListener(v -> showTab(tab));
         return item;
     }
@@ -287,32 +283,49 @@ public final class MainActivity extends Activity {
         if (item == null) {
             return;
         }
-        int color = selected ? palette.accent : palette.tertiary;
-        ((ImageView) item.getChildAt(0)).setColorFilter(color);
-        ((TextView) item.getChildAt(1)).setTextColor(color);
+        FrameLayout iconWrap = (FrameLayout) item.getChildAt(0);
+        ImageView icon = (ImageView) iconWrap.getChildAt(0);
+        TextView text = (TextView) item.getChildAt(1);
+        int color = selected ? palette.accent : palette.secondary;
+        icon.setColorFilter(color);
+        text.setTextColor(color);
+        text.setTypeface(selected ? Typeface.DEFAULT_BOLD : MEDIUM_TYPEFACE);
+        iconWrap.setBackground(selected ? ui.round(palette.tonal, 999) : null);
     }
 
+    /** 底部撤销条：玻璃胶囊 + 文案 + 强调色「撤销」，5 秒后自动收起。 */
     LinearLayout buildUndoBar() {
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setPadding(ui.dp(16), ui.dp(8), ui.dp(8), ui.dp(8));
-        bar.setBackground(ui.round(probePage.c(R.color.ui_text), 16));
-        bar.setElevation(ui.dp(6));
-        TextView label = ui.text("", 14, R.color.ui_bg, WEIGHT_REGULAR);
-        bar.addView(label, new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        bar.setMinimumHeight(ui.dp(52));
+        bar.setPadding(ui.dp(16), ui.dp(4), ui.dp(4), ui.dp(4));
+        GradientDrawable bg = ui.round(palette.glass, 999);
+        bg.setStroke(Math.max(1, ui.dp(0.5f)), palette.glassBorder);
+        bar.setBackground(bg);
+        bar.setElevation(ui.dp(12));
+        TextView message = ui.text("", 14, R.color.ui_text, WEIGHT_MEDIUM);
+        message.setSingleLine(true);
+        message.setEllipsize(TextUtils.TruncateAt.END);
+        bar.addView(message, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         Button undo = ui.makeButton();
         undo.setText("撤销");
-        ui.stylePill(undo, true);
+        undo.setTextSize(14);
+        ui.stylePlain(undo);
+        undo.setMinWidth(ui.dp(64));
+        undo.setMinimumWidth(ui.dp(64));
+        undo.setPadding(ui.dp(14), 0, ui.dp(14), 0);
+        undo.setContentDescription("撤销上一步操作");
         undo.setOnClickListener(v -> {
-            if (undoAction != null) {
-                undoAction.run();
-                undoAction = null;
-            }
+            Runnable action = undoAction;
             flowPage.hideUndoBar();
+            if (action != null) {
+                action.run();
+            }
         });
-        bar.addView(undo);
+        bar.addView(undo, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ui.dp(44)));
         bar.setVisibility(View.GONE);
         return bar;
     }
@@ -332,6 +345,7 @@ public final class MainActivity extends Activity {
             contentFrame.addView(probeView, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             probePage.updateServiceStatus();
+            probePage.onShown();
             probePage.render(UiSnapshot.state());
         }
         styleTabs();
@@ -348,31 +362,7 @@ public final class MainActivity extends Activity {
         updateA11yBanner(false);
     }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-    // ---------- 通用反馈与情境化权限引导（反馈 1/9） ----------
-
-
+    // ---------- 情境化权限引导 ----------
 
     /** 只在点到需要无障碍的功能时才引导；回来自动检测并提示成功。 */
     void ensureAccessibility(Runnable onReady) {
@@ -380,15 +370,12 @@ public final class MainActivity extends Activity {
             onReady.run();
             return;
         }
-        new AlertDialog.Builder(this)
-                .setTitle("需要开启无障碍")
-                .setMessage("无障碍负责读取控件、记录动作和回放执行。开启后回来会自动检测。")
-                .setNegativeButton("先不用", (d, w) -> ui.toast("未开启无障碍，探查与录制暂不可用"))
-                .setPositiveButton("去开启", (d, w) -> {
+        AppleDialog.confirm(this, "需要开启无障碍",
+                "无障碍负责读取控件、记录动作和回放执行。开启后回来会自动检测。",
+                "先不用", "去开启", false, () -> {
                     pendingPermission = "accessibility";
                     startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
-                })
-                .show();
+                });
     }
 
     void ensureOverlay(Runnable onReady) {
@@ -396,15 +383,12 @@ public final class MainActivity extends Activity {
             onReady.run();
             return;
         }
-        new AlertDialog.Builder(this)
-                .setTitle("需要允许悬浮窗")
-                .setMessage("悬浮球是探查冻结与录制控制入口。允许后回来会自动检测。")
-                .setNegativeButton("先不用", (d, w) -> ui.toast("未允许悬浮窗，无法冻结探查与录制"))
-                .setPositiveButton("去允许", (d, w) -> {
+        AppleDialog.confirm(this, "需要允许悬浮窗",
+                "悬浮球是探查冻结与录制控制入口。允许后回来会自动检测。",
+                "先不用", "去允许", false, () -> {
                     pendingPermission = "overlay";
                     flowPage.openOverlaySettings();
-                })
-                .show();
+                });
     }
 
     /** 从系统设置回来自动检测刚才申请的权限，成功/未成都有提示。 */
@@ -443,64 +427,29 @@ public final class MainActivity extends Activity {
         probePage.updateServiceStatus();
     }
 
-    /** Apple 风格操作表：图标+文字行，危险项红色。 */
+    /** Apple 底部操作表：图标 + 文字行，危险项红色。 */
     void showActionSheet(String title, String[] labels, int[] icons,
-                                 int dangerIndex, java.util.function.IntConsumer onPick) {
-        LinearLayout content = new LinearLayout(this);
-        content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(ui.dp(8), ui.dp(4), ui.dp(8), ui.dp(8));
-        AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle(title)
-                .setView(content)
-                .setNegativeButton("取消", null)
-                .create();
-        for (int i = 0; i < labels.length; i++) {
-            final int index = i;
-            LinearLayout item = ui.row();
-            item.setPadding(ui.dp(12), ui.dp(12), ui.dp(12), ui.dp(12));
-            item.setBackground(new RippleDrawable(
-                    ColorStateList.valueOf(probePage.c(R.color.ui_ripple_secondary)),
-                    ui.round(palette.fill, palette.btnRadius), null));
-            ImageView icon = new ImageView(this);
-            icon.setImageResource(icons[i]);
-            icon.setColorFilter(index == dangerIndex ? palette.red
-                    : probePage.c(R.color.ui_accent_text));
-            item.addView(icon, new LinearLayout.LayoutParams(ui.dp(22), ui.dp(22)));
-            TextView label = ui.text(labels[i], 15,
-                    index == dangerIndex ? R.color.ui_text : R.color.ui_text, WEIGHT_MEDIUM);
-            if (index == dangerIndex) {
-                label.setTextColor(palette.red);
-            }
-            LinearLayout.LayoutParams labelParams = new LinearLayout.LayoutParams(
-                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            labelParams.setMarginStart(ui.dp(12));
-            item.addView(label, labelParams);
-            item.setContentDescription(labels[i]);
-            item.setOnClickListener(v -> {
-                dialog.dismiss();
-                onPick.accept(index);
-            });
-            content.addView(ui.withTop(item, i == 0 ? 0 : 6));
-        }
-        dialog.show();
+                         int dangerIndex, java.util.function.IntConsumer onPick) {
+        AppleDialog.sheet(this, title, null, labels, icons, dangerIndex,
+                index -> onPick.accept(index));
     }
 
-    /** 可见的「…」菜单按钮（反馈 7：不能只靠长按）。 */
+    /** 可见的「…」菜单按钮（32dp 热区 44dp）。 */
     ImageView moreButton(String description, View.OnClickListener listener) {
         ImageView button = new ImageView(this);
         button.setImageResource(R.drawable.ic_more);
-        button.setColorFilter(probePage.c(R.color.ui_secondary));
+        button.setColorFilter(palette.secondary);
         button.setContentDescription(description);
-        button.setPadding(ui.dp(10), ui.dp(10), ui.dp(10), ui.dp(10));
-        button.setBackground(new RippleDrawable(
-                ColorStateList.valueOf(probePage.c(R.color.ui_ripple_secondary)),
-                ui.circle(0x00000000), null));
+        button.setPadding(ui.dp(6), ui.dp(6), ui.dp(6), ui.dp(6));
+        button.setBackground(ui.pressable(0x00000000, 999, 0x14));
         button.setOnClickListener(listener);
-        button.setLayoutParams(new LinearLayout.LayoutParams(ui.dp(38), ui.dp(38)));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(ui.dp(44), ui.dp(44));
+        params.gravity = Gravity.CENTER_VERTICAL;
+        button.setLayoutParams(params);
         return button;
     }
 
-    // ---------- 录制结束命名保存（反馈 6） ----------
+    // ---------- 录制结束命名保存 ----------
 
     void maybeShowSaveRecordingDialog() {
         Flow pending = RecordingSession.pendingFlow();
@@ -512,53 +461,45 @@ public final class MainActivity extends Activity {
                 .format(new Date());
         EditText input = editText(defaultName);
         input.setSelectAllOnFocus(true);
-        LinearLayout wrapper = new LinearLayout(this);
-        wrapper.setOrientation(LinearLayout.VERTICAL);
-        wrapper.setPadding(ui.dp(20), ui.dp(8), ui.dp(20), 0);
-        wrapper.addView(ui.text("录了 " + pending.steps.size() + " 步，给这个流程起个名字",
-                13, R.color.ui_secondary, WEIGHT_REGULAR));
-        wrapper.addView(ui.withTop(input, 8));
-        AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle("保存流程")
-                .setView(wrapper)
-                .setCancelable(false)
-                .setNegativeButton("放弃", (d, w) -> {
+        LinearLayout custom = new LinearLayout(this);
+        custom.setOrientation(LinearLayout.VERTICAL);
+        custom.addView(input, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ui.dp(40)));
+        AppleDialog.alert(this, "保存流程",
+                "录了 " + pending.steps.size() + " 步，给这个流程起个名字", custom,
+                new String[]{"继续录制", "保存", "放弃"},
+                new int[]{AppleDialog.BTN_NORMAL, AppleDialog.BTN_BOLD,
+                        AppleDialog.BTN_DESTRUCTIVE},
+                index -> {
                     saveDialogShowing = false;
-                    new AlertDialog.Builder(this)
-                            .setTitle("放弃这次录制？")
-                            .setMessage("「" + pending.steps.size() + " 步」将被丢弃，无法恢复。")
-                            .setNegativeButton("取消", (d2, w2) -> maybeShowSaveRecordingDialog())
-                            .setPositiveButton("放弃", (d2, w2) -> {
-                                RecordingSession.clearPending(this);
-                                ui.toast("已放弃这次录制");
-                                showTab(TAB_FLOW);
-                            })
-                            .show();
-                })
-                .setNeutralButton("继续录制", (d, w) -> {
-                    saveDialogShowing = false;
-                    Flow resume = RecordingSession.takePendingForResume();
-                    ui.toast("继续录制");
-                    flowPage.startRecordingFlow(resume);
-                })
-                .setPositiveButton("保存", (d, w) -> {
-                    saveDialogShowing = false;
-                    String name = input.getText().toString().trim();
-                    pending.name = name.isEmpty() ? defaultName : name;
-                    pending.touch();
-                    flows.clear();
-                    flows.addAll(FlowStore.loadFlows(this));
-                    flows.add(0, pending);
-                    flowPage.saveFlows();
-                    RecordingSession.clearPending(this);
-                    openFlow = pending;
-                    OpLog.info(this, "录制保存为流程「" + pending.name + "」");
-                                ui.toast("已保存流程「" + pending.name + "」");
-                    showTab(TAB_FLOW);
-                })
-                .create();
-        dialog.setOnDismissListener(d -> saveDialogShowing = false);
-        dialog.show();
+                    if (index == 0) {
+                        Flow resume = RecordingSession.takePendingForResume();
+                        ui.toast("继续录制");
+                        flowPage.startRecordingFlow(resume);
+                    } else if (index == 1) {
+                        String name = input.getText().toString().trim();
+                        pending.name = name.isEmpty() ? defaultName : name;
+                        pending.touch();
+                        flows.clear();
+                        flows.addAll(FlowStore.loadFlows(this));
+                        flows.add(0, pending);
+                        flowPage.saveFlows();
+                        RecordingSession.clearPending(this);
+                        openFlow = pending;
+                        OpLog.info(this, "录制保存为流程「" + pending.name + "」");
+                        ui.toast("已保存流程「" + pending.name + "」");
+                        showTab(TAB_FLOW);
+                    } else {
+                        AppleDialog.confirm(this, "放弃这次录制？",
+                                "「" + pending.steps.size() + " 步」将被丢弃，无法恢复。",
+                                "取消", "放弃", true, () -> {
+                                    RecordingSession.clearPending(this);
+                                    OpLog.warn(this, "放弃本次录制（" + pending.steps.size() + " 步）");
+                                    ui.toast("已放弃这次录制");
+                                    showTab(TAB_FLOW);
+                                });
+                    }
+                });
     }
 
     // ---------- 回放发起 ----------
@@ -577,38 +518,47 @@ public final class MainActivity extends Activity {
             }
             LinearLayout content = new LinearLayout(this);
             content.setOrientation(LinearLayout.VERTICAL);
-            content.setPadding(ui.dp(20), ui.dp(8), ui.dp(20), 0);
-            content.addView(ui.text("回放需要输入以下变量，只用于本次回放、不保存",
-                    13, R.color.ui_secondary, WEIGHT_REGULAR));
             Map<String, EditText> inputs = new HashMap<>();
             for (String name : vars) {
-                content.addView(ui.withTop(ui.text("${" + name + "}", 13,
-                        R.color.ui_secondary, WEIGHT_REGULAR), 12));
+                TextView label = ui.text("${" + name + "}", 13, R.color.ui_secondary,
+                        WEIGHT_MEDIUM);
+                label.setTypeface(Typeface.MONOSPACE);
+                if (content.getChildCount() > 0) {
+                    content.addView(ui.withTop(label, 10));
+                } else {
+                    content.addView(label);
+                }
                 EditText input = editText("");
+                input.setHint("password".equals(name) ? "输入密码（仅本次回放使用）" : "输入变量值");
+                input.setHintTextColor(palette.tertiary);
                 if ("password".equals(name)) {
                     input.setInputType(android.text.InputType.TYPE_CLASS_TEXT
                             | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
                 }
                 inputs.put(name, input);
-                content.addView(ui.withTop(input, 4));
+                content.addView(ui.withTop(input, 4), new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ui.dp(40)));
             }
-            new AlertDialog.Builder(this)
-                    .setTitle("回放「" + title + "」")
-                    .setView(content)
-                    .setNegativeButton("取消", (d, w) -> ui.toast("已取消回放"))
-                    .setPositiveButton("开始回放", (d, w) -> {
-                        Map<String, String> values = new HashMap<>();
-                        for (Map.Entry<String, EditText> entry : inputs.entrySet()) {
-                            values.put(entry.getKey(), entry.getValue().getText().toString());
+            AppleDialog.alert(this, "回放「" + title + "」",
+                    "回放需要输入以下变量，只用于本次回放、不保存", content,
+                    new String[]{"取消", "开始回放"},
+                    new int[]{AppleDialog.BTN_NORMAL, AppleDialog.BTN_BOLD},
+                    index -> {
+                        if (index == 1) {
+                            Map<String, String> values = new HashMap<>();
+                            for (Map.Entry<String, EditText> entry : inputs.entrySet()) {
+                                values.put(entry.getKey(), entry.getValue().getText().toString());
+                            }
+                            launchReplay(title, steps, values);
+                        } else {
+                            ui.toast("已取消回放");
                         }
-                        launchReplay(title, steps, values);
-                    })
-                    .show();
+                    });
         }));
     }
 
     void launchReplay(String title, java.util.List<FlowStep> steps,
-                              Map<String, String> values) {
+                      Map<String, String> values) {
         if (UiProbeService.startReplay(title, steps, values)) {
             ui.toast("开始回放「" + title + "」，悬浮窗可暂停/停止");
             moveTaskToBack(true);
@@ -627,47 +577,18 @@ public final class MainActivity extends Activity {
         return result;
     }
 
-    // ---------- 流程页签 ----------
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
     // ---------- 工作流页签（引用组合）与定时任务 ----------
-
-
-
-
-
-
-
-
-
-
 
     // ---------- 定时任务 ----------
 
     View buildScheduleList() {
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
-        TextView title = ui.text("定时任务", 28, R.color.ui_text, WEIGHT_BOLD);
-        title.setLetterSpacing(-0.02f);
-        page.addView(title);
-        page.addView(ui.withTop(ui.text("到时自动回放流程或工作流；"
-                + "在流程/工作流详情点「定时」创建", 13, R.color.ui_secondary,
-                WEIGHT_REGULAR), 4));
+        page.addView(ui.text("工作流", 34, R.color.ui_text, WEIGHT_BOLD));
         page.addView(ui.withTop(workflowPage.segmentBar(), 14));
+        page.addView(ui.withTop(ui.text("到点自动执行流程或工作流，失败会在悬浮窗提示重试",
+                15, R.color.ui_secondary, WEIGHT_REGULAR), 8));
+        mountBanner(page);
 
         if (!ScheduleManager.canExact(this)) {
             LinearLayout banner = ui.card();
@@ -677,17 +598,18 @@ public final class MainActivity extends Activity {
             Button button = ui.makeButton();
             button.setText("去允许精确闹钟");
             ui.stylePill(button, true);
+            button.setMinimumHeight(ui.dp(44));
             button.setOnClickListener(v -> {
                 pendingPermission = "exact_alarm";
                 try {
                     startActivity(new Intent(
                             Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
-                            Uri.parse("package:" + getPackageName())));
+                            android.net.Uri.parse("package:" + getPackageName())));
                 } catch (RuntimeException e) {
                     ui.toastLong("请到系统设置里允许本应用设置精确闹钟");
                 }
             });
-            banner.addView(ui.withTop(button, 10));
+            banner.addView(ui.withTop(button, 12));
             page.addView(ui.withTop(banner, 14));
         }
         if (!probePage.isIgnoringBatteryOptimizations()) {
@@ -703,7 +625,7 @@ public final class MainActivity extends Activity {
                 pendingPermission = "battery";
                 probePage.openBatterySettings();
             });
-            banner.addView(ui.withTop(button, 10));
+            banner.addView(ui.withTop(button, 12));
             page.addView(ui.withTop(banner, 12));
         }
 
@@ -714,7 +636,7 @@ public final class MainActivity extends Activity {
                     + "选一次性、每天或间隔重复，到时自动执行。",
                     14, R.color.ui_secondary, WEIGHT_REGULAR);
             emptyText.setGravity(Gravity.CENTER);
-            emptyText.setLineSpacing(0, 1.2f);
+            emptyText.setLineSpacing(0, 1.25f);
             empty.addView(emptyText);
             page.addView(ui.withTop(empty, 14));
         }
@@ -727,7 +649,7 @@ public final class MainActivity extends Activity {
     View buildScheduleCard(ScheduleTask task, java.util.List<ScheduleTask> tasks) {
         LinearLayout item = ui.card();
         LinearLayout titleRow = ui.row();
-        TextView scheduleTitle = ui.text(task.targetName, 15, R.color.ui_text, WEIGHT_BOLD);
+        TextView scheduleTitle = ui.text(task.targetName, 17, R.color.ui_text, WEIGHT_BOLD);
         scheduleTitle.setSingleLine(true);
         scheduleTitle.setEllipsize(TextUtils.TruncateAt.END);
         titleRow.addView(scheduleTitle,
@@ -735,6 +657,11 @@ public final class MainActivity extends Activity {
         Switch toggle = new Switch(this);
         toggle.setChecked(task.enabled);
         toggle.setContentDescription("定时任务「" + task.targetName + "」开关");
+        ColorStateList track = new ColorStateList(
+                new int[][]{{android.R.attr.state_checked}, {}},
+                new int[]{palette.green, palette.fill});
+        toggle.setTrackTintList(track);
+        toggle.setThumbTintList(ColorStateList.valueOf(0xFFFFFFFF));
         toggle.setOnCheckedChangeListener((button, checked) -> {
             task.enabled = checked;
             FlowStore.saveSchedules(this, tasks);
@@ -752,19 +679,15 @@ public final class MainActivity extends Activity {
                 if (which == 0) {
                     runScheduleNow(task);
                 } else {
-                    new AlertDialog.Builder(this)
-                            .setTitle("删除定时任务？")
-                            .setMessage("「" + task.targetName + "」的定时将被删除，"
-                                    + "流程/工作流本身不受影响。")
-                            .setNegativeButton("取消", null)
-                            .setPositiveButton("删除", (d, w) -> {
+                    AppleDialog.confirm(this, "删除定时任务？",
+                            "「" + task.targetName + "」的定时将被删除，流程/工作流本身不受影响。",
+                            "取消", "删除", true, () -> {
                                 ScheduleManager.cancel(this, task.id);
                                 tasks.remove(task);
                                 FlowStore.saveSchedules(this, tasks);
                                 ui.toast("已删除定时任务");
                                 workflowPage.rebuildWorkflowView();
-                            })
-                            .show();
+                            });
                 }
             });
         }));
@@ -778,7 +701,9 @@ public final class MainActivity extends Activity {
             meta += "\n最近：" + task.lastResult
                     + (task.lastRunAt > 0 ? " · " + formatTime(task.lastRunAt) : "");
         }
-        item.addView(ui.withTop(ui.text(meta, 12, R.color.ui_secondary, WEIGHT_REGULAR), 4));
+        TextView metaView = ui.text(meta, 13, R.color.ui_secondary, WEIGHT_REGULAR);
+        metaView.setLineSpacing(0, 1.2f);
+        item.addView(ui.withTop(metaView, 4));
         return ui.withTop(item, 12);
     }
 
@@ -800,8 +725,9 @@ public final class MainActivity extends Activity {
         showActionSheet("给「" + targetName + "」设定时", labels, icons, -1, which -> {
             if (which == 0) {
                 Calendar now = Calendar.getInstance();
-                new DatePickerDialog(this, (view, year, month, day) -> {
-                    new TimePickerDialog(this, (timeView, hour, minute) -> {
+                new android.app.DatePickerDialog(this, (view, year, month, day) -> {
+                    Calendar cur = Calendar.getInstance();
+                    new android.app.TimePickerDialog(this, (timeView, hour, minute) -> {
                         Calendar cal = Calendar.getInstance();
                         cal.set(year, month, day, hour, minute, 0);
                         cal.set(Calendar.MILLISECOND, 0);
@@ -811,12 +737,12 @@ public final class MainActivity extends Activity {
                         }
                         createSchedule(targetType, targetId, targetName,
                                 ScheduleTask.MODE_ONCE, cal.getTimeInMillis(), hour, minute, 60);
-                    }, now.get(Calendar.HOUR_OF_DAY), now.get(Calendar.MINUTE), true).show();
+                    }, cur.get(Calendar.HOUR_OF_DAY), cur.get(Calendar.MINUTE), true).show();
                 }, now.get(Calendar.YEAR), now.get(Calendar.MONTH),
                         now.get(Calendar.DAY_OF_MONTH)).show();
             } else if (which == 1) {
                 Calendar now = Calendar.getInstance();
-                new TimePickerDialog(this, (timeView, hour, minute) ->
+                new android.app.TimePickerDialog(this, (timeView, hour, minute) ->
                         createSchedule(targetType, targetId, targetName,
                                 ScheduleTask.MODE_DAILY, 0, hour, minute, 60),
                         now.get(Calendar.HOUR_OF_DAY), now.get(Calendar.MINUTE), true).show();
@@ -842,8 +768,8 @@ public final class MainActivity extends Activity {
     }
 
     void createSchedule(String targetType, String targetId, String targetName,
-                                String mode, long triggerAt, int hour, int minute,
-                                int intervalMinutes) {
+                        String mode, long triggerAt, int hour, int minute,
+                        int intervalMinutes) {
         requestNotificationPermission();
         ScheduleTask task = new ScheduleTask();
         task.id = UUID.randomUUID().toString();
@@ -891,29 +817,11 @@ public final class MainActivity extends Activity {
     }
 
     void promptText(String title, String initial, TextCallback callback) {
-        EditText input = editText(initial);
-        LinearLayout wrapper = new LinearLayout(this);
-        wrapper.setPadding(ui.dp(20), ui.dp(8), ui.dp(20), 0);
-        wrapper.addView(input, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        new AlertDialog.Builder(this)
-                .setTitle(title)
-                .setView(wrapper)
-                .setNegativeButton("取消", null)
-                .setPositiveButton("保存", (dialog, which) ->
-                        callback.onText(input.getText().toString().trim()))
-                .show();
+        AppleDialog.prompt(this, title, initial, callback::onText);
     }
 
     EditText editText(String value) {
-        EditText input = new EditText(this);
-        input.setText(value);
-        input.setTextSize(15);
-        input.setTextColor(probePage.c(R.color.ui_text));
-        input.setBackground(ui.round(probePage.c(R.color.ui_fill), 12));
-        input.setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(10));
-        input.setSingleLine(true);
-        return input;
+        return AppleDialog.editText(this, value, null, false);
     }
 
     String formatTime(long millis) {
@@ -923,35 +831,39 @@ public final class MainActivity extends Activity {
         return new SimpleDateFormat("MM-dd HH:mm", Locale.CHINA).format(new Date(millis));
     }
 
-
-    // ---------- v2.2.0 无障碍横幅（所有页面顶部） ----------
+    // ---------- 无障碍提醒（标题下方单行浅琥珀，不抢标题层级） ----------
 
     LinearLayout buildA11yBanner() {
         LinearLayout banner = ui.row();
-        banner.setPadding(ui.dp(13), ui.dp(11), ui.dp(13), ui.dp(11));
+        banner.setMinimumHeight(ui.dp(52));
+        banner.setPadding(ui.dp(10), ui.dp(6), ui.dp(12), ui.dp(6));
+        banner.setBackground(ui.outlined(palette.amberSoft, 18,
+                ui.withAlpha(palette.amber, 0x33)));
         banner.setContentDescription("无障碍权限未开启，点此去开启");
+        FrameLayout iconBox = new FrameLayout(this);
+        a11yHalo = new View(this);
+        a11yHalo.setBackground(ui.circle(ui.withAlpha(palette.amber, 0x66)));
+        FrameLayout.LayoutParams haloParams = new FrameLayout.LayoutParams(
+                ui.dp(36), ui.dp(36), Gravity.CENTER);
+        iconBox.addView(a11yHalo, haloParams);
         a11yBannerIcon = new ImageView(this);
         a11yBannerIcon.setImageResource(R.drawable.ic_warning);
-        banner.addView(a11yBannerIcon, new LinearLayout.LayoutParams(ui.dp(22), ui.dp(22)));
-        LinearLayout texts = new LinearLayout(this);
-        texts.setOrientation(LinearLayout.VERTICAL);
-        TextView title = new TextView(this);
-        title.setText("无障碍权限未开启");
-        title.setTextSize(14);
-        title.setTypeface(MEDIUM_TYPEFACE);
-        TextView sub = new TextView(this);
-        sub.setText("探查、录制、回放暂不可用，点此去开启");
-        sub.setTextSize(12);
-        texts.addView(title);
-        texts.addView(sub);
+        a11yBannerIcon.setColorFilter(palette.amber);
+        FrameLayout.LayoutParams iconParams = new FrameLayout.LayoutParams(
+                ui.dp(19), ui.dp(19), Gravity.CENTER);
+        iconBox.addView(a11yBannerIcon, iconParams);
+        banner.addView(iconBox, new LinearLayout.LayoutParams(ui.dp(36), ui.dp(36)));
+        a11yBannerText = ui.text("无障碍未开启，探查与录制暂不可用",
+                13.5f, R.color.ui_secondary, WEIGHT_MEDIUM);
+        a11yBannerText.setSingleLine(true);
+        a11yBannerText.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams textParams = new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        textParams.setMarginStart(ui.dp(10));
-        banner.addView(texts, textParams);
-        TextView go = new TextView(this);
-        go.setText("去开启");
-        go.setTextSize(13);
-        go.setTypeface(MEDIUM_TYPEFACE);
+        textParams.setMarginStart(ui.dp(8));
+        banner.addView(a11yBannerText, textParams);
+        TextView go = ui.text("去开启 ›", 12.5f, R.color.ui_text, WEIGHT_MEDIUM);
+        go.setTextColor(palette.amber);
+        go.setSingleLine(true);
         banner.addView(go);
         banner.setOnClickListener(v -> {
             OpLog.warn(this, "点击无障碍横幅，跳转系统无障碍设置");
@@ -962,30 +874,78 @@ public final class MainActivity extends Activity {
                 ui.toastLong("无法打开无障碍设置，请到系统设置中手动开启");
             }
         });
-        // 浅色 A 版：琥珀浅底高亮；深色 C 版：深底 + 黄色警告
-        GradientDrawable bannerBg = new GradientDrawable();
-        bannerBg.setCornerRadius(ui.dp(palette.cardRadius));
-        if (palette.dark) {
-            bannerBg.setColor(0x21FBBF24);
-            bannerBg.setStroke(ui.dp(1), 0x59FBBF24);
-            a11yBannerIcon.setColorFilter(0xFFFFD60A);
-            title.setTextColor(0xFFFFE9A8);
-            sub.setTextColor(0xFFD8C58F);
-            go.setTextColor(0xFFFFD60A);
-        } else {
-            bannerBg.setColor(0xFFFFF3DF);
-            bannerBg.setStroke(ui.dp(1), 0x40B25E00);
-            a11yBannerIcon.setColorFilter(0xFFB25E09);
-            title.setTextColor(0xFF7A4A00);
-            sub.setTextColor(0xFF9A6A1F);
-            go.setTextColor(0xFFB25E09);
-        }
-        banner.setBackground(bannerBg);
         banner.setVisibility(View.GONE);
         return banner;
     }
 
-    /** 横幅随无障碍状态显隐；从未开启变开启时给成功提示并记日志。 */
+    /** 权限提示呼吸：仅图标光晕与图标轻微缩放，周期 2.8s；系统关闭动画时静止。 */
+    void startBannerBreath() {
+        if (a11yHalo == null || (a11yBreath != null && a11yBreath.isRunning())) {
+            return;
+        }
+        float scale = 1f;
+        try {
+            scale = Settings.Global.getFloat(getContentResolver(),
+                    Settings.Global.ANIMATOR_DURATION_SCALE, 1f);
+        } catch (RuntimeException ignored) {
+            // 读取失败按默认开启动画处理。
+        }
+        if (scale <= 0f) {
+            a11yHalo.setAlpha(0.42f);
+            return;
+        }
+        a11yBreath = ValueAnimator.ofFloat(0f, 1f);
+        a11yBreath.setDuration(2800);
+        a11yBreath.setRepeatMode(ValueAnimator.REVERSE);
+        a11yBreath.setRepeatCount(ValueAnimator.INFINITE);
+        a11yBreath.setInterpolator(new AccelerateDecelerateInterpolator());
+        a11yBreath.addUpdateListener(animation -> {
+            float f = (float) animation.getAnimatedValue();
+            float haloScale = 0.86f + 0.26f * f;
+            a11yHalo.setScaleX(haloScale);
+            a11yHalo.setScaleY(haloScale);
+            a11yHalo.setAlpha(0.25f + 0.43f * f);
+            if (a11yBannerIcon != null) {
+                float iconScale = 1f + 0.045f * f;
+                a11yBannerIcon.setScaleX(iconScale);
+                a11yBannerIcon.setScaleY(iconScale);
+            }
+        });
+        a11yBreath.start();
+    }
+
+    void stopBannerBreath() {
+        if (a11yBreath != null) {
+            a11yBreath.cancel();
+            a11yBreath = null;
+        }
+        if (a11yHalo != null) {
+            a11yHalo.setAlpha(0.42f);
+            a11yHalo.setScaleX(1f);
+            a11yHalo.setScaleY(1f);
+        }
+        if (a11yBannerIcon != null) {
+            a11yBannerIcon.setScaleX(1f);
+            a11yBannerIcon.setScaleY(1f);
+        }
+    }
+
+    /** 把单行无障碍提醒挂到当前页面大标题/副标题下方（随页面切换移动）。 */
+    void mountBanner(LinearLayout container) {
+        if (a11yBanner == null || container == null) {
+            return;
+        }
+        ViewParent parent = a11yBanner.getParent();
+        if (parent instanceof ViewGroup) {
+            ((ViewGroup) parent).removeView(a11yBanner);
+        }
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        params.topMargin = ui.dp(14);
+        container.addView(a11yBanner, params);
+    }
+
+    /** 横幅随无障碍状态显隐；状态变化时给提示并记日志。 */
     void updateA11yBanner(boolean alreadyToasted) {
         if (a11yBanner == null) {
             return;
@@ -994,19 +954,9 @@ public final class MainActivity extends Activity {
         boolean visible = AppSettings.bannerVisible(enabled);
         a11yBanner.setVisibility(visible ? View.VISIBLE : View.GONE);
         if (visible) {
-            if (bannerBreathing == null && a11yBannerIcon != null) {
-                bannerBreathing = ObjectAnimator.ofFloat(a11yBannerIcon, View.ALPHA, 1f, 0.45f);
-                bannerBreathing.setDuration(900);
-                bannerBreathing.setRepeatMode(ValueAnimator.REVERSE);
-                bannerBreathing.setRepeatCount(ValueAnimator.INFINITE);
-                bannerBreathing.start();
-            }
-        } else if (bannerBreathing != null) {
-            bannerBreathing.cancel();
-            bannerBreathing = null;
-            if (a11yBannerIcon != null) {
-                a11yBannerIcon.setAlpha(1f);
-            }
+            startBannerBreath();
+        } else {
+            stopBannerBreath();
         }
         if (lastA11yEnabled != null && !lastA11yEnabled && enabled) {
             OpLog.info(this, "无障碍权限已开启");
@@ -1019,37 +969,34 @@ public final class MainActivity extends Activity {
         lastA11yEnabled = enabled;
     }
 
-    // ---------- v2.2.0 设置页 ----------
-
-
-
-
-
-
-
-
-
-
-
-
-
+    // ---------- 文案：更新日志 / 开源许可 ----------
 
     static final String CHANGELOG_TEXT =
-            "v2.3.0（2026-12-24）\n"
-            + "· 全页面设计整改：A 浅色 + C 深色，导航图标在上文字在下横排，"
-            + "按钮去胶囊化，状态改紧凑一行条\n"
-            + "· 悬浮窗：呼吸光晕小球（录制红/探查蓝/回放绿），"
-            + "无操作 5 秒自动贴边半隐藏并收起面板，点面板外收起\n\n"
+            "v2.4.0（2026-12-24）\n"
+            + "· 按《海投助手设计规范》v2.17.0 + Apple HIG 重设计：浅色 #F4F6FB / 深色 #0B0E14，"
+            + "卡片与按钮圆角 14，弹窗 22，分段控件 12/10，六套主题预设（雾蓝/黛青/暮紫/松石/琥珀/石墨）\n"
+            + "· 字体层级 34 / 22 / 17 / 15 / 13 / 12 / 11，按钮 16 SemiBold，列表行 17/13，最小触控 44dp\n"
+            + "· 探查页控件改高卡片：名称、值、属性五行全部换行不截断，"
+            + "标题与控件列表同处一条滚动，直接下滑连续查看\n"
+            + "· 悬浮窗重排：玻璃面板（限高屏高 60% 内部滚动），胶囊分段「探查 / 录制」，"
+            + "全宽主按钮 + 等宽灰底次按钮，录制计时器 + 暂停/停止 + 撤销一步\n"
+            + "· 无障碍提醒移到大标题下方：52 高单行浅橙提示条，仅图标光晕呼吸不抢标题层级\n"
+            + "· 弹窗与操作表统一规范：居中卡片 Alert（圆角 22、正文滚动上限 420dp、破坏性红色）"
+            + " + 底部操作表 + 删除/清空/放弃二次确认\n"
+            + "· 设置页重写：分组内嵌列表、日志搜索/分段/计数、主题页六套预设与恢复默认；"
+            + "开源协议选用 Apache-2.0，许可页含 Apache 摘要、图标许可、隐私说明，可离线查看协议全文\n"
+            + "· 图标全套换 Iconsax Free Bulk 双色填充风格\n\n"
+            + "v2.3.1（2026-12-24）\n"
+            + "· 全页面结构重构：MainActivity 拆为四个页面类 + UiKit；OpLog 兼容 minSdk 26\n"
+            + "· 六类测试规范与每轮构建/测试简洁报告\n\n"
+            + "v2.3.0（2026-12-24）\n"
+            + "· 全页面设计整改、状态改紧凑一行条、悬浮窗呼吸光晕小球与 5 秒贴边\n\n"
             + "v2.2.0（2026-12-24）\n"
-            + "· 无障碍未开启时所有页面顶部高亮横幅，警告图标呼吸，点击直达系统设置\n"
-            + "· 新增设置页：版本、操作日志（分优先级可查找）、主题与颜色、关于\n"
-            + "· 主题：浅色 A 版 / 深色 C 版 / 跟随系统，五种主题色，气泡不透明度\n"
-            + "· 图标全套换 Iconsax Free Linear 线性风格\n\n"
+            + "· 无障碍未开启时顶部横幅；设置页；主题与气泡不透明度\n\n"
             + "v2.1.0（2026-12-24）\n"
-            + "· 呼吸悬浮球双模块、探查冻结/清除、回放、定时任务、工作流引用组合\n"
-            + "· 录制命名保存、可见菜单、情境化引导\n\n"
+            + "· 呼吸悬浮球双模块、冻结探查、回放、定时任务、工作流引用组合\n\n"
             + "v2.0.0（2026-12-24）\n"
-            + "· 悬浮窗录制全部动作、流程库、五种定位编辑、拖拽排序、草稿恢复\n\n"
+            + "· 悬浮窗录制全部动作、流程库、五种定位编辑、草稿恢复\n\n"
             + "v1.2.0\n"
             + "· 控件探查：名称/值/resource-id/bounds 与局部截图，复制 Appium 定位信息";
 
@@ -1057,13 +1004,15 @@ public final class MainActivity extends Activity {
             "UI 辅助测试（UiProbe）\n"
             + "开发者：JunAn\n"
             + "Gitee：https://gitee.com/lyh53/appium-ui-probe\n\n"
-            + "本应用图标采用 Iconsax Free 的 Linear 线性图标风格"
-            + "（24px 网格、统一描边、圆角端点、单色着色），"
+            + "本应用以 Apache License 2.0 开源发布，"
+            + "允许商用、修改与再分发；需保留版权与许可声明，"
+            + "修改过的文件注明改动，并附带 NOTICE 文件。\n\n"
+            + "本应用图标采用 Iconsax Free 的 Bulk 双色填充风格"
+            + "（24px 网格、实色主体 + 40% 底色层次），"
             + "依据 Iconsax Free License 使用，特此保留许可说明与致谢。\n"
             + "Iconsax: https://iconsax.io\n\n"
             + "本应用为本地工具：流程、日志与设置仅保存在本机，不上传任何数据；"
             + "密码输入只记录变量占位，不保存明文。";
-
 
     final class NodeAdapter extends ArrayAdapter<UiNode> {
         NodeAdapter() {
@@ -1074,55 +1023,102 @@ public final class MainActivity extends Activity {
         public View getView(int position, View convertView, ViewGroup parent) {
             RowHolder holder;
             if (convertView == null) {
-                LinearLayout item = new LinearLayout(MainActivity.this);
-                item.setOrientation(LinearLayout.VERTICAL);
+                LinearLayout wrapper = new LinearLayout(MainActivity.this);
+                wrapper.setOrientation(LinearLayout.VERTICAL);
+                wrapper.setPadding(ui.dp(16), 0, ui.dp(16), ui.dp(12));
 
-                LinearLayout content = new LinearLayout(MainActivity.this);
-                content.setOrientation(LinearLayout.VERTICAL);
-                content.setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(12));
+                LinearLayout card = new LinearLayout(MainActivity.this);
+                card.setOrientation(LinearLayout.VERTICAL);
+                card.setPadding(ui.dp(16), ui.dp(14), ui.dp(16), ui.dp(11));
+                card.setBackground(ui.cardBackground());
+                wrapper.addView(card, new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
+                LinearLayout top = new LinearLayout(MainActivity.this);
+                top.setOrientation(LinearLayout.HORIZONTAL);
+                top.setGravity(Gravity.TOP);
+                FrameLayout cropBox = new FrameLayout(MainActivity.this);
+                GradientDrawable cropBg = ui.round(palette.fill, 10);
+                cropBg.setStroke(Math.max(1, ui.dp(0.5f)), palette.separator);
+                cropBox.setBackground(cropBg);
+                cropBox.setClipToOutline(true);
                 NodeCropView crop = new NodeCropView(MainActivity.this);
-                content.addView(crop, new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ui.dp(64)));
+                cropBox.addView(crop, new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                LinearLayout.LayoutParams cropParams = new LinearLayout.LayoutParams(
+                        ui.dp(94), ui.dp(56));
+                top.addView(cropBox, cropParams);
 
-                TextView title = ui.text("", 15, R.color.ui_text, WEIGHT_MEDIUM);
+                LinearLayout main = new LinearLayout(MainActivity.this);
+                main.setOrientation(LinearLayout.VERTICAL);
+                LinearLayout.LayoutParams mainParams = new LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                mainParams.setMarginStart(ui.dp(12));
+                TextView title = ui.text("", 17, R.color.ui_text, WEIGHT_BOLD);
+                title.setLetterSpacing(-0.01f);
                 title.setMaxLines(2);
                 title.setEllipsize(TextUtils.TruncateAt.END);
-                LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                titleParams.topMargin = ui.dp(9);
-                content.addView(title, titleParams);
-
-                TextView value = ui.text("", 13, R.color.ui_secondary, WEIGHT_REGULAR);
+                main.addView(title);
+                TextView value = ui.text("", 15, R.color.ui_secondary, WEIGHT_REGULAR);
                 value.setMaxLines(2);
                 value.setEllipsize(TextUtils.TruncateAt.END);
-                LinearLayout.LayoutParams valueParams = new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                valueParams.topMargin = ui.dp(3);
-                content.addView(value, valueParams);
+                main.addView(ui.withTop(value, 2));
+                LinearLayout chips = new LinearLayout(MainActivity.this);
+                chips.setOrientation(LinearLayout.HORIZONTAL);
+                TextView chipClick = chip("可点击", true);
+                TextView chipEdit = chip("可输入", true);
+                TextView chipClass = chip("", false);
+                chips.addView(chipClick);
+                LinearLayout.LayoutParams chipParams = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                chipParams.setMarginStart(ui.dp(6));
+                chips.addView(chipEdit, chipParams);
+                LinearLayout.LayoutParams chipClassParams = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                chipClassParams.setMarginStart(ui.dp(6));
+                chips.addView(chipClass, chipClassParams);
+                main.addView(ui.withTop(chips, 7));
+                top.addView(main, mainParams);
+                card.addView(top);
 
-                TextView meta = ui.text("", 12, R.color.ui_secondary, WEIGHT_REGULAR);
-                meta.setTypeface(Typeface.MONOSPACE);
-                meta.setMaxLines(2);
-                meta.setEllipsize(TextUtils.TruncateAt.END);
-                meta.setLineSpacing(0, 1.1f);
-                LinearLayout.LayoutParams metaParams = new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                metaParams.topMargin = ui.dp(3);
-                content.addView(meta, metaParams);
-                item.addView(content);
+                View attrDivider = new View(MainActivity.this);
+                attrDivider.setBackgroundColor(palette.separator);
+                LinearLayout.LayoutParams attrDividerParams = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, ui.dp(0.5f)));
+                attrDividerParams.topMargin = ui.dp(11);
+                card.addView(attrDivider, attrDividerParams);
 
-                View separator = new View(MainActivity.this);
-                separator.setBackgroundColor(probePage.c(R.color.ui_separator));
-                LinearLayout.LayoutParams separatorParams = new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ui.dp(1));
-                separatorParams.setMarginStart(ui.dp(16));
-                separatorParams.setMarginEnd(ui.dp(16));
-                item.addView(separator, separatorParams);
+                LinearLayout attrs = new LinearLayout(MainActivity.this);
+                attrs.setOrientation(LinearLayout.VERTICAL);
+                attrs.setPadding(0, ui.dp(3), 0, ui.dp(3));
+                TextView idVal = attrRow(attrs, "资源 ID", true);
+                TextView clsVal = attrRow(attrs, "类名", true);
+                TextView boundsVal = attrRow(attrs, "位置", true);
+                TextView clickVal = attrRow(attrs, "可点击", false);
+                TextView editVal = attrRow(attrs, "可输入", false);
+                card.addView(attrs);
 
-                holder = new RowHolder(crop, title, value, meta);
-                item.setTag(holder);
-                convertView = item;
+                View footDivider = new View(MainActivity.this);
+                footDivider.setBackgroundColor(palette.separator);
+                LinearLayout.LayoutParams footDividerParams = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, ui.dp(0.5f)));
+                footDividerParams.topMargin = ui.dp(6);
+                card.addView(footDivider, footDividerParams);
+                LinearLayout foot = new LinearLayout(MainActivity.this);
+                foot.setOrientation(LinearLayout.HORIZONTAL);
+                foot.setPadding(0, ui.dp(7), 0, 0);
+                TextView footHint = ui.text("点按复制定位信息", 12, R.color.ui_tertiary,
+                        WEIGHT_REGULAR);
+                foot.addView(footHint, new LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                TextView footIndex = ui.text("", 12, R.color.ui_tertiary, WEIGHT_REGULAR);
+                foot.addView(footIndex);
+                card.addView(foot);
+
+                holder = new RowHolder(cropBox, crop, title, value, chipClick, chipEdit,
+                        chipClass, idVal, clsVal, boundsVal, clickVal, editVal, footIndex);
+                wrapper.setTag(holder);
+                convertView = wrapper;
             } else {
                 holder = (RowHolder) convertView.getTag();
             }
@@ -1133,8 +1129,8 @@ public final class MainActivity extends Activity {
             }
 
             UiSnapshot.State state = currentState;
-            boolean cropVisible = probePage.showCrop(state, node);
-            holder.crop.setVisibility(cropVisible ? View.VISIBLE : View.GONE);
+            boolean cropVisible = state != null && probePage.showCrop(state, node);
+            holder.cropBox.setVisibility(cropVisible ? View.VISIBLE : View.GONE);
             if (cropVisible) {
                 holder.crop.setData(state.screenshot, state.screenWidth, state.screenHeight, node);
             } else {
@@ -1144,30 +1140,92 @@ public final class MainActivity extends Activity {
             String title = !node.name.isEmpty() ? node.name
                     : !node.label.isEmpty() ? node.label : node.value;
             holder.title.setText(title);
-            String value = node.value.isEmpty()
-                    ? getString(R.string.value_empty) : node.value;
+            String value = node.value.isEmpty() ? "—" : node.value;
             holder.value.setText(getString(R.string.value_line, value));
-            String id = node.resourceId.isEmpty()
-                    ? getString(R.string.id_empty) : node.resourceId;
-            holder.meta.setText(getString(R.string.node_meta, id, node.boundsText()));
+            holder.chipClick.setVisibility(node.clickable ? View.VISIBLE : View.GONE);
+            holder.chipEdit.setVisibility(node.editable ? View.VISIBLE : View.GONE);
+            String shortClass = node.className.isEmpty() ? ""
+                    : node.className.substring(node.className.lastIndexOf('.') + 1);
+            holder.chipClass.setVisibility(shortClass.isEmpty() ? View.GONE : View.VISIBLE);
+            holder.chipClass.setText(shortClass);
+            holder.idVal.setText(node.resourceId.isEmpty()
+                    ? getString(R.string.id_empty) : node.resourceId);
+            holder.clsVal.setText(node.className.isEmpty() ? "—" : node.className);
+            holder.boundsVal.setText(node.boundsText());
+            holder.clickVal.setText(node.clickable ? "是" : "否");
+            holder.editVal.setText(node.editable ? "是" : "否");
+            holder.footIndex.setText((position + 1) + " / " + rows.size());
             return convertView;
+        }
+
+        private TextView chip(String label, boolean tint) {
+            TextView view = new TextView(MainActivity.this);
+            view.setText(label);
+            view.setTextSize(11);
+            view.setTypeface(MEDIUM_TYPEFACE);
+            view.setSingleLine(true);
+            view.setPadding(ui.dp(8), ui.dp(2), ui.dp(8), ui.dp(2));
+            view.setTextColor(tint ? palette.accent : palette.secondary);
+            view.setBackground(ui.round(tint ? palette.tonal : palette.fill, 999));
+            return view;
+        }
+
+        private TextView attrRow(LinearLayout parent, String key, boolean mono) {
+            LinearLayout row = new LinearLayout(MainActivity.this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setPadding(0, ui.dp(4), 0, ui.dp(4));
+            TextView keyView = new TextView(MainActivity.this);
+            keyView.setText(key);
+            keyView.setTextSize(13);
+            keyView.setTextColor(palette.secondary);
+            row.addView(keyView, new LinearLayout.LayoutParams(ui.dp(62),
+                    ViewGroup.LayoutParams.WRAP_CONTENT));
+            TextView valueView = new TextView(MainActivity.this);
+            valueView.setTextSize(mono ? 12.5f : 14);
+            valueView.setTextColor(palette.text);
+            if (mono) {
+                valueView.setTypeface(Typeface.MONOSPACE);
+            }
+            valueView.setLineSpacing(0, 1.1f);
+            row.addView(valueView, new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            parent.addView(row);
+            return valueView;
         }
     }
 
     private static final class RowHolder {
+        final FrameLayout cropBox;
         final NodeCropView crop;
         final TextView title;
         final TextView value;
-        final TextView meta;
+        final TextView chipClick;
+        final TextView chipEdit;
+        final TextView chipClass;
+        final TextView idVal;
+        final TextView clsVal;
+        final TextView boundsVal;
+        final TextView clickVal;
+        final TextView editVal;
+        final TextView footIndex;
 
-        RowHolder(NodeCropView crop, TextView title, TextView value, TextView meta) {
+        RowHolder(FrameLayout cropBox, NodeCropView crop, TextView title, TextView value,
+                  TextView chipClick, TextView chipEdit, TextView chipClass,
+                  TextView idVal, TextView clsVal, TextView boundsVal,
+                  TextView clickVal, TextView editVal, TextView footIndex) {
+            this.cropBox = cropBox;
             this.crop = crop;
             this.title = title;
             this.value = value;
-            this.meta = meta;
+            this.chipClick = chipClick;
+            this.chipEdit = chipEdit;
+            this.chipClass = chipClass;
+            this.idVal = idVal;
+            this.clsVal = clsVal;
+            this.boundsVal = boundsVal;
+            this.clickVal = clickVal;
+            this.editVal = editVal;
+            this.footIndex = footIndex;
         }
     }
-
-    // 页面构建已委托到 ProbePage/FlowPage/WorkflowPage/SettingsPage/UiKit（行为不变）
-
 }

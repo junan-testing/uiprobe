@@ -17,7 +17,8 @@
 ## 页面改动
 
 - 所有页面/UI 改动先用 HTML+CSS+JS 出几版效果图，Leo 确认后才动代码。
-- 图标只用 Iconsax Free Linear 风格（24px 网格、统一描边、圆角端点、单色 tint），应用内保留 Iconsax Free License 说明。
+- 设计规范：视觉 token、字体层级、圆角、间距与弹窗/分段/提示条组件参照 `docs/设计规范.md`（《海投助手设计规范》v2.17.0）与 Apple HIG；改动前同步更新 `docs/效果图/`。
+- 图标使用 Iconsax Free Bulk 双色填充风格（24px 网格、实色主体 + 40% 底色层次，用户明确选定），应用内保留 Iconsax Free License 说明。
 
 ## 版本管理
 

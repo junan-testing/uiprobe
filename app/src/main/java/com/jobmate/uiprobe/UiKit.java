@@ -1,59 +1,24 @@
 package com.jobmate.uiprobe;
 
-import android.accessibilityservice.AccessibilityServiceInfo;
-import android.app.Activity;
-import android.content.ClipData;
-import android.content.ClipboardManager;
-import android.content.Context;
-import android.content.Intent;
-import android.content.pm.ResolveInfo;
 import android.content.res.ColorStateList;
-import android.content.res.Configuration;
-import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.RippleDrawable;
-import android.animation.ObjectAnimator;
-import android.animation.ValueAnimator;
-import android.app.AlertDialog;
-import android.app.DatePickerDialog;
-import android.app.TimePickerDialog;
-import android.net.Uri;
-import android.os.Bundle;
-import android.os.Handler;
-import android.os.Looper;
-import android.provider.Settings;
+import android.graphics.drawable.StateListDrawable;
 import android.text.TextUtils;
 import android.view.Gravity;
-import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.Window;
-import android.view.accessibility.AccessibilityManager;
-import android.widget.ArrayAdapter;
 import android.widget.Button;
-import android.widget.EditText;
-import android.widget.FrameLayout;
 import android.widget.ImageView;
-import android.widget.SeekBar;
-import android.widget.Switch;
-import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
-import android.widget.ListView;
-import android.widget.ScrollView;
 import android.widget.TextView;
-import android.widget.Toast;
-import java.text.SimpleDateFormat;
-import java.util.ArrayList;
-import java.util.Calendar;
-import java.util.HashMap;
-import java.util.Map;
-import java.util.Date;
-import java.util.List;
-import java.util.Locale;
-import java.util.UUID;
 
-/** 由 MainActivity 拆出的UiKit：仅搬移，不改行为与数据格式。 */
+/**
+ * 通用组件工厂（v2.4.0，《海投助手设计规范》v2.17.0）：卡片圆角 14、
+ * 按钮圆角 14（主强调填充白字 / 次强调 13% 浅底强调文字 / 危险红 13% 浅底红字）、
+ * 分组内嵌列表、分段控件 12/10、发丝线。颜色全部走 Palette，跟随浅色 / 深色与主题色。
+ */
 final class UiKit {
     final MainActivity a;
 
@@ -61,6 +26,7 @@ final class UiKit {
         this.a = activity;
     }
 
+    /** IosCard：14 圆角、卡片底、内边距 16/14，无描边。 */
     LinearLayout card() {
         LinearLayout card = new LinearLayout(a);
         card.setOrientation(LinearLayout.VERTICAL);
@@ -68,13 +34,27 @@ final class UiKit {
         card.setBackground(cardBackground());
         return card;
     }
-    /** 卡片底：A 版白卡无边框感 / C 版深卡 + 发丝线（效果图）。 */
-    GradientDrawable cardBackground() {
-        GradientDrawable drawable = round(a.palette.card, a.palette.cardRadius);
-        drawable.setStroke(dp(1), a.palette.separator);
-        return drawable;
+
+    /** 分组内嵌列表容器：14 圆角、卡片底，子项自带左右内边距，分隔线由调用方插入。 */
+    LinearLayout group() {
+        LinearLayout group = new LinearLayout(a);
+        group.setOrientation(LinearLayout.VERTICAL);
+        group.setBackground(cardBackground());
+        group.setClipToOutline(true);
+        return group;
     }
 
+    /** IosCard 背景：14 圆角纯色底。 */
+    GradientDrawable cardBackground() {
+        return round(a.palette.card, a.palette.cardRadius);
+    }
+
+    /** SectionHeader：15sp SemiBold，secondary（上方 22 / 下方 8 由调用方布局）。 */
+    TextView sectionLabel(String label) {
+        TextView view = text(label, 15, R.color.ui_secondary, a.WEIGHT_BOLD);
+        view.setLetterSpacing(0.01f);
+        return view;
+    }
 
     LinearLayout row() {
         LinearLayout row = new LinearLayout(a);
@@ -83,65 +63,103 @@ final class UiKit {
         return row;
     }
 
-
+    /** 标准按钮：16sp SemiBold，最小 44 高，圆角 14（由 stylePill / styleGray 上色）。 */
     Button makeButton() {
         Button button = new Button(a);
         button.setAllCaps(false);
-        button.setTextSize(15);
+        button.setTextSize(16);
         button.setTypeface(a.MEDIUM_TYPEFACE);
         button.setGravity(Gravity.CENTER);
         button.setIncludeFontPadding(false);
         button.setMinHeight(dp(44));
         button.setMinimumHeight(dp(44));
-        button.setMinWidth(dp(56));
-        button.setMinimumWidth(dp(56));
+        button.setMinWidth(dp(64));
+        button.setMinimumWidth(dp(64));
         button.setSingleLine(true);
         button.setEllipsize(TextUtils.TruncateAt.END);
-        button.setPadding(dp(14), 0, dp(14), 0);
+        button.setPadding(dp(16), 0, dp(16), 0);
         button.setStateListAnimator(null);
         return button;
     }
-    /**
-     * 按钮样式（v2.3.0）：主按钮强调色实底、次按钮 tonal 浅底，
-     * 圆角 A 版 14 / C 版 10，非全胶囊；颜色走调色板，主题色真实生效。
-     */
+
+    /** IosButton Primary（强调填充 + 白字）/ Secondary（强调 13% 浅底 + 强调文字）。 */
     void stylePill(Button button, boolean primary) {
         int background = primary ? a.palette.accent : a.palette.tonal;
-        int ink = primary ? 0xFFFFFFFF : a.palette.accent;
-        int ripple = primary ? 0x33FFFFFF
-                : (a.palette.accent & 0x00FFFFFF) | 0x26000000;
+        int ink = primary ? 0xFFFFFFFF : a.palette.accentText;
         button.setTextColor(ink);
-        button.setBackground(new RippleDrawable(
-                ColorStateList.valueOf(ripple), round(background, a.palette.btnRadius), null));
-    }
-    /** 分段控件选中态：卡片底 + 主文字（效果图 seg），未选中透明次级字。 */
-    void styleSegment(Button button, boolean selected) {
-        button.setTextColor(selected ? a.palette.text : a.palette.secondary);
-        button.setBackground(selected
-                ? new RippleDrawable(ColorStateList.valueOf(
-                        (a.palette.accent & 0x00FFFFFF) | 0x1A000000),
-                        round(a.palette.card, 9), null)
-                : null);
-    }
-    /** 筛选 chip：选中主文字底，未选中 fill 底（效果图日志筛选）。 */
-    void styleChip(Button button, boolean selected) {
-        button.setTextColor(selected ? a.palette.bg : a.palette.secondary);
-        button.setBackground(new RippleDrawable(
-                ColorStateList.valueOf((a.palette.accent & 0x00FFFFFF) | 0x26000000),
-                round(selected ? a.palette.text : a.palette.fill, 999), null));
-    }
-    /** 虚线描边按钮（添加步骤，效果图 add-step）。 */
-    void styleDashed(Button button) {
-        GradientDrawable drawable = new GradientDrawable();
-        drawable.setColor(0x00000000);
-        drawable.setCornerRadius(dp(a.palette.cardRadius));
-        drawable.setStroke(dp(1), a.palette.separator, dp(4), dp(3));
-        button.setTextColor(a.palette.accent);
-        button.setBackground(new RippleDrawable(
-                ColorStateList.valueOf((a.palette.accent & 0x00FFFFFF) | 0x1A000000),
-                drawable, null));
+        button.setTypeface(Typeface.DEFAULT_BOLD);
+        button.setBackground(pressable(background, a.palette.btnRadius, 0xB3));
     }
 
+    /** 中性灰底按钮：fill 底 + 指定墨色（主文字 / 强调文字 / 红），用于悬浮窗与次操作。 */
+    void styleGray(Button button, int inkColor) {
+        button.setTextColor(inkColor);
+        button.setTypeface(a.MEDIUM_TYPEFACE);
+        button.setBackground(pressable(a.palette.fill, a.palette.btnRadius, 0xA6));
+    }
+
+    /** IosButton Danger：red 13% 浅底 + red 文字。 */
+    void styleDanger(Button button) {
+        button.setTextColor(a.palette.red);
+        button.setTypeface(Typeface.DEFAULT_BOLD);
+        button.setBackground(pressable(withAlpha(a.palette.red, 0x21),
+                a.palette.btnRadius, 0xA6));
+    }
+
+    /** 纯文字第三级按钮：透明底 + 强调文字。 */
+    void stylePlain(Button button) {
+        button.setTextColor(a.palette.accentText);
+        button.setBackground(pressable(0x00000000, a.palette.btnRadius, 0x00));
+    }
+
+    /** IosSegmented 选中态：选中项卡片底 10 圆角 + 主文字 SemiBold，未选中透明 + secondary。 */
+    void styleSegment(Button button, boolean selected) {
+        button.setTextSize(13);
+        button.setTextColor(selected ? a.palette.text : a.palette.secondary);
+        button.setTypeface(selected ? Typeface.DEFAULT_BOLD : a.MEDIUM_TYPEFACE);
+        button.setBackground(selected
+                ? pressable(a.palette.segmentOn, 10, 0xCC)
+                : pressable(0x00000000, 10, 0x00));
+    }
+
+    /** 筛选 chip：选中 segmentOn 底主文字，未选中透明次级字（外容器统一填底色）。 */
+    void styleChip(Button button, boolean selected) {
+        button.setTextSize(13);
+        button.setTextColor(selected ? a.palette.text : a.palette.secondary);
+        button.setTypeface(selected ? Typeface.DEFAULT_BOLD : a.MEDIUM_TYPEFACE);
+        button.setBackground(selected
+                ? pressable(a.palette.segmentOn, 10, 0xCC)
+                : pressable(0x00000000, 10, 0x00));
+    }
+
+    /** 虚线描边按钮（添加步骤 / 添加引用）：50 高、14 圆角、强调文字。 */
+    void styleDashed(Button button) {
+        button.setTextColor(a.palette.accentText);
+        GradientDrawable normal = dashed(a.palette.separator);
+        GradientDrawable pressed = dashed(a.palette.accent);
+        StateListDrawable states = new StateListDrawable();
+        states.addState(new int[]{android.R.attr.state_pressed}, pressed);
+        states.addState(new int[]{}, normal);
+        button.setBackground(states);
+    }
+
+    private GradientDrawable dashed(int color) {
+        GradientDrawable drawable = new GradientDrawable();
+        drawable.setColor(0x00000000);
+        drawable.setCornerRadius(dp(14));
+        drawable.setStroke(dp(1), color, dp(5), dp(4));
+        return drawable;
+    }
+
+    /** 给文字按钮加左侧图标并跟随文字着色。 */
+    void setPillIcon(Button button, int iconRes) {
+        Drawable icon = a.getResources().getDrawable(iconRes, a.getTheme()).mutate();
+        int size = dp(18);
+        icon.setBounds(0, 0, size, size);
+        button.setCompoundDrawables(icon, null, null, null);
+        button.setCompoundDrawablePadding(dp(6));
+        button.setCompoundDrawableTintList(ColorStateList.valueOf(button.getCurrentTextColor()));
+    }
 
     TextView text(CharSequence value, float size, int color, int weight) {
         TextView text = new TextView(a);
@@ -154,7 +172,15 @@ final class UiKit {
         return text;
     }
 
+    ImageView icon(int iconRes, int sizeDp, int tint) {
+        ImageView view = new ImageView(a);
+        view.setImageResource(iconRes);
+        view.setColorFilter(tint);
+        view.setLayoutParams(new LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp)));
+        return view;
+    }
 
+    /** 填充底圆角块（无按压态，用于小标签 / 图标底）。 */
     GradientDrawable round(int color, int radius) {
         GradientDrawable drawable = new GradientDrawable();
         drawable.setColor(color);
@@ -162,6 +188,12 @@ final class UiKit {
         return drawable;
     }
 
+    /** 带描边的圆角块（玻璃面板 / 输入框）。 */
+    GradientDrawable outlined(int color, int radius, int strokeColor) {
+        GradientDrawable drawable = round(color, radius);
+        drawable.setStroke(Math.max(1, dp(0.5f)), strokeColor);
+        return drawable;
+    }
 
     GradientDrawable circle(int color) {
         GradientDrawable drawable = new GradientDrawable();
@@ -170,6 +202,44 @@ final class UiKit {
         return drawable;
     }
 
+    /** 按压变淡（无涟漪）：不透明底按 alpha 变淡，浅色半透明底按比例再变淡。 */
+    StateListDrawable pressable(int color, int radius, int pressedAlpha) {
+        GradientDrawable normal = round(color, radius);
+        GradientDrawable pressed = round(fade(color, pressedAlpha), radius);
+        StateListDrawable states = new StateListDrawable();
+        states.addState(new int[]{android.R.attr.state_pressed, android.R.attr.state_enabled}, pressed);
+        states.addState(new int[]{android.R.attr.state_enabled}, normal);
+        states.addState(new int[]{}, round(fade(color, 0x66), radius));
+        return states;
+    }
+
+    /** 派生按压/禁用色：不透明色用目标 alpha，半透明色按基础 alpha 比例变淡。 */
+    int fade(int color, int opaqueAlpha) {
+        int baseAlpha = (color >>> 24) & 0xFF;
+        if (baseAlpha == 0) {
+            return color;
+        }
+        if (baseAlpha == 0xFF) {
+            return withAlpha(color, opaqueAlpha);
+        }
+        return withAlpha(color, Math.max(1, Math.round(baseAlpha * 0.65f)));
+    }
+
+    /** 将颜色按给定 alpha(0-255) 重设不透明度。 */
+    int withAlpha(int color, int alpha) {
+        return (color & 0x00FFFFFF) | ((alpha & 0xFF) << 24);
+    }
+
+    /** 发丝分隔线（默认左缩进 16）。 */
+    View divider(int leftInset) {
+        View view = new View(a);
+        view.setBackgroundColor(a.palette.separator);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(0.5f)));
+        params.setMarginStart(dp(leftInset));
+        view.setLayoutParams(params);
+        return view;
+    }
 
     <T extends View> T withTop(T view, int top) {
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
@@ -179,7 +249,6 @@ final class UiKit {
         return view;
     }
 
-
     <T extends View> T withStart(T view, int start) {
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -188,20 +257,19 @@ final class UiKit {
         return view;
     }
 
-
     int dp(int value) {
         return Math.round(value * a.getResources().getDisplayMetrics().density);
     }
 
+    int dp(float value) {
+        return Math.round(value * a.getResources().getDisplayMetrics().density);
+    }
 
     void toast(String message) {
         Feedback.toast(a, message);
     }
 
-
     void toastLong(String message) {
         Feedback.toastLong(a, message);
     }
-
-
 }

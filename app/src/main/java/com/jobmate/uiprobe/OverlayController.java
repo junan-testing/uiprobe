@@ -3,21 +3,22 @@ package com.jobmate.uiprobe;
 import android.animation.ValueAnimator;
 import android.content.Context;
 import android.content.SharedPreferences;
-import android.content.res.ColorStateList;
 import android.graphics.PixelFormat;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.RippleDrawable;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
 import android.text.InputType;
+import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.view.animation.AccelerateDecelerateInterpolator;
+import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
@@ -29,10 +30,10 @@ import java.util.Date;
 import java.util.Locale;
 
 /**
- * 悬浮窗（v2.1.0 重构）：App LOGO 圆形悬浮球 + 呼吸动画，
- * 点击展开面板，顶部双模块「探查 / 录制」，按钮全部 icon 化
- * （图标+小字说明，长按弹提示）。回放时面板切为进度/失败提示。
- * 每个操作都有 toast 或状态变化反馈。
+ * 悬浮窗（v2.4.0，《海投助手设计规范》v2.17.0）：46dp 状态色悬浮球 + 呼吸光晕，
+ * 面板为玻璃卡片（圆角 24、限高屏高 60% 内部滚动）：胶囊分段「探查 / 录制」、
+ * 全宽主操作按钮 + 等宽灰底次按钮；录制中计时器 + 暂停/停止 + 撤销一步；
+ * 回放/失败/变量输入沿用原逻辑，所有操作有 toast 或状态反馈。
  */
 final class OverlayController implements RecordingSession.Listener {
     interface Callback {
@@ -51,11 +52,6 @@ final class OverlayController implements RecordingSession.Listener {
         void onReplayStop();
     }
 
-    private static final int RED = 0xFFD92D20;
-    private static final int GREEN = 0xFF1A9E54;
-    private static final int GREY = 0xFF8E9AAF;
-
-    // v2.2.0 外观跟随设置：主题色 / 深浅色 / 气泡不透明度
     private AppSettings.Palette palette() {
         return AppSettings.load(context).palette(context);
     }
@@ -72,6 +68,10 @@ final class OverlayController implements RecordingSession.Listener {
         return palette().secondary;
     }
 
+    private int danger() {
+        return palette().red;
+    }
+
     /** 设置变更后实时生效：不透明度 + 面板/悬浮球配色重建。 */
     void refreshAppearance() {
         if (!attached || root == null) {
@@ -83,13 +83,19 @@ final class OverlayController implements RecordingSession.Listener {
         }
         if (panel != null) {
             panel.setAlpha(alpha);
-            panel.setBackground(round(panelBg(), palette().cardRadius + 4));
+            panel.setBackground(panelDrawable());
         }
         refresh();
     }
 
     private int panelBg() {
-        return (palette().card & 0x00FFFFFF) | 0xF7000000;
+        return palette().glass;
+    }
+
+    private GradientDrawable panelDrawable() {
+        GradientDrawable bg = round(panelBg(), 24);
+        bg.setStroke(Math.max(1, Math.round(dp(0.5f))), palette().glassBorder);
+        return bg;
     }
 
     private final Context context;
@@ -108,6 +114,7 @@ final class OverlayController implements RecordingSession.Listener {
     private long lastInteractionMs;
     private LinearLayout panel;
     private LinearLayout panelBody;
+    private MaxHeightScrollView panelScroll;
     private boolean expanded;
     private boolean attached;
     private boolean probeModule = true;
@@ -230,7 +237,6 @@ final class OverlayController implements RecordingSession.Listener {
         expanded = false;
         docked = true;
         refresh();
-        // 面板收起后窗口变窄，布局完成后再按小球宽度算吸附位置
         root.post(() -> {
             if (!attached || !docked) {
                 return;
@@ -258,7 +264,6 @@ final class OverlayController implements RecordingSession.Listener {
         expanded = true;
         touchInteraction();
         refresh();
-        // 面板展开后窗口变宽，布局后夹回屏幕内避免面板溢出右边缘
         root.post(() -> {
             if (!attached || !expanded) {
                 return;
@@ -316,27 +321,39 @@ final class OverlayController implements RecordingSession.Listener {
             touchInteraction();
             rebuildPanel();
             panelBody.removeAllViews();
-            panelBody.addView(text("这一步没成功", 15, ink(), true));
-            panelBody.addView(withTop(text(stepName + "\n" + reason, 13, secondary(), false), 4));
-            LinearLayout actions = row();
-            actions.addView(iconButton(R.drawable.ic_retry, "重试", accent(), v -> {
+            panelBody.addView(statusHead("这一步没成功", danger(), false));
+            TextView detail = text(stepName + "\n" + reason, 13, secondary(), false);
+            detail.setLineSpacing(0, 1.25f);
+            panelBody.addView(withTop(detail, 4));
+            Button retry = actionButton("重试", 0, 16);
+            retry.setOnClickListener(v -> {
                 Feedback.toast(context, "重试这一步");
                 promptActive = false;
                 decision.retry();
                 refresh();
-            }));
-            actions.addView(withStart(iconButton(R.drawable.ic_skip, "跳过", ink(), v -> {
+            });
+            panelBody.addView(withTop(retry, 12));
+            LinearLayout row = row();
+            Button skip = actionButton("跳过", 0, 14);
+            styleGray(skip, ink());
+            skip.setOnClickListener(v -> {
                 Feedback.toast(context, "已跳过这一步");
                 promptActive = false;
                 decision.skip();
                 refresh();
-            }), 10));
-            actions.addView(withStart(iconButton(R.drawable.ic_stop, "停止", RED, v -> {
+            });
+            Button stop = actionButton("停止", 0, 14);
+            styleDanger(stop);
+            stop.setOnClickListener(v -> {
                 Feedback.toast(context, "回放已停止");
                 promptActive = false;
                 decision.stop();
-            }), 10));
-            panelBody.addView(withTop(actions, 12));
+            });
+            row.addView(skip, new LinearLayout.LayoutParams(0, dp(44), 1f));
+            LinearLayout.LayoutParams stopParams = new LinearLayout.LayoutParams(0, dp(44), 1f);
+            stopParams.setMarginStart(dp(8));
+            row.addView(stop, stopParams);
+            panelBody.addView(withTop(row, 8));
             refreshBall();
         });
     }
@@ -352,36 +369,51 @@ final class OverlayController implements RecordingSession.Listener {
             rebuildPanel();
             panelBody.removeAllViews();
             panelBody.addView(text(password ? "输入密码" : "输入变量 ${" + name + "}",
-                    15, ink(), true));
+                    17, ink(), true));
             panelBody.addView(withTop(text(
                     password ? "密码只用于本次回放，不会保存" : "只用于本次回放",
-                    12, secondary(), false), 4));
+                    13, secondary(), false), 4));
             EditText input = new EditText(context);
             input.setSingleLine(true);
-            input.setTextSize(15);
+            input.setTextSize(16);
             input.setTextColor(ink());
-            input.setBackground(round(palette().fill, 12));
-            input.setPadding(dp(12), dp(10), dp(12), dp(10));
+            input.setHintTextColor(palette().placeholder);
+            input.setHint(password ? "输入密码" : "输入变量值");
+            GradientDrawable inputBg = round(palette().inputBg, 12);
+            inputBg.setStroke(Math.max(1, dp(1)), palette().separator);
+            input.setBackground(inputBg);
+            input.setPadding(dp(14), dp(12), dp(14), dp(12));
+            input.setContentDescription(password ? "密码输入框" : "变量 " + name + " 输入框");
             if (password) {
                 input.setInputType(InputType.TYPE_CLASS_TEXT
                         | InputType.TYPE_TEXT_VARIATION_PASSWORD);
             }
-            panelBody.addView(withTop(input, 10));
+            panelBody.addView(withTop(input, 10),
+                    new LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT, dp(48)));
             LinearLayout actions = row();
-            actions.addView(iconButton(R.drawable.ic_check, "确定", GREEN, v -> {
-                setFocusable(false);
-                Feedback.toast(context, password ? "密码已输入，继续回放" : "变量已输入，继续回放");
-                promptActive = false;
-                callback.onValue(input.getText().toString());
-                refresh();
-            }));
-            actions.addView(withStart(iconButton(R.drawable.ic_close, "取消", RED, v -> {
+            Button cancel = actionButton("取消", 0, 14);
+            styleGray(cancel, ink());
+            cancel.setOnClickListener(v -> {
                 setFocusable(false);
                 Feedback.toast(context, "已取消输入");
                 promptActive = false;
                 callback.onCancel();
                 refresh();
-            }), 10));
+            });
+            Button confirm = actionButton("确定", 0, 14);
+            stylePrimary(confirm);
+            confirm.setOnClickListener(v -> {
+                setFocusable(false);
+                Feedback.toast(context, password ? "密码已输入，继续回放" : "变量已输入，继续回放");
+                promptActive = false;
+                callback.onValue(input.getText().toString());
+                refresh();
+            });
+            actions.addView(cancel, new LinearLayout.LayoutParams(0, dp(44), 1f));
+            LinearLayout.LayoutParams okParams = new LinearLayout.LayoutParams(0, dp(44), 1f);
+            okParams.setMarginStart(dp(8));
+            actions.addView(confirm, okParams);
             panelBody.addView(withTop(actions, 12));
             setFocusable(true);
             input.requestFocus();
@@ -412,23 +444,21 @@ final class OverlayController implements RecordingSession.Listener {
 
         panel = new LinearLayout(context);
         panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setPadding(dp(16), dp(14), dp(16), dp(14));
-        GradientDrawable panelDrawable = round(panelBg(), palette().cardRadius + 4);
-        panelDrawable.setStroke(dp(1), palette().separator);
-        panel.setBackground(panelDrawable);
+        panel.setPadding(dp(14), dp(8), dp(14), dp(14));
+        panel.setBackground(panelDrawable());
         panel.setOnTouchListener((v, event) -> {
             if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
                 touchInteraction();
             }
             return false;
         });
-        panel.setElevation(dp(8));
+        panel.setElevation(dp(16));
         LinearLayout.LayoutParams panelParams = new LinearLayout.LayoutParams(
-                dp(288), LinearLayout.LayoutParams.WRAP_CONTENT);
+                dp(300), LinearLayout.LayoutParams.WRAP_CONTENT);
         panelParams.bottomMargin = dp(10);
         container.addView(panel, panelParams);
 
-        // 46dp 状态色小球 + 呼吸光晕（效果图），图标随状态切换
+        // 46dp 状态色小球 + 呼吸光晕，图标随状态切换
         ball = new FrameLayout(context);
         ring = new View(context);
         ring.setBackground(haloDrawable(accent()));
@@ -445,12 +475,10 @@ final class OverlayController implements RecordingSession.Listener {
         FrameLayout.LayoutParams iconParams = new FrameLayout.LayoutParams(dp(23), dp(23));
         iconParams.gravity = Gravity.CENTER;
         ball.addView(ballIcon, iconParams);
-        ball.setElevation(dp(8));
+        ball.setElevation(dp(12));
         LinearLayout.LayoutParams ballParams = new LinearLayout.LayoutParams(dp(58), dp(58));
         container.addView(ball, ballParams);
         makeBallDraggable(container);
-        // 点面板外区域收起：只监听外部触摸不拦截，目标应用照常收到点击，
-        // 录制中该点击按既有逻辑正常记录（本应用包名事件本就被忽略）。
         container.setOnTouchListener((v, event) -> {
             if (event.getActionMasked() == MotionEvent.ACTION_OUTSIDE
                     && expanded && !promptActive) {
@@ -470,130 +498,205 @@ final class OverlayController implements RecordingSession.Listener {
         if (!expanded) {
             return;
         }
-        if (replaying) {
-            panelBody = new LinearLayout(context);
-            panelBody.setOrientation(LinearLayout.VERTICAL);
-            panel.addView(panelBody);
-            buildReplayBody();
-            return;
+        View grabber = new View(context);
+        grabber.setBackground(round(palette().tertiary, 999));
+        LinearLayout.LayoutParams grabberParams = new LinearLayout.LayoutParams(dp(36), dp(4));
+        grabberParams.gravity = Gravity.CENTER_HORIZONTAL;
+        grabberParams.topMargin = dp(2);
+        grabberParams.bottomMargin = dp(9);
+        panel.addView(grabber, grabberParams);
+
+        LinearLayout tabs = null;
+        if (!replaying) {
+            tabs = new LinearLayout(context);
+            tabs.setOrientation(LinearLayout.HORIZONTAL);
+            tabs.setBackground(round(palette().fill, 12));
+            tabs.setPadding(dp(3), dp(3), dp(3), dp(3));
+            Button probeTab = segmentButton("探查", probeModule);
+            probeTab.setOnClickListener(v -> {
+                touchInteraction();
+                probeModule = true;
+                refresh();
+            });
+            Button recordTab = segmentButton("录制", !probeModule);
+            recordTab.setOnClickListener(v -> {
+                touchInteraction();
+                probeModule = false;
+                refresh();
+            });
+            tabs.addView(probeTab, new LinearLayout.LayoutParams(0, dp(38), 1f));
+            LinearLayout.LayoutParams recordParams = new LinearLayout.LayoutParams(0, dp(38), 1f);
+            recordParams.setMarginStart(dp(2));
+            tabs.addView(recordTab, recordParams);
+            panel.addView(tabs);
         }
-        LinearLayout tabs = new LinearLayout(context);
-        tabs.setOrientation(LinearLayout.HORIZONTAL);
-        tabs.setBackground(round(palette().fill, 12));
-        tabs.setPadding(dp(3), dp(3), dp(3), dp(3));
-        TextView probeTab = tabButton("探查", probeModule);
-        probeTab.setOnClickListener(v -> {
-            touchInteraction();
-            probeModule = true;
-            refresh();
-        });
-        TextView recordTab = tabButton("录制", !probeModule);
-        recordTab.setOnClickListener(v -> {
-            touchInteraction();
-            probeModule = false;
-            refresh();
-        });
-        tabs.addView(probeTab, new LinearLayout.LayoutParams(0, dp(36), 1f));
-        tabs.addView(recordTab, new LinearLayout.LayoutParams(0, dp(36), 1f));
-        panel.addView(tabs);
 
         panelBody = new LinearLayout(context);
         panelBody.setOrientation(LinearLayout.VERTICAL);
-        panel.addView(withTop(panelBody, 12));
-        if (probeModule) {
+        panelScroll = new MaxHeightScrollView(context);
+        int maxHeight = Math.max(dp(140),
+                Math.round(context.getResources().getDisplayMetrics().heightPixels * 0.60f)
+                        - dp(84));
+        panelScroll.setMaxHeight(maxHeight);
+        panelScroll.setVerticalScrollBarEnabled(false);
+        panelScroll.addView(panelBody, new MaxHeightScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams scrollParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        scrollParams.topMargin = dp(12);
+        panel.addView(panelScroll, scrollParams);
+
+        if (replaying) {
+            buildReplayBody();
+        } else if (probeModule) {
             buildProbeBody();
+            maybeShowBubbleTip();
         } else {
             buildRecordBody();
+            maybeShowBubbleTip();
         }
-        maybeShowBubbleTip();
     }
 
     private void buildProbeBody() {
         FreezeState freeze = UiSnapshot.freezeState();
         UiSnapshot.State state = UiSnapshot.state();
-        String status;
         if (freeze.isFrozen()) {
-            status = "已冻结 · " + freeze.frozenPackage() + "\n"
+            panelBody.addView(statusHead("已冻结探查", palette().accent, true));
+            String desc = freeze.frozenPackage() + " · "
                     + new SimpleDateFormat("HH:mm:ss", Locale.CHINA)
                     .format(new Date(freeze.frozenAt()))
                     + " · " + state.nodes.size() + " 个控件，页面变化不会刷新";
+            TextView detail = text(desc, 13, secondary(), false);
+            detail.setLineSpacing(0, 1.25f);
+            panelBody.addView(withTop(detail, 4));
         } else if (!state.packageName.isEmpty()) {
-            status = "实时探查 · " + state.packageName + "\n" + state.nodes.size()
-                    + " 个控件，点冻结锁定当前页";
+            panelBody.addView(statusHead("实时探查 · " + state.packageName,
+                    palette().green, true));
+            panelBody.addView(withTop(text(state.nodes.size()
+                    + " 个控件 · 点冻结锁定当前页", 13, secondary(), false), 4));
         } else {
-            status = "还没有探查数据\n切到目标应用页面，点冻结锁定这一页";
+            panelBody.addView(statusHead("还没有探查数据", palette().amber, true));
+            panelBody.addView(withTop(text(
+                    "切到目标应用页面，点冻结锁定这一页", 13, secondary(), false), 4));
         }
-        panelBody.addView(text(status, 13, secondary(), false));
-        LinearLayout actions = row();
-        actions.addView(iconButton(R.drawable.ic_freeze,
-                freeze.isFrozen() ? "重新冻结" : "冻结探查", accent(),
-                v -> callback.onFreezeProbe()));
-        actions.addView(withStart(iconButton(R.drawable.ic_clear, "清除", RED, v -> {
+        Button freezeButton = actionButton(freeze.isFrozen() ? "重新冻结" : "冻结探查",
+                R.drawable.ic_freeze, 16);
+        stylePrimary(freezeButton);
+        freezeButton.setOnClickListener(v -> callback.onFreezeProbe());
+        panelBody.addView(withTop(freezeButton, 12));
+        LinearLayout row = row();
+        Button clear = actionButton("清除", R.drawable.ic_clear, 14);
+        styleDanger(clear);
+        clear.setOnClickListener(v -> {
             callback.onClearProbe();
             refresh();
-        }), 10));
-        actions.addView(withStart(iconButton(R.drawable.ic_open, "查看详情", ink(),
-                v -> callback.onOpenProbePage()), 10));
-        panelBody.addView(withTop(actions, 12));
+        });
+        Button open = actionButton("查看详情", R.drawable.ic_open, 14);
+        styleGray(open, ink());
+        open.setOnClickListener(v -> callback.onOpenProbePage());
+        row.addView(clear, new LinearLayout.LayoutParams(0, dp(44), 1f));
+        LinearLayout.LayoutParams openParams = new LinearLayout.LayoutParams(0, dp(44), 1f);
+        openParams.setMarginStart(dp(8));
+        row.addView(open, openParams);
+        panelBody.addView(withTop(row, 8));
     }
 
     private void buildRecordBody() {
         if (!RecordingSession.isRecording()) {
-            panelBody.addView(text("录制流程\n开始后切到目标应用正常操作，"
-                    + "点击、输入、滑动、返回都会记下来", 13, secondary(), false));
-            LinearLayout actions = row();
-            actions.addView(iconButton(R.drawable.ic_record, "开始录制", RED, v -> {
+            TextView hint = text("开始录制后切到目标应用正常操作，点击、输入、滑动、返回都会记下来。",
+                    13, secondary(), false);
+            hint.setLineSpacing(0, 1.25f);
+            hint.setPadding(dp(12), dp(10), dp(12), dp(10));
+            hint.setBackground(round(palette().fill, 12));
+            panelBody.addView(hint);
+            Button start = actionButton("开始录制", R.drawable.ic_record, 16);
+            stylePrimary(start);
+            start.setOnClickListener(v -> {
                 callback.onStartRecording();
                 refresh();
-            }));
-            panelBody.addView(withTop(actions, 12));
+            });
+            panelBody.addView(withTop(start, 12));
             return;
         }
         long elapsed = RecordingSession.elapsedMs() / 1000;
-        String status = String.format(Locale.US, "%02d:%02d · %d 步%s",
-                elapsed / 60, elapsed % 60, RecordingSession.stepCount(),
-                RecordingSession.isPaused() ? " · 已暂停" : " · 录制中");
-        TextView statusView = text(status, 15, ink(), true);
-        statusView.setTypeface(Typeface.MONOSPACE);
-        panelBody.addView(statusView);
-        panelBody.addView(withTop(text(RecordingSession.lastStepSummary(),
-                12, secondary(), false), 4));
-        LinearLayout actions = row();
         boolean paused = RecordingSession.isPaused();
-        actions.addView(iconButton(paused ? R.drawable.ic_play : R.drawable.ic_pause,
-                paused ? "继续" : "暂停", accent(), v -> {
-                    if (RecordingSession.isPaused()) {
-                        RecordingSession.resume();
-                        Feedback.toast(context, "继续录制");
-                    } else {
-                        RecordingSession.pause();
-                        Feedback.toast(context, "已暂停录制，操作不会被记录");
-                    }
-                    refresh();
-                }));
-        actions.addView(withStart(iconButton(R.drawable.ic_undo, "撤销一步", ink(), v -> {
+        LinearLayout timerRow = row();
+        View dot = new View(context);
+        dot.setBackground(circle(paused ? palette().secondary : danger()));
+        if (paused) {
+            dot.setAlpha(0.3f);
+        }
+        timerRow.addView(dot, new LinearLayout.LayoutParams(dp(9), dp(9)));
+        TextView timer = text(String.format(Locale.US, "%02d:%02d",
+                elapsed / 60, elapsed % 60), 30, ink(), true);
+        timer.setTypeface(Typeface.MONOSPACE);
+        LinearLayout.LayoutParams timerParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        timerParams.setMarginStart(dp(8));
+        timerRow.addView(timer, timerParams);
+        TextView count = text("· " + RecordingSession.stepCount() + " 步 · "
+                + (paused ? "已暂停" : "录制中"), 13, secondary(), false);
+        LinearLayout.LayoutParams countParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        countParams.setMarginStart(dp(8));
+        timerRow.addView(count, countParams);
+        panelBody.addView(timerRow);
+        String last = RecordingSession.lastStepSummary();
+        if (last != null && !last.isEmpty()) {
+            panelBody.addView(withTop(text("上一步：" + last, 13, secondary(), false), 3));
+        }
+        LinearLayout row = row();
+        Button pause = actionButton(paused ? "继续" : "暂停",
+                paused ? R.drawable.ic_play : R.drawable.ic_pause, 14);
+        styleSoft(pause, palette().accentText);
+        pause.setOnClickListener(v -> {
+            if (RecordingSession.isPaused()) {
+                RecordingSession.resume();
+                Feedback.toast(context, "继续录制");
+            } else {
+                RecordingSession.pause();
+                Feedback.toast(context, "已暂停录制，操作不会被记录");
+            }
+            refresh();
+        });
+        Button stop = actionButton("停止", R.drawable.ic_stop, 14);
+        styleDanger(stop);
+        stop.setOnClickListener(v -> callback.onStopRecording());
+        row.addView(pause, new LinearLayout.LayoutParams(0, dp(44), 1f));
+        LinearLayout.LayoutParams stopParams = new LinearLayout.LayoutParams(0, dp(44), 1f);
+        stopParams.setMarginStart(dp(8));
+        row.addView(stop, stopParams);
+        panelBody.addView(withTop(row, 12));
+        Button undo = actionButton("撤销一步", R.drawable.ic_undo, 14);
+        styleGray(undo, ink());
+        undo.setOnClickListener(v -> {
             int before = RecordingSession.stepCount();
             RecordingSession.undoLastStep();
             Feedback.toast(context, RecordingSession.stepCount() < before
                     ? "已撤销上一步" : "没有可撤销的步骤");
             refresh();
-        }), 10));
-        actions.addView(withStart(iconButton(R.drawable.ic_stop, "停止", RED,
-                v -> callback.onStopRecording()), 10));
-        panelBody.addView(withTop(actions, 12));
+        });
+        panelBody.addView(withTop(undo, 8));
     }
 
     private void buildReplayBody() {
-        panelBody.addView(text("回放中 · 第 " + (replayIndex + 1) + "/" + replayTotal + " 步",
-                15, ink(), true));
-        panelBody.addView(withTop(text(replayStepName, 13, ink(), false), 4));
-        panelBody.addView(withTop(text(replayStatus, 12, secondary(), false), 3));
-        LinearLayout actions = row();
-        actions.addView(iconButton(replayPaused ? R.drawable.ic_play : R.drawable.ic_pause,
-                replayPaused ? "继续" : "暂停", accent(), v -> callback.onReplayPauseToggle()));
-        actions.addView(withStart(iconButton(R.drawable.ic_stop, "停止", RED,
-                v -> callback.onReplayStop()), 10));
-        panelBody.addView(withTop(actions, 12));
+        panelBody.addView(statusHead("回放中 · 第 " + (replayIndex + 1) + "/" + replayTotal
+                + " 步", palette().accent, true));
+        panelBody.addView(withTop(text(replayStepName, 15, ink(), true), 4));
+        panelBody.addView(withTop(text(replayStatus, 13, secondary(), false), 3));
+        LinearLayout row = row();
+        Button pause = actionButton(replayPaused ? "继续" : "暂停",
+                replayPaused ? R.drawable.ic_play : R.drawable.ic_pause, 14);
+        styleSoft(pause, palette().accentText);
+        pause.setOnClickListener(v -> callback.onReplayPauseToggle());
+        Button stop = actionButton("停止", R.drawable.ic_stop, 14);
+        styleDanger(stop);
+        stop.setOnClickListener(v -> callback.onReplayStop());
+        row.addView(pause, new LinearLayout.LayoutParams(0, dp(44), 1f));
+        LinearLayout.LayoutParams stopParams = new LinearLayout.LayoutParams(0, dp(44), 1f);
+        stopParams.setMarginStart(dp(8));
+        row.addView(stop, stopParams);
+        panelBody.addView(withTop(row, 12));
     }
 
     /** 首次展开的一次性气泡提示（反馈 9）。 */
@@ -603,8 +706,9 @@ final class OverlayController implements RecordingSession.Listener {
             return;
         }
         TextView tip = text("小提示：探查页点「冻结」锁定当前页；录制页点红圈开始录。"
-                + "点这里关闭提示。", 12, accent(), false);
-        tip.setBackground(round(palette().fill, 12));
+                + "点这里关闭提示。", 12, palette().accentText, false);
+        tip.setLineSpacing(0, 1.2f);
+        tip.setBackground(round(palette().tonal, 12));
         tip.setPadding(dp(10), dp(8), dp(10), dp(8));
         tip.setOnClickListener(v -> {
             prefs.edit().putBoolean("overlay_tip_done", true).apply();
@@ -635,15 +739,15 @@ final class OverlayController implements RecordingSession.Listener {
         int iconRes;
         boolean breathe;
         if (RecordingSession.isRecording() && !RecordingSession.isPaused()) {
-            color = RED;
+            color = danger();
             iconRes = R.drawable.ic_record;
             breathe = true;
         } else if (RecordingSession.isPaused()) {
-            color = GREY;
+            color = palette().secondary;
             iconRes = R.drawable.ic_pause;
             breathe = false;
         } else if (replaying) {
-            color = GREEN;
+            color = palette().green;
             iconRes = R.drawable.ic_play;
             breathe = !replayPaused;
         } else if (UiSnapshot.freezeState().isFrozen()) {
@@ -672,18 +776,18 @@ final class OverlayController implements RecordingSession.Listener {
             return;
         }
         breathing = ValueAnimator.ofFloat(0f, 1f);
-        breathing.setDuration(1100);
+        breathing.setDuration(2200);
         breathing.setRepeatMode(ValueAnimator.REVERSE);
         breathing.setRepeatCount(ValueAnimator.INFINITE);
         breathing.setInterpolator(new AccelerateDecelerateInterpolator());
         breathing.addUpdateListener(animation -> {
             float fraction = (float) animation.getAnimatedValue();
-            float scale = 1f + 0.05f * fraction;
+            float scale = 1f + 0.045f * fraction;
             ball.setScaleX(scale);
             ball.setScaleY(scale);
-            ring.setScaleX(0.82f + 0.18f * fraction);
-            ring.setScaleY(0.82f + 0.18f * fraction);
-            ring.setAlpha(0.75f - 0.55f * fraction);
+            ring.setScaleX(0.86f + 0.26f * fraction);
+            ring.setScaleY(0.86f + 0.26f * fraction);
+            ring.setAlpha(0.68f - 0.43f * fraction);
         });
         breathing.start();
     }
@@ -694,9 +798,9 @@ final class OverlayController implements RecordingSession.Listener {
             breathing = null;
         }
         if (ring != null) {
-            ring.setAlpha(0.35f);
-            ring.setScaleX(0.9f);
-            ring.setScaleY(0.9f);
+            ring.setAlpha(0.42f);
+            ring.setScaleX(0.92f);
+            ring.setScaleY(0.92f);
         }
     }
 
@@ -773,41 +877,113 @@ final class OverlayController implements RecordingSession.Listener {
         }
     }
 
-    private TextView tabButton(String label, boolean selected) {
-        TextView tab = text(label, 14, selected ? ink() : secondary(), selected);
-        tab.setGravity(Gravity.CENTER);
-        tab.setBackground(round(selected ? palette().card : 0x00000000, 9));
-        tab.setContentDescription(label + "模块");
-        return tab;
+    /** 分段按钮：44 外层内 38 高、13sp，选中项卡片底 + 主文字 SemiBold。 */
+    private Button segmentButton(String label, boolean selected) {
+        Button button = baseButton(13);
+        button.setText(label);
+        button.setTextColor(selected ? palette().text : secondary());
+        button.setTypeface(selected ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+        button.setBackground(pressable(selected ? palette().segmentOn : 0x00000000, 10,
+                selected ? 0xCC : 0x00));
+        button.setContentDescription(label + "模块" + (selected ? "，已选中" : ""));
+        return button;
     }
 
-    /** icon 按钮：图标 + 小字说明，长按弹提示。 */
-    private LinearLayout iconButton(int iconRes, String label, int tint,
-                                    View.OnClickListener listener) {
-        LinearLayout button = new LinearLayout(context);
-        button.setOrientation(LinearLayout.VERTICAL);
+    private Button actionButton(String label, int iconRes, int textSize) {
+        Button button = baseButton(textSize);
+        button.setText(label);
+        if (iconRes != 0) {
+            android.graphics.drawable.Drawable icon =
+                    context.getResources().getDrawable(iconRes, context.getTheme()).mutate();
+            int size = dp(18);
+            icon.setBounds(0, 0, size, size);
+            button.setCompoundDrawables(icon, null, null, null);
+            button.setCompoundDrawablePadding(dp(6));
+        }
+        return button;
+    }
+
+    private Button baseButton(int textSize) {
+        Button button = new Button(context);
+        button.setAllCaps(false);
+        button.setTextSize(textSize);
         button.setGravity(Gravity.CENTER);
-        button.setPadding(dp(10), dp(8), dp(10), dp(6));
-        button.setBackground(new RippleDrawable(
-                ColorStateList.valueOf((accent() & 0x00FFFFFF) | 0x26000000),
-                round(palette().fill, palette().btnRadius + 2), null));
-        button.setContentDescription(label);
-        ImageView icon = new ImageView(context);
-        icon.setImageResource(iconRes);
-        icon.setColorFilter(tint);
-        button.addView(icon, new LinearLayout.LayoutParams(dp(23), dp(23)));
-        TextView caption = text(label, 11, ink(), false);
-        caption.setGravity(Gravity.CENTER);
-        button.addView(withTop(caption, 3));
-        button.setOnClickListener(v -> {
-            touchInteraction();
-            listener.onClick(v);
-        });
-        button.setOnLongClickListener(v -> {
-            Feedback.toast(context, label);
-            return true;
+        button.setIncludeFontPadding(false);
+        button.setSingleLine(true);
+        button.setEllipsize(TextUtils.TruncateAt.END);
+        button.setMinHeight(dp(44));
+        button.setMinimumHeight(dp(44));
+        button.setPadding(dp(12), 0, dp(12), 0);
+        button.setStateListAnimator(null);
+        button.setOnTouchListener((v, event) -> {
+            if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                touchInteraction();
+            }
+            return false;
         });
         return button;
+    }
+
+    private void stylePrimary(Button button) {
+        button.setTextColor(0xFFFFFFFF);
+        button.setTypeface(Typeface.DEFAULT_BOLD);
+        button.setBackground(pressable(accent(), 14, 0xB3));
+        tintIcon(button);
+    }
+
+    private void styleGray(Button button, int inkColor) {
+        button.setTextColor(inkColor);
+        button.setTypeface(palette().text == inkColor ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+        button.setBackground(pressable(palette().fill, 14, 0xA6));
+        tintIcon(button);
+    }
+
+    /** 次按钮：强调色 13% 浅底 + 强调文字（IosButton Secondary）。 */
+    private void styleSoft(Button button, int inkColor) {
+        button.setTextColor(inkColor);
+        button.setTypeface(Typeface.DEFAULT_BOLD);
+        button.setBackground(pressable(palette().tonal, 14, 0xA6));
+        tintIcon(button);
+    }
+
+    /** 危险按钮：红 13% 浅底 + 红字（IosButton Danger），必须配确认或明确反馈。 */
+    private void styleDanger(Button button) {
+        button.setTextColor(danger());
+        button.setTypeface(Typeface.DEFAULT_BOLD);
+        button.setBackground(pressable((danger() & 0x00FFFFFF) | 0x21000000, 14, 0xA6));
+        tintIcon(button);
+    }
+
+    /** 图标跟随文字色。 */
+    private void tintIcon(Button button) {
+        android.graphics.drawable.Drawable[] drawables = button.getCompoundDrawables();
+        if (drawables[0] != null) {
+            drawables[0].mutate().setTint(button.getCurrentTextColor());
+            drawables[0].setBounds(0, 0, dp(18), dp(18));
+            button.setCompoundDrawables(drawables[0], null, null, null);
+        }
+    }
+
+    /** 状态头：小圆点 + 15sp SemiBold 标题。 */
+    private LinearLayout statusHead(String title, int dotColor, boolean showDot) {
+        LinearLayout head = row();
+        if (showDot) {
+            View dot = new View(context);
+            dot.setBackground(circle(dotColor));
+            head.addView(dot, new LinearLayout.LayoutParams(dp(8), dp(8)));
+        }
+        TextView titleView = text(title, 15, ink(), true);
+        titleView.setMaxLines(3);
+        titleView.setEllipsize(TextUtils.TruncateAt.END);
+        if (showDot) {
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            params.setMarginStart(dp(6));
+            head.addView(titleView, params);
+        } else {
+            head.addView(titleView);
+        }
+        return head;
     }
 
     private LinearLayout row() {
@@ -835,6 +1011,30 @@ final class OverlayController implements RecordingSession.Listener {
         return drawable;
     }
 
+    private android.graphics.drawable.StateListDrawable pressable(int color, int radius,
+                                                                   int pressedAlpha) {
+        GradientDrawable normal = round(color, radius);
+        GradientDrawable pressed = round(fade(color, pressedAlpha), radius);
+        android.graphics.drawable.StateListDrawable states =
+                new android.graphics.drawable.StateListDrawable();
+        states.addState(new int[]{android.R.attr.state_pressed,
+                android.R.attr.state_enabled}, pressed);
+        states.addState(new int[]{android.R.attr.state_enabled}, normal);
+        states.addState(new int[]{}, round(fade(color, 0x66), radius));
+        return states;
+    }
+
+    private int fade(int color, int opaqueAlpha) {
+        int baseAlpha = (color >>> 24) & 0xFF;
+        if (baseAlpha == 0) {
+            return color;
+        }
+        if (baseAlpha == 0xFF) {
+            return (color & 0x00FFFFFF) | ((opaqueAlpha & 0xFF) << 24);
+        }
+        return (color & 0x00FFFFFF) | (Math.max(1, Math.round(baseAlpha * 0.65f)) << 24);
+    }
+
     /** 呼吸光晕：状态色半透明圆，缩放+透明度往复。 */
     private GradientDrawable haloDrawable(int color) {
         GradientDrawable drawable = new GradientDrawable();
@@ -860,16 +1060,11 @@ final class OverlayController implements RecordingSession.Listener {
         return view;
     }
 
-    private <T extends View> T withStart(T view, int start) {
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT);
-        params.setMarginStart(dp(start));
-        view.setLayoutParams(params);
-        return view;
-    }
-
     private int dp(int value) {
         return Math.round(value * context.getResources().getDisplayMetrics().density);
+    }
+
+    private float dp(float value) {
+        return value * context.getResources().getDisplayMetrics().density;
     }
 }

@@ -1,61 +1,35 @@
 package com.jobmate.uiprobe;
 
-import android.accessibilityservice.AccessibilityServiceInfo;
-import android.app.Activity;
-import android.content.ClipData;
-import android.content.ClipboardManager;
-import android.content.Context;
 import android.content.Intent;
-import android.content.pm.ResolveInfo;
 import android.content.res.ColorStateList;
-import android.content.res.Configuration;
-import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.RippleDrawable;
-import android.animation.ObjectAnimator;
-import android.animation.ValueAnimator;
-import android.app.AlertDialog;
-import android.app.DatePickerDialog;
-import android.app.TimePickerDialog;
 import android.net.Uri;
-import android.os.Bundle;
-import android.os.Handler;
-import android.os.Looper;
 import android.provider.Settings;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.Window;
-import android.view.accessibility.AccessibilityManager;
-import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
-import android.widget.ImageView;
-import android.widget.SeekBar;
-import android.widget.Switch;
 import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.ListView;
 import android.widget.ScrollView;
 import android.widget.TextView;
-import android.widget.Toast;
-import java.text.SimpleDateFormat;
+
 import java.util.ArrayList;
-import java.util.Calendar;
-import java.util.HashMap;
-import java.util.Map;
-import java.util.Date;
-import java.util.List;
-import java.util.Locale;
 import java.util.UUID;
 
-/** 由 MainActivity 拆出的FlowPage：仅搬移，不改行为与数据格式。 */
+/**
+ * 流程页（v2.4.0 Apple HIG）：流程列表 / 流程详情 / 步骤卡片 / 重命名、复制、导出、
+ * 删除撤销；视觉改为大标题 + 胶囊主按钮 + 分组卡片，逻辑与数据格式不变。
+ */
 final class FlowPage {
     final MainActivity a;
+    View flowRoot;
 
     FlowPage(MainActivity activity) {
         this.a = activity;
@@ -80,99 +54,104 @@ final class FlowPage {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
     }
 
-
     void saveFlows() {
         FlowStore.saveFlows(a, a.flows);
     }
-
 
     ScrollView scrollPage(LinearLayout content) {
         ScrollView scroll = new ScrollView(a);
         scroll.setBackgroundColor(a.probePage.c(R.color.ui_bg));
         scroll.setFillViewport(true);
-        content.setPadding(a.ui.dp(16), a.ui.dp(12), a.ui.dp(16), a.ui.dp(24));
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(a.ui.dp(16), a.ui.dp(12), a.ui.dp(16), a.ui.dp(120));
         scroll.addView(content, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        flowRoot = scroll;
         return scroll;
     }
 
+    /** 标准小按钮（44 高、14 字）：列表主按钮 / 卡片内操作统一走这里。 */
+    Button smallPill(String text, boolean primary, int iconRes) {
+        Button button = a.ui.makeButton();
+        button.setText(text);
+        button.setTextSize(14);
+        button.setMinHeight(a.ui.dp(44));
+        button.setMinimumHeight(a.ui.dp(44));
+        button.setPadding(a.ui.dp(14), 0, a.ui.dp(14), 0);
+        a.ui.stylePill(button, primary);
+        if (iconRes != 0) {
+            a.ui.setPillIcon(button, iconRes);
+        }
+        return button;
+    }
 
     View buildFlowList() {
         LinearLayout page = new LinearLayout(a);
         page.setOrientation(LinearLayout.VERTICAL);
 
         LinearLayout header = a.ui.row();
-        TextView title = a.ui.text("流程", 28, R.color.ui_text, a.WEIGHT_BOLD);
+        TextView title = a.ui.text("流程", 34, R.color.ui_text, a.WEIGHT_BOLD);
         title.setLetterSpacing(-0.02f);
         header.addView(title, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        Button recordButton = a.ui.makeButton();
-        recordButton.setText(RecordingSession.isRecording() ? "录制中…" : "开始录制");
-        a.ui.stylePill(recordButton, true);
+        Button recordButton = smallPill(RecordingSession.isRecording() ? "录制中…" : "开始录制",
+                true, R.drawable.ic_record);
         recordButton.setOnClickListener(v -> startRecordingFlow(null));
         header.addView(recordButton);
         page.addView(header);
 
         TextView subtitle = a.ui.text("悬浮窗录制全部动作，生成可编辑的流程步骤",
-                14, R.color.ui_secondary, a.WEIGHT_REGULAR);
-        page.addView(a.ui.withTop(subtitle, 4));
+                15, R.color.ui_secondary, a.WEIGHT_REGULAR);
+        page.addView(a.ui.withTop(subtitle, 6));
+        a.mountBanner(page);
 
         Flow draft = RecordingSession.isRecording() ? null : FlowStore.loadDraft(a);
         if (draft != null) {
             LinearLayout banner = a.ui.card();
-            banner.addView(a.ui.text("未完成录制", 15, R.color.ui_text, a.WEIGHT_MEDIUM));
+            banner.addView(a.ui.text("未完成录制", 17, R.color.ui_text, a.WEIGHT_BOLD));
             banner.addView(a.ui.withTop(a.ui.text("上次录制中断，已自动保存 " + draft.steps.size()
-                    + " 步草稿。", 13, R.color.ui_secondary, a.WEIGHT_REGULAR), 4));
+                    + " 步草稿。", 13, R.color.ui_secondary, a.WEIGHT_REGULAR), 3));
             LinearLayout actions = a.ui.row();
-            Button resume = a.ui.makeButton();
-            resume.setText("继续录制");
-            a.ui.stylePill(resume, true);
+            Button resume = smallPill("继续录制", true, 0);
             resume.setOnClickListener(v -> startRecordingFlow(draft));
             actions.addView(resume);
-            Button discard = a.ui.makeButton();
-            discard.setText("丢弃");
-            a.ui.stylePill(discard, false);
+            Button discard = smallPill("丢弃", false, 0);
             discard.setOnClickListener(v -> {
                 FlowStore.clearDraft(a);
                 a.ui.toast("已丢弃录制草稿");
                 rebuildFlowView();
             });
             LinearLayout.LayoutParams discardParams = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            discardParams.setMarginStart(a.ui.dp(10));
+                    ViewGroup.LayoutParams.WRAP_CONTENT, a.ui.dp(44));
+            discardParams.setMarginStart(a.ui.dp(8));
             actions.addView(discard, discardParams);
-            banner.addView(a.ui.withTop(actions, 10));
+            banner.addView(a.ui.withTop(actions, 12));
             page.addView(a.ui.withTop(banner, 14));
         }
 
         if (!a.probePage.isServiceEnabled() || !OverlayController.canDrawOverlays(a)) {
             LinearLayout banner = a.ui.card();
-            banner.addView(a.ui.text("录制需要两个权限", 15, R.color.ui_text, a.WEIGHT_MEDIUM));
+            banner.addView(a.ui.text("录制需要两个权限", 17, R.color.ui_text, a.WEIGHT_BOLD));
             banner.addView(a.ui.withTop(a.ui.text("无障碍服务负责记录动作，悬浮窗负责录制控制。"
-                    + "缺任一权限都无法录制。", 13, R.color.ui_secondary, a.WEIGHT_REGULAR), 4));
+                    + "缺任一权限都无法录制。", 13, R.color.ui_secondary, a.WEIGHT_REGULAR), 3));
             LinearLayout actions = a.ui.row();
             if (!a.probePage.isServiceEnabled()) {
-                Button button = a.ui.makeButton();
-                button.setText("开启无障碍");
-                a.ui.stylePill(button, true);
+                Button button = smallPill("开启无障碍", true, 0);
                 button.setOnClickListener(v ->
                         a.ensureAccessibility(() -> a.ui.toast("无障碍已开启")));
                 actions.addView(button);
             }
             if (!OverlayController.canDrawOverlays(a)) {
-                Button button = a.ui.makeButton();
-                button.setText("开启悬浮窗");
-                a.ui.stylePill(button, true);
+                Button button = smallPill("开启悬浮窗", true, 0);
                 button.setOnClickListener(v ->
                         a.ensureOverlay(() -> a.ui.toast("悬浮窗已允许")));
                 LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.WRAP_CONTENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT);
-                params.setMarginStart(a.ui.dp(10));
+                        ViewGroup.LayoutParams.WRAP_CONTENT, a.ui.dp(44));
+                params.setMarginStart(a.ui.dp(8));
                 actions.addView(button, params);
             }
-            banner.addView(a.ui.withTop(actions, 10));
-            page.addView(a.ui.withTop(banner, 14));
+            banner.addView(a.ui.withTop(actions, 12));
+            page.addView(a.ui.withTop(banner, 12));
         }
 
         if (a.flows.isEmpty()) {
@@ -180,7 +159,8 @@ final class FlowPage {
             TextView emptyText = a.ui.text("还没有流程\n点「开始录制」，切到目标应用操作，"
                     + "悬浮球点停止后命名保存。", 14, R.color.ui_secondary, a.WEIGHT_REGULAR);
             emptyText.setGravity(Gravity.CENTER);
-            emptyText.setLineSpacing(0, 1.2f);
+            emptyText.setLineSpacing(0, 1.25f);
+            emptyText.setPadding(0, a.ui.dp(12), 0, a.ui.dp(12));
             empty.addView(emptyText);
             page.addView(a.ui.withTop(empty, 14));
         }
@@ -188,47 +168,38 @@ final class FlowPage {
         for (Flow flow : a.flows) {
             LinearLayout item = a.ui.card();
             LinearLayout titleRow = a.ui.row();
-            TextView flowTitle = a.ui.text(flow.name, 16, R.color.ui_text, a.WEIGHT_BOLD);
+            titleRow.setGravity(Gravity.TOP);
+            LinearLayout main = new LinearLayout(a);
+            main.setOrientation(LinearLayout.VERTICAL);
+            TextView flowTitle = a.ui.text(flow.name, 17, R.color.ui_text, a.WEIGHT_BOLD);
+            flowTitle.setLetterSpacing(-0.01f);
             flowTitle.setSingleLine(true);
             flowTitle.setEllipsize(TextUtils.TruncateAt.END);
-            titleRow.addView(flowTitle,
-                    new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            main.addView(flowTitle);
+            String meta = flow.steps.size() + " 步 · "
+                    + (flow.targetPackage.isEmpty() ? "未指定应用" : flow.targetPackage)
+                    + " · " + a.formatTime(flow.updatedAt);
+            TextView metaView = a.ui.text(meta, 13, R.color.ui_secondary, a.WEIGHT_REGULAR);
+            metaView.setSingleLine(true);
+            metaView.setEllipsize(TextUtils.TruncateAt.END);
+            main.addView(a.ui.withTop(metaView, 2));
+            titleRow.addView(main, new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             titleRow.addView(a.moreButton("流程「" + flow.name + "」的更多操作",
                     v -> showFlowMenu(flow)));
             item.addView(titleRow);
-            String meta = flow.steps.size() + " 步"
-                    + (flow.targetPackage.isEmpty() ? "" : " · " + flow.targetPackage)
-                    + " · " + a.formatTime(flow.updatedAt);
-            TextView metaView = a.ui.text(meta, 12, R.color.ui_secondary, a.WEIGHT_REGULAR);
-            metaView.setTypeface(Typeface.MONOSPACE);
-            metaView.setSingleLine(true);
-            metaView.setEllipsize(TextUtils.TruncateAt.END);
-            item.addView(a.ui.withTop(metaView, 4));
-            View flowDivider = new View(a);
-            flowDivider.setBackgroundColor(a.palette.separator);
-            LinearLayout.LayoutParams flowDividerParams = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, a.ui.dp(1));
-            flowDividerParams.topMargin = a.ui.dp(12);
-            item.addView(flowDivider, flowDividerParams);
+
             LinearLayout flowActions = a.ui.row();
-            Button flowReplay = a.ui.makeButton();
-            flowReplay.setText("回放");
-            a.ui.stylePill(flowReplay, false);
+            Button flowReplay = smallPill("回放", false, R.drawable.ic_play);
             flowReplay.setOnClickListener(v -> a.startReplay(flow.name, a.enabledSteps(flow)));
             flowActions.addView(flowReplay, new LinearLayout.LayoutParams(0, a.ui.dp(44), 1f));
-            Button flowSchedule = a.ui.makeButton();
-            flowSchedule.setText("定时");
-            a.ui.stylePill(flowSchedule, false);
-            flowSchedule.setTextColor(a.palette.text);
-            flowSchedule.setBackground(new RippleDrawable(
-                    ColorStateList.valueOf((a.palette.accent & 0x00FFFFFF) | 0x1A000000),
-                    a.ui.round(a.palette.card, a.palette.btnRadius), null));
+            Button flowSchedule = smallPill("定时", false, R.drawable.ic_clock);
             flowSchedule.setOnClickListener(v ->
                     a.showScheduleDialog(ScheduleTask.TARGET_FLOW, flow.id, flow.name));
-            LinearLayout.LayoutParams flowScheduleParams =
+            LinearLayout.LayoutParams scheduleParams =
                     new LinearLayout.LayoutParams(0, a.ui.dp(44), 1f);
-            flowScheduleParams.setMarginStart(a.ui.dp(9));
-            flowActions.addView(flowSchedule, flowScheduleParams);
+            scheduleParams.setMarginStart(a.ui.dp(8));
+            flowActions.addView(flowSchedule, scheduleParams);
             item.addView(a.ui.withTop(flowActions, 12));
             item.setOnClickListener(v -> {
                 a.openFlow = flow;
@@ -241,9 +212,14 @@ final class FlowPage {
             });
             page.addView(a.ui.withTop(item, 12));
         }
+        if (!a.flows.isEmpty()) {
+            TextView foot = a.ui.text("流程保存在本机 · 长按卡片可打开更多操作",
+                    12, R.color.ui_tertiary, a.WEIGHT_REGULAR);
+            foot.setGravity(Gravity.CENTER);
+            page.addView(a.ui.withTop(foot, 16));
+        }
         return scrollPage(page);
     }
-
 
     void showFlowMenu(Flow flow) {
         String[] labels = {"回放", "设定时任务", "重命名", "复制", "导出 JSON", "删除"};
@@ -289,7 +265,6 @@ final class FlowPage {
         });
     }
 
-
     void deleteFlow(Flow flow) {
         java.util.List<Workflow> referencing =
                 Workflow.referencing(flow.id, FlowStore.loadWorkflows(a));
@@ -301,18 +276,13 @@ final class FlowPage {
                 }
                 names.append("「").append(workflow.name).append("」");
             }
-            new AlertDialog.Builder(a)
-                    .setTitle("不能删除这个流程")
-                    .setMessage("它被工作流 " + names + " 引用。先到工作流里移除引用，再删除。")
-                    .setPositiveButton("知道了", null)
-                    .show();
+            AppleDialog.message(a, "不能删除这个流程",
+                    "它被工作流 " + names + " 引用。先到工作流里移除引用，再删除。");
             return;
         }
-        new AlertDialog.Builder(a)
-                .setTitle("删除流程？")
-                .setMessage("「" + flow.name + "」将被删除，删除后 5 秒内可撤销。")
-                .setNegativeButton("取消", null)
-                .setPositiveButton("删除", (d, w) -> {
+        AppleDialog.confirm(a, "删除流程？",
+                "「" + flow.name + "」将被删除，删除后 5 秒内可撤销。",
+                "取消", "删除", true, () -> {
                     int index = a.flows.indexOf(flow);
                     a.flows.remove(flow);
                     if (a.openFlow == flow) {
@@ -326,136 +296,177 @@ final class FlowPage {
                         a.ui.toast("已恢复流程「" + flow.name + "」");
                         rebuildFlowView();
                     });
-                })
-                .show();
+                });
     }
-
 
     View buildFlowDetail(Flow flow) {
         LinearLayout page = new LinearLayout(a);
         page.setOrientation(LinearLayout.VERTICAL);
 
-        LinearLayout header = a.ui.row();
-        Button back = a.ui.makeButton();
-        back.setText("‹ 流程");
-        a.ui.stylePill(back, false);
+        LinearLayout nav = a.ui.row();
+        ImageView back = new ImageView(a);
+        back.setImageResource(R.drawable.ic_back);
+        back.setColorFilter(a.palette.accent);
+        back.setPadding(a.ui.dp(8), a.ui.dp(8), a.ui.dp(8), a.ui.dp(8));
+        back.setContentDescription("返回流程列表");
         back.setOnClickListener(v -> {
             a.openFlow = null;
             rebuildFlowView();
         });
-        header.addView(back);
-        header.addView(new View(a), new LinearLayout.LayoutParams(0, 1, 1f));
-        Button replay = a.ui.makeButton();
-        replay.setText("回放");
-        a.ui.stylePill(replay, true);
-        replay.setOnClickListener(v -> a.startReplay(flow.name, a.enabledSteps(flow)));
-        header.addView(replay);
-        Button schedule = a.ui.makeButton();
-        schedule.setText("定时");
-        a.ui.stylePill(schedule, false);
-        schedule.setOnClickListener(v ->
-                a.showScheduleDialog(ScheduleTask.TARGET_FLOW, flow.id, flow.name));
-        LinearLayout.LayoutParams scheduleParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        scheduleParams.setMarginStart(a.ui.dp(8));
-        header.addView(schedule, scheduleParams);
-        Button export = a.ui.makeButton();
-        export.setText("导出");
-        a.ui.stylePill(export, false);
-        export.setOnClickListener(v -> exportFlow(flow));
-        LinearLayout.LayoutParams exportParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        exportParams.setMarginStart(a.ui.dp(8));
-        header.addView(export, exportParams);
-        page.addView(header);
+        LinearLayout.LayoutParams backParams = new LinearLayout.LayoutParams(
+                a.ui.dp(40), a.ui.dp(40));
+        backParams.setMarginStart(-a.ui.dp(8));
+        nav.addView(back, backParams);
 
-        TextView title = a.ui.text(flow.name, 23, R.color.ui_text, a.WEIGHT_BOLD);
+        TextView title = a.ui.text(flow.name, 20, R.color.ui_text, a.WEIGHT_BOLD);
+        title.setSingleLine(true);
+        title.setEllipsize(TextUtils.TruncateAt.END);
+        title.setLetterSpacing(-0.015f);
         title.setOnClickListener(v -> a.promptText("重命名流程", flow.name, value -> {
+            if (value.isEmpty()) {
+                return;
+            }
             flow.name = value;
             flow.touch();
             saveFlows();
             rebuildFlowView();
         }));
-        page.addView(a.ui.withTop(title, 10));
+        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        titleParams.setMarginStart(a.ui.dp(2));
+        titleParams.setMarginEnd(a.ui.dp(8));
+        nav.addView(title, titleParams);
+        Button replay = smallPill("回放", true, R.drawable.ic_play);
+        replay.setOnClickListener(v -> a.startReplay(flow.name, a.enabledSteps(flow)));
+        nav.addView(replay);
+        page.addView(nav);
+
         page.addView(a.ui.withTop(a.ui.text(flow.steps.size() + " 步"
-                        + (flow.targetPackage.isEmpty() ? "" : " · " + flow.targetPackage)
-                        + " · 点步骤编辑定位，拖动手柄排序，点 … 更多操作",
-                12, R.color.ui_secondary, a.WEIGHT_REGULAR), 4));
+                + (flow.targetPackage.isEmpty() ? "" : " · " + flow.targetPackage)
+                + " · 点步骤可修改定位与备注", 13, R.color.ui_secondary,
+                a.WEIGHT_REGULAR), 6));
+
+        LinearLayout actions = a.ui.row();
+        Button schedule = smallPill("定时", false, R.drawable.ic_clock);
+        schedule.setOnClickListener(v ->
+                a.showScheduleDialog(ScheduleTask.TARGET_FLOW, flow.id, flow.name));
+        actions.addView(schedule);
+        Button export = smallPill("导出", false, R.drawable.ic_share);
+        export.setOnClickListener(v -> exportFlow(flow));
+        LinearLayout.LayoutParams exportParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, a.ui.dp(44));
+        exportParams.setMarginStart(a.ui.dp(8));
+        actions.addView(export, exportParams);
+        page.addView(a.ui.withTop(actions, 12));
 
         LinearLayout stepsBox = new LinearLayout(a);
         stepsBox.setOrientation(LinearLayout.VERTICAL);
         for (int i = 0; i < flow.steps.size(); i++) {
             stepsBox.addView(buildStepCard(flow, i, stepsBox));
         }
-        page.addView(a.ui.withTop(stepsBox, 6));
+        page.addView(a.ui.withTop(stepsBox, 4));
 
         Button addStep = a.ui.makeButton();
-        addStep.setText("＋ 添加步骤");
+        addStep.setText("添加步骤");
+        addStep.setTextSize(15);
         a.ui.styleDashed(addStep);
+        a.ui.setPillIcon(addStep, R.drawable.ic_plus);
         addStep.setOnClickListener(v -> showAddStepDialog(flow));
         LinearLayout.LayoutParams addStepParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, a.ui.dp(50));
         addStepParams.topMargin = a.ui.dp(14);
         page.addView(addStep, addStepParams);
 
+        TextView foot = a.ui.text("密码只记变量 · 步骤可拖动排序，删除可撤销",
+                12, R.color.ui_tertiary, a.WEIGHT_REGULAR);
+        foot.setGravity(Gravity.CENTER);
+        page.addView(a.ui.withTop(foot, 16));
         return scrollPage(page);
     }
-
 
     View buildStepCard(Flow flow, int index, LinearLayout stepsBox) {
         FlowStep step = flow.steps.get(index);
         LinearLayout card = a.ui.card();
-        card.setAlpha(step.enabled ? 1f : 0.45f);
+        card.setPadding(a.ui.dp(14), a.ui.dp(13), a.ui.dp(14), a.ui.dp(12));
+        card.setAlpha(step.enabled ? 1f : 0.5f);
 
         LinearLayout header = a.ui.row();
         TextView number = a.ui.text(String.valueOf(index + 1), 13, R.color.ui_accent_text,
                 a.WEIGHT_BOLD);
         number.setGravity(Gravity.CENTER);
         number.setBackground(a.ui.circle(a.palette.tonal));
-        header.addView(number, new LinearLayout.LayoutParams(a.ui.dp(34), a.ui.dp(34)));
-        TextView name = a.ui.text(step.name, 15, R.color.ui_text, a.WEIGHT_MEDIUM);
-        LinearLayout.LayoutParams nameParams = new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        nameParams.setMarginStart(a.ui.dp(10));
-        header.addView(name, nameParams);
+        header.addView(number, new LinearLayout.LayoutParams(a.ui.dp(26), a.ui.dp(26)));
+
+        LinearLayout main = new LinearLayout(a);
+        main.setOrientation(LinearLayout.VERTICAL);
+        TextView name = a.ui.text(step.name, 17, R.color.ui_text, a.WEIGHT_BOLD);
+        name.setLetterSpacing(-0.01f);
+        name.setSingleLine(true);
+        name.setEllipsize(TextUtils.TruncateAt.END);
+        main.addView(name);
+        StringBuilder type = new StringBuilder(FlowStep.actionLabel(step.action));
+        if (!FlowStep.LOC_NONE.equals(step.locatorMode)) {
+            type.append(" · ").append(FlowStep.locatorModeLabel(step.locatorMode));
+        }
+        if (step.needsLocator) {
+            type.append(" · 需补定位");
+        }
+        if (!step.enabled) {
+            type.append(" · 已禁用");
+        }
+        main.addView(a.ui.withTop(a.ui.text(type.toString(), 12, R.color.ui_secondary,
+                a.WEIGHT_REGULAR), 1));
+        LinearLayout.LayoutParams mainParams = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        mainParams.setMarginStart(a.ui.dp(10));
+        header.addView(main, mainParams);
         header.addView(a.moreButton("步骤「" + step.name + "」的更多操作",
                 v -> showStepMenu(flow, index)));
+
         ImageView handle = new ImageView(a);
         handle.setImageResource(R.drawable.ic_drag);
         handle.setColorFilter(a.palette.tertiary);
-        handle.setPadding(a.ui.dp(12), a.ui.dp(12), a.ui.dp(12), a.ui.dp(12));
+        handle.setPadding(a.ui.dp(10), a.ui.dp(10), a.ui.dp(10), a.ui.dp(10));
         handle.setContentDescription("拖动排序");
-        header.addView(handle, new LinearLayout.LayoutParams(a.ui.dp(44), a.ui.dp(44)));
+        handle.setLayoutParams(new LinearLayout.LayoutParams(a.ui.dp(44), a.ui.dp(44)));
+        header.addView(handle);
         card.addView(header);
 
-        StringBuilder detail = new StringBuilder(FlowStep.actionLabel(step.action));
+        StringBuilder detail = new StringBuilder();
         if (!FlowStep.LOC_NONE.equals(step.locatorMode)) {
-            detail.append(" · ").append(FlowStep.locatorModeLabel(step.locatorMode))
-                    .append(' ').append(step.locatorValue);
+            detail.append(step.locatorValue);
+            if (step.hasBounds()) {
+                detail.append(" · ").append(step.boundsText());
+            }
         } else if (step.hasBounds()) {
-            detail.append(" · 坐标 ").append(step.boundsText());
+            detail.append("坐标 ").append(step.boundsText());
         }
-        if (step.needsLocator) {
-            detail.append(" · 需补定位");
+        if (detail.length() > 0) {
+            View divider = new View(a);
+            divider.setBackgroundColor(a.palette.separator);
+            LinearLayout.LayoutParams dividerParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, a.ui.dp(0.5f)));
+            dividerParams.topMargin = a.ui.dp(9);
+            card.addView(divider, dividerParams);
+            TextView detailView = a.ui.text(detail.toString(), 12, R.color.ui_secondary,
+                    a.WEIGHT_REGULAR);
+            detailView.setTypeface(Typeface.MONOSPACE);
+            detailView.setLineSpacing(0, 1.15f);
+            card.addView(a.ui.withTop(detailView, 8));
         }
-        if (!step.enabled) {
-            detail.append(" · 已禁用");
-        }
-        TextView detailView = a.ui.text(detail.toString(), 12, R.color.ui_secondary, a.WEIGHT_REGULAR);
-        detailView.setSingleLine(true);
-        detailView.setEllipsize(TextUtils.TruncateAt.END);
-        detailView.setTypeface(Typeface.MONOSPACE);
-        card.addView(a.ui.withTop(detailView, 4));
 
         if (!step.inputText.isEmpty()) {
-            TextView input = a.ui.text("内容：" + step.inputText, 13, R.color.ui_secondary,
-                    a.WEIGHT_REGULAR);
-            input.setTypeface(Typeface.MONOSPACE);
-            card.addView(a.ui.withTop(input, 3));
+            TextView input = a.ui.text("输入：" + step.inputText, 12,
+                    R.color.ui_text, a.WEIGHT_MEDIUM);
+            input.setTextColor(a.palette.amber);
+            input.setBackground(a.ui.round(a.palette.amberSoft, 8));
+            input.setPadding(a.ui.dp(9), a.ui.dp(4), a.ui.dp(9), a.ui.dp(4));
+            input.setLineSpacing(0, 1.1f);
+            card.addView(a.ui.withTop(input, 8));
         }
         if (!step.note.isEmpty()) {
-            card.addView(a.ui.withTop(a.ui.text("备注：" + step.note, 13, R.color.ui_secondary,
-                    a.WEIGHT_REGULAR), 3));
+            card.addView(a.ui.withTop(a.ui.text("备注：" + step.note, 13,
+                    R.color.ui_secondary, a.WEIGHT_REGULAR), 6));
         }
 
         card.setOnClickListener(v -> showEditLocatorDialog(flow, step));
@@ -466,7 +477,8 @@ final class FlowPage {
         attachDragHandle(handle, card, flow, index);
         return a.ui.withTop(card, 10);
     }
-    /** 长按拖动手柄排序：拖动时卡片跟随手指，松手提交并给撤销。 */
+
+    /** 拖动排序：拖动时卡片跟随手指，松手提交并给撤销。 */
     void attachDragHandle(View handle, View card, Flow flow, int index) {
         handle.setOnTouchListener(new View.OnTouchListener() {
             float startY;
@@ -505,7 +517,13 @@ final class FlowPage {
                                 flow.moveStep(index, target);
                                 saveFlows();
                                 rebuildFlowView();
-                                showUndoBar("已调整步骤顺序", () -> { if (a.history.undoInto(flow)) { saveFlows(); } a.ui.toast("已撤销排序"); rebuildFlowView(); });
+                                showUndoBar("已调整步骤顺序", () -> {
+                                    if (a.history.undoInto(flow)) {
+                                        saveFlows();
+                                    }
+                                    a.ui.toast("已撤销排序");
+                                    rebuildFlowView();
+                                });
                             }
                         }
                         return true;
@@ -516,7 +534,6 @@ final class FlowPage {
             }
         });
     }
-
 
     void showUndoBar(String message, Runnable action) {
         if (a.undoBar == null) {
@@ -532,32 +549,48 @@ final class FlowPage {
         a.uiHandler.postDelayed(a.undoTimeout, 5000);
     }
 
-
     void hideUndoBar() {
+        if (a.undoTimeout != null) {
+            a.uiHandler.removeCallbacks(a.undoTimeout);
+            a.undoTimeout = null;
+        }
+        a.undoAction = null;
         if (a.undoBar != null) {
             a.undoBar.setVisibility(View.GONE);
         }
     }
 
-
     void showStepMenu(Flow flow, int index) {
         FlowStep step = flow.steps.get(index);
         ArrayList<String> labels = new ArrayList<>();
+        ArrayList<Integer> icons = new ArrayList<>();
         labels.add("编辑定位");
+        icons.add(R.drawable.ic_edit);
         labels.add("改名");
+        icons.add(R.drawable.ic_edit);
         labels.add("备注");
+        icons.add(R.drawable.ic_log);
         labels.add(step.enabled ? "禁用" : "启用");
+        icons.add(step.enabled ? R.drawable.ic_pause : R.drawable.ic_play);
         if (FlowStep.ACTION_INPUT.equals(step.action)
                 && !FlowStep.isVariable(step.inputText)) {
             labels.add("转为变量");
+            icons.add(R.drawable.ic_copy);
         }
         labels.add("上移");
+        icons.add(R.drawable.ic_chevron);
         labels.add("下移");
+        icons.add(R.drawable.ic_chevron);
         labels.add("删除");
-        new AlertDialog.Builder(a)
-                .setTitle(step.name)
-                .setItems(labels.toArray(new String[0]), (dialog, which) -> {
-                    String label = labels.get(which);
+        icons.add(R.drawable.ic_clear);
+        String[] labelArray = labels.toArray(new String[0]);
+        int[] iconArray = new int[icons.size()];
+        for (int i = 0; i < iconArray.length; i++) {
+            iconArray[i] = icons.get(i);
+        }
+        AppleDialog.sheet(a, step.name, null, labelArray, iconArray,
+                labelArray.length - 1, which -> {
+                    String label = labelArray[which];
                     switch (label) {
                         case "编辑定位":
                             showEditLocatorDialog(flow, step);
@@ -607,7 +640,13 @@ final class FlowPage {
                                 flow.moveStep(index, target);
                                 saveFlows();
                                 rebuildFlowView();
-                                showUndoBar("已调整步骤顺序", () -> { if (a.history.undoInto(flow)) { saveFlows(); } a.ui.toast("已撤销排序"); rebuildFlowView(); });
+                                showUndoBar("已调整步骤顺序", () -> {
+                                    if (a.history.undoInto(flow)) {
+                                        saveFlows();
+                                    }
+                                    a.ui.toast("已撤销排序");
+                                    rebuildFlowView();
+                                });
                             }
                             break;
                         }
@@ -616,61 +655,79 @@ final class FlowPage {
                             flow.removeStep(index);
                             saveFlows();
                             rebuildFlowView();
-                            showUndoBar("已删除步骤", () -> { if (a.history.undoInto(flow)) { saveFlows(); } a.ui.toast("已恢复步骤"); rebuildFlowView(); });
+                            showUndoBar("已删除步骤", () -> {
+                                if (a.history.undoInto(flow)) {
+                                    saveFlows();
+                                }
+                                a.ui.toast("已恢复步骤");
+                                rebuildFlowView();
+                            });
                     }
-                })
-                .show();
+                });
     }
+
     /** 编辑组件定位弹窗：五种定位方式、组件名称、定位内容、默认值提示。 */
     void showEditLocatorDialog(Flow flow, FlowStep step) {
         LinearLayout content = new LinearLayout(a);
         content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(a.ui.dp(20), a.ui.dp(8), a.ui.dp(20), 0);
 
-        content.addView(a.ui.text("组件名称", 13, R.color.ui_secondary, a.WEIGHT_REGULAR));
+        content.addView(a.ui.text("组件名称", 13, R.color.ui_secondary, a.WEIGHT_MEDIUM));
         EditText nameInput = a.editText(step.name);
-        content.addView(a.ui.withTop(nameInput, 4));
+        LinearLayout.LayoutParams nameParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, a.ui.dp(40));
+        nameParams.topMargin = a.ui.dp(4);
+        content.addView(nameInput, nameParams);
 
-        content.addView(a.ui.withTop(a.ui.text("定位方式", 13, R.color.ui_secondary, a.WEIGHT_REGULAR), 14));
+        TextView modeLabel = a.ui.text("定位方式", 13, R.color.ui_secondary, a.WEIGHT_MEDIUM);
+        content.addView(a.ui.withTop(modeLabel, 12));
         String[] modes = {FlowStep.LOC_TEXT, FlowStep.LOC_TEXT_STARTS,
                 FlowStep.LOC_TEXT_CONTAINS, FlowStep.LOC_DESCRIPTION, FlowStep.LOC_RESOURCE_ID};
         String[] selectedMode = {step.locatorMode};
         LinearLayout chips = new LinearLayout(a);
         chips.setOrientation(LinearLayout.HORIZONTAL);
+        chips.setBackground(a.ui.round(a.palette.fill, 12));
+        chips.setPadding(a.ui.dp(3), a.ui.dp(3), a.ui.dp(3), a.ui.dp(3));
         ArrayList<Button> chipButtons = new ArrayList<>();
         for (String mode : modes) {
             Button chip = a.ui.makeButton();
             chip.setText(FlowStep.locatorModeLabel(mode));
             chip.setTextSize(13);
-            chip.setMinWidth(a.ui.dp(48));
-            chip.setMinimumWidth(a.ui.dp(48));
+            chip.setMinHeight(a.ui.dp(38));
+            chip.setMinimumHeight(a.ui.dp(38));
+            chip.setMinWidth(a.ui.dp(52));
+            chip.setMinimumWidth(a.ui.dp(52));
             chip.setPadding(a.ui.dp(10), 0, a.ui.dp(10), 0);
             chip.setOnClickListener(v -> {
                 selectedMode[0] = mode;
                 for (int i = 0; i < chipButtons.size(); i++) {
-                    a.ui.stylePill(chipButtons.get(i), modes[i].equals(selectedMode[0]));
+                    a.ui.styleSegment(chipButtons.get(i), modes[i].equals(selectedMode[0]));
                 }
             });
-            a.ui.stylePill(chip, mode.equals(selectedMode[0]));
+            a.ui.styleSegment(chip, mode.equals(selectedMode[0]));
             chipButtons.add(chip);
             LinearLayout.LayoutParams chipParams = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    ViewGroup.LayoutParams.WRAP_CONTENT, a.ui.dp(38));
             if (chips.getChildCount() > 0) {
                 chipParams.setMarginStart(a.ui.dp(6));
             }
             chips.addView(chip, chipParams);
         }
         HorizontalScrollView chipsScroll = new HorizontalScrollView(a);
+        chipsScroll.setHorizontalScrollBarEnabled(false);
         chipsScroll.addView(chips);
         content.addView(a.ui.withTop(chipsScroll, 6));
 
-        content.addView(a.ui.withTop(a.ui.text("定位内容", 13, R.color.ui_secondary, a.WEIGHT_REGULAR), 14));
+        content.addView(a.ui.withTop(a.ui.text("定位内容", 13, R.color.ui_secondary,
+                a.WEIGHT_MEDIUM), 12));
         EditText valueInput = a.editText(step.locatorValue);
-        content.addView(a.ui.withTop(valueInput, 4));
+        LinearLayout.LayoutParams valueParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, a.ui.dp(40));
+        valueParams.topMargin = a.ui.dp(4);
+        content.addView(valueInput, valueParams);
 
         if (!FlowStep.LOC_NONE.equals(step.defaultLocatorMode)) {
-            content.addView(a.ui.withTop(a.ui.text("默认：" + FlowStep.locatorModeLabel(step.defaultLocatorMode)
-                            + " · " + step.defaultLocatorValue,
+            content.addView(a.ui.withTop(a.ui.text("默认：" + FlowStep.locatorModeLabel(
+                            step.defaultLocatorMode) + " · " + step.defaultLocatorValue,
                     12, R.color.ui_tertiary, a.WEIGHT_REGULAR), 8));
         }
         if (step.needsLocator) {
@@ -678,11 +735,13 @@ final class FlowPage {
                     12, R.color.ui_secondary, a.WEIGHT_REGULAR), 8));
         }
 
-        new AlertDialog.Builder(a)
-                .setTitle("编辑组件")
-                .setView(content)
-                .setNegativeButton("取消", null)
-                .setPositiveButton("保存", (dialog, which) -> {
+        AppleDialog.alert(a, "编辑组件", null, content,
+                new String[]{"取消", "保存"},
+                new int[]{AppleDialog.BTN_NORMAL, AppleDialog.BTN_BOLD},
+                index -> {
+                    if (index != 1) {
+                        return;
+                    }
                     String name = nameInput.getText().toString().trim();
                     if (!name.isEmpty()) {
                         step.name = name;
@@ -696,47 +755,50 @@ final class FlowPage {
                             : "已保存定位：" + FlowStep.locatorModeLabel(step.locatorMode)
                             + " · " + step.locatorValue);
                     rebuildFlowView();
-                })
-                .show();
+                });
     }
-
 
     void showAddStepDialog(Flow flow) {
         String[] labels = {"启动应用", "等待", "滑动", "返回", "输入", "断言", "截图"};
         String[] actions = {FlowStep.ACTION_LAUNCH, FlowStep.ACTION_WAIT, FlowStep.ACTION_SWIPE,
                 FlowStep.ACTION_BACK, FlowStep.ACTION_INPUT, FlowStep.ACTION_ASSERT,
                 FlowStep.ACTION_SCREENSHOT};
-        new AlertDialog.Builder(a)
-                .setTitle("添加步骤")
-                .setItems(labels, (dialog, which) -> {
-                    FlowStep step = new FlowStep();
-                    step.id = UUID.randomUUID().toString();
-                    step.action = actions[which];
-                    step.name = labels[which];
-                    step.createdAt = System.currentTimeMillis();
-                    switch (step.action) {
-                        case FlowStep.ACTION_WAIT:
-                            step.inputText = "1000";
-                            break;
-                        case FlowStep.ACTION_SWIPE:
-                            step.inputText = "向上滑动约 600px";
-                            break;
-                        case FlowStep.ACTION_LAUNCH:
-                            step.inputText = flow.targetPackage;
-                            break;
-                        default:
-                            break;
-                    }
-                    a.history.push(flow.steps);
-                    flow.steps.add(step);
-                    flow.touch();
+        int[] icons = {R.drawable.ic_open, R.drawable.ic_clock, R.drawable.ic_retry,
+                R.drawable.ic_back, R.drawable.ic_edit, R.drawable.ic_check,
+                R.drawable.ic_share};
+        AppleDialog.sheet(a, "添加步骤", null, labels, icons, -1, which -> {
+            FlowStep step = new FlowStep();
+            step.id = UUID.randomUUID().toString();
+            step.action = actions[which];
+            step.name = labels[which];
+            step.createdAt = System.currentTimeMillis();
+            switch (step.action) {
+                case FlowStep.ACTION_WAIT:
+                    step.inputText = "1000";
+                    break;
+                case FlowStep.ACTION_SWIPE:
+                    step.inputText = "向上滑动约 600px";
+                    break;
+                case FlowStep.ACTION_LAUNCH:
+                    step.inputText = flow.targetPackage;
+                    break;
+                default:
+                    break;
+            }
+            a.history.push(flow.steps);
+            flow.steps.add(step);
+            flow.touch();
+            saveFlows();
+            rebuildFlowView();
+            showUndoBar("已添加步骤", () -> {
+                if (a.history.undoInto(flow)) {
                     saveFlows();
-                    rebuildFlowView();
-                    showUndoBar("已添加步骤", () -> { if (a.history.undoInto(flow)) { saveFlows(); } a.ui.toast("已撤销添加"); rebuildFlowView(); });
-                })
-                .show();
+                }
+                a.ui.toast("已撤销添加");
+                rebuildFlowView();
+            });
+        });
     }
-
 
     void exportFlow(Flow flow) {
         String json = FlowJson.flowToJson(flow);
@@ -754,7 +816,6 @@ final class FlowPage {
         }
     }
 
-
     void startRecordingFlow(Flow resumeDraft) {
         a.ensureAccessibility(() -> a.ensureOverlay(() -> {
             if (UiProbeService.startRecording(a, resumeDraft)) {
@@ -766,7 +827,6 @@ final class FlowPage {
         }));
     }
 
-
     void openOverlaySettings() {
         Intent intent = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                 Uri.parse("package:" + a.getPackageName()));
@@ -776,6 +836,4 @@ final class FlowPage {
             a.startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION));
         }
     }
-
-
 }

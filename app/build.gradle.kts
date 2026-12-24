@@ -10,8 +10,8 @@ android {
         applicationId = "com.jobmate.uiprobe"
         minSdk = 26
         targetSdk = 34
-        versionCode = 8
-        versionName = "2.3.1"
+        versionCode = 9
+        versionName = "2.4.0"
     }
 
     compileOptions {

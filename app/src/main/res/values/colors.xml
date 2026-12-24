@@ -1,19 +1,28 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- A 版 Apple HIG 精修浅色 token（v2.3.0 效果图定版）；运行时以 AppSettings.Palette 为准 -->
+<!-- 浅色主题语义 token（《海投助手设计规范》v2.17.0 §2.1）；运行时以 AppSettings.Palette 为准 -->
 <resources>
-    <color name="ui_bg">#F2F2F7</color>
+    <color name="ui_bg">#F4F6FB</color>
     <color name="ui_card">#FFFFFF</color>
-    <color name="ui_text">#1C1C1E</color>
-    <color name="ui_secondary">#6E6E73</color>
-    <color name="ui_tertiary">#AEAEB2</color>
-    <color name="ui_separator">#21603C43</color>
-    <color name="ui_fill">#E9E9EE</color>
+    <color name="ui_text">#111827</color>
+    <color name="ui_secondary">#5F6B7A</color>
+    <color name="ui_tertiary">#A3ADBC</color>
+    <color name="ui_placeholder">#8792A2</color>
+    <color name="ui_separator">#E6EBF2</color>
+    <color name="ui_fill">#EEF3FA</color>
+    <color name="ui_input_bg">#FFFFFF</color>
+    <color name="ui_hint_bg">#111827</color>
+    <color name="ui_switch_off">#DDE4EE</color>
     <color name="ui_blue">#007AFF</color>
-    <color name="ui_accent_fill">#007AFF</color>
-    <color name="ui_accent_text">#007AFF</color>
+    <color name="ui_accent_fill">#0071EC</color>
+    <color name="ui_accent_text">#0062CE</color>
     <color name="ui_on_accent">#FFFFFF</color>
-    <color name="ui_green">#248A3D</color>
+    <color name="ui_green">#34C759</color>
+    <color name="ui_orange">#E08600</color>
+    <color name="ui_red">#D92B21</color>
+    <color name="ui_purple">#5856D6</color>
+    <color name="ui_amber">#E08600</color>
+    <color name="ui_amber_soft">#12E08600</color>
     <color name="ui_ripple_primary">#33FFFFFF</color>
-    <color name="ui_ripple_secondary">#1F007AFF</color>
+    <color name="ui_ripple_secondary">#1F0071EC</color>
     <color name="ui_image_dim">#26000000</color>
 </resources>

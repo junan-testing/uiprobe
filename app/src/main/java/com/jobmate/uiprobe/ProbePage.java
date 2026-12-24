@@ -1,245 +1,222 @@
 package com.jobmate.uiprobe;
 
 import android.accessibilityservice.AccessibilityServiceInfo;
-import android.app.Activity;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ResolveInfo;
 import android.content.res.ColorStateList;
-import android.content.res.Configuration;
-import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.RippleDrawable;
-import android.animation.ObjectAnimator;
-import android.animation.ValueAnimator;
-import android.app.AlertDialog;
-import android.app.DatePickerDialog;
-import android.app.TimePickerDialog;
 import android.net.Uri;
-import android.os.Bundle;
-import android.os.Handler;
-import android.os.Looper;
 import android.provider.Settings;
 import android.text.TextUtils;
 import android.view.Gravity;
-import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.Window;
 import android.view.accessibility.AccessibilityManager;
-import android.widget.ArrayAdapter;
 import android.widget.Button;
-import android.widget.EditText;
-import android.widget.FrameLayout;
 import android.widget.ImageView;
-import android.widget.SeekBar;
-import android.widget.Switch;
-import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
-import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
+
 import java.text.SimpleDateFormat;
-import java.util.ArrayList;
-import java.util.Calendar;
-import java.util.HashMap;
-import java.util.Map;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
-import java.util.UUID;
 
-/** 由 MainActivity 拆出的ProbePage：仅搬移，不改行为与数据格式。 */
+/**
+ * 探查页（v2.4.0 Apple HIG）：34 大标题 + 标题下单行无障碍提醒 + 状态条 +
+ * 全宽胶囊主按钮 + 当前应用卡片 + 控件高卡片列表；标题与控件同处一条滚动，
+ * 直接下滑即可连续查看全部控件与属性（名称 / 值 / 资源 ID / 类名 / 位置 / 可点击 / 可输入）。
+ */
 final class ProbePage {
     final MainActivity a;
+    LinearLayout header;
+    ListView listView;
 
     ProbePage(MainActivity activity) {
         this.a = activity;
     }
 
     View buildProbeContent() {
-        LinearLayout root = new LinearLayout(a);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(c(R.color.ui_bg));
-        root.setPadding(a.ui.dp(16), a.ui.dp(12), a.ui.dp(16), a.ui.dp(10));
+        header = new LinearLayout(a);
+        header.setOrientation(LinearLayout.VERTICAL);
+        header.setBackgroundColor(c(R.color.ui_bg));
+        header.setPadding(a.ui.dp(16), a.ui.dp(12), a.ui.dp(16), a.ui.dp(4));
 
-        TextView title = a.ui.text(a.getString(R.string.screen_title), 28, R.color.ui_text, a.WEIGHT_BOLD);
+        TextView title = a.ui.text(a.getString(R.string.screen_title), 34,
+                R.color.ui_text, a.WEIGHT_BOLD);
         title.setLetterSpacing(-0.02f);
-        root.addView(title);
+        header.addView(title);
 
-        TextView subtitle = a.ui.text(
-                a.getString(R.string.screen_subtitle), 13, R.color.ui_secondary, a.WEIGHT_REGULAR);
+        TextView subtitle = a.ui.text(a.getString(R.string.screen_subtitle), 15,
+                R.color.ui_secondary, a.WEIGHT_REGULAR);
         subtitle.setLineSpacing(0, 1.15f);
-        root.addView(a.ui.withTop(subtitle, 4));
+        header.addView(a.ui.withTop(subtitle, 6));
 
-        // 紧凑一行状态条（v2.3.0 替代三张大卡）：绿勾=就绪，点未就绪直接开通
+        // 无障碍提醒：大标题下方单行浅琥珀，不再是大块高饱和卡片
+        a.mountBanner(header);
+
+        // 紧凑三列状态条（无障碍 / 悬浮窗 / 后台运行），点未就绪直接开通
         a.statusCards = new LinearLayout(a);
         a.statusCards.setOrientation(LinearLayout.HORIZONTAL);
-        root.addView(a.ui.withTop(a.statusCards, 14));
+        a.statusCards.setBackground(a.ui.cardBackground());
+        a.statusCards.setPadding(0, a.ui.dp(3), 0, a.ui.dp(3));
+        header.addView(a.ui.withTop(a.statusCards, 14));
 
         Button showOverlay = a.ui.makeButton();
         showOverlay.setText("显示悬浮窗，开始探查");
         a.ui.stylePill(showOverlay, true);
+        a.ui.setPillIcon(showOverlay, R.drawable.ic_probe);
         showOverlay.setOnClickListener(v -> showOverlayBall());
         LinearLayout.LayoutParams ctaParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, a.ui.dp(50));
         ctaParams.topMargin = a.ui.dp(12);
-        root.addView(showOverlay, ctaParams);
+        header.addView(showOverlay, ctaParams);
 
         a.frozenBanner = a.ui.card();
         a.frozenText = a.ui.text("", 13, R.color.ui_text, a.WEIGHT_MEDIUM);
         a.frozenBanner.addView(a.frozenText);
-        LinearLayout frozenActions = a.ui.row();
         Button clearFrozen = a.ui.makeButton();
         clearFrozen.setText("清除冻结");
         a.ui.stylePill(clearFrozen, false);
+        clearFrozen.setMinimumHeight(a.ui.dp(44));
         clearFrozen.setOnClickListener(v -> {
             UiSnapshot.clearProbe();
             OpLog.info(a, "清除冻结探查，恢复实时探查");
             a.ui.toast("已清除冻结探查，恢复实时探查");
             render(UiSnapshot.state());
         });
-        frozenActions.addView(clearFrozen);
-        a.frozenBanner.addView(a.ui.withTop(frozenActions, 8));
+        a.frozenBanner.addView(a.ui.withTop(clearFrozen, 10));
         a.frozenBanner.setVisibility(View.GONE);
-        root.addView(a.ui.withTop(a.frozenBanner, 12));
+        header.addView(a.ui.withTop(a.frozenBanner, 12));
 
-        LinearLayout infoCard = a.ui.card();
-        LinearLayout statusRow = a.ui.row();
-        a.statusDot = new View(a);
-        a.statusDot.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        a.statusDot.setBackground(a.ui.circle(c(R.color.ui_tertiary)));
-        LinearLayout.LayoutParams dotParams = new LinearLayout.LayoutParams(a.ui.dp(8), a.ui.dp(8));
-        dotParams.setMarginEnd(a.ui.dp(9));
-        statusRow.addView(a.statusDot, dotParams);
-
-        a.statusView = a.ui.text("", 15, R.color.ui_text, a.WEIGHT_MEDIUM);
-        statusRow.addView(a.statusView, new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-        a.settingsButton = a.ui.makeButton();
-        a.settingsButton.setText(R.string.open_accessibility);
-        a.settingsButton.setOnClickListener(v -> a.ensureAccessibility(() ->
-                a.ui.toast("无障碍已开启")));
-        a.ui.stylePill(a.settingsButton, true);
-        statusRow.addView(a.settingsButton, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, a.ui.dp(36)));
-        infoCard.addView(statusRow);
-
-        View divider = new View(a);
-        divider.setBackgroundColor(c(R.color.ui_separator));
-        LinearLayout.LayoutParams dividerParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, a.ui.dp(1));
-        dividerParams.topMargin = a.ui.dp(12);
-        dividerParams.bottomMargin = a.ui.dp(12);
-        infoCard.addView(divider, dividerParams);
-
-        LinearLayout packageRow = a.ui.row();
-        LinearLayout packageColumn = new LinearLayout(a);
-        packageColumn.setOrientation(LinearLayout.VERTICAL);
-        packageColumn.addView(a.ui.text(
-                a.getString(R.string.package_label), 13, R.color.ui_secondary, a.WEIGHT_REGULAR));
-
-        a.packageView = a.ui.text("", 14, R.color.ui_text, a.WEIGHT_REGULAR);
+        // 当前应用卡片
+        LinearLayout appCard = new LinearLayout(a);
+        appCard.setOrientation(LinearLayout.HORIZONTAL);
+        appCard.setGravity(Gravity.CENTER_VERTICAL);
+        appCard.setBackground(a.ui.cardBackground());
+        appCard.setPadding(a.ui.dp(14), a.ui.dp(11), a.ui.dp(14), a.ui.dp(11));
+        LinearLayout appCol = new LinearLayout(a);
+        appCol.setOrientation(LinearLayout.VERTICAL);
+        appCol.addView(a.ui.text(a.getString(R.string.package_label), 12,
+                R.color.ui_secondary, a.WEIGHT_REGULAR));
+        a.packageView = a.ui.text("", 15, R.color.ui_text, a.WEIGHT_REGULAR);
         a.packageView.setTypeface(Typeface.MONOSPACE);
         a.packageView.setTextIsSelectable(true);
         a.packageView.setMaxLines(2);
         a.packageView.setEllipsize(TextUtils.TruncateAt.END);
-        LinearLayout.LayoutParams packageParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        packageParams.topMargin = a.ui.dp(3);
-        packageColumn.addView(a.packageView, packageParams);
-        packageRow.addView(packageColumn, new LinearLayout.LayoutParams(
+        appCol.addView(a.ui.withTop(a.packageView, 2));
+        appCard.addView(appCol, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         a.packageCopyButton = a.ui.makeButton();
         a.packageCopyButton.setText(R.string.copy);
-        a.packageCopyButton.setOnClickListener(v -> copy(
-                a.getString(R.string.clipboard_package),
-                UiSnapshot.state().packageName
-        ));
+        a.packageCopyButton.setTextSize(14);
         a.ui.stylePill(a.packageCopyButton, false);
+        a.ui.setPillIcon(a.packageCopyButton, R.drawable.ic_copy);
+        a.packageCopyButton.setMinimumHeight(a.ui.dp(44));
+        a.packageCopyButton.setMinimumWidth(a.ui.dp(74));
+        a.packageCopyButton.setPadding(a.ui.dp(12), 0, a.ui.dp(12), 0);
+        a.packageCopyButton.setOnClickListener(v -> copy(
+                a.getString(R.string.clipboard_package), UiSnapshot.state().packageName));
         LinearLayout.LayoutParams copyParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, a.ui.dp(36));
+                ViewGroup.LayoutParams.WRAP_CONTENT, a.ui.dp(44));
         copyParams.setMarginStart(a.ui.dp(12));
-        packageRow.addView(a.packageCopyButton, copyParams);
-        infoCard.addView(packageRow);
-        root.addView(a.ui.withTop(infoCard, 14));
+        appCard.addView(a.packageCopyButton, copyParams);
+        header.addView(a.ui.withTop(appCard, 14));
 
+        // 控件小节标题
         LinearLayout namesHeader = a.ui.row();
-        namesHeader.addView(a.ui.text(
-                a.getString(R.string.names_title), 15, R.color.ui_text, a.WEIGHT_BOLD));
-        a.countView = a.ui.text("", 13, R.color.ui_secondary, a.WEIGHT_REGULAR);
-        namesHeader.addView(a.ui.withStart(a.countView, 8));
+        namesHeader.setPadding(0, 0, 0, a.ui.dp(2));
+        namesHeader.addView(a.ui.text(a.getString(R.string.names_title), 20,
+                R.color.ui_text, a.WEIGHT_BOLD));
+        a.countView = a.ui.text("", 15, R.color.ui_secondary, a.WEIGHT_REGULAR);
+        LinearLayout.LayoutParams countParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        countParams.setMarginStart(a.ui.dp(6));
+        namesHeader.addView(a.countView, countParams);
         namesHeader.addView(new View(a), new LinearLayout.LayoutParams(0, 1, 1f));
         a.copyAllButton = a.ui.makeButton();
         a.copyAllButton.setText(R.string.copy_all);
+        a.copyAllButton.setTextSize(14);
+        a.ui.stylePill(a.copyAllButton, false);
+        a.copyAllButton.setMinimumHeight(a.ui.dp(44));
+        a.copyAllButton.setMinimumWidth(a.ui.dp(80));
+        a.copyAllButton.setPadding(a.ui.dp(12), 0, a.ui.dp(12), 0);
         a.copyAllButton.setOnClickListener(v -> copyAll());
-        a.ui.stylePill(a.copyAllButton, true);
-        namesHeader.addView(a.copyAllButton, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, a.ui.dp(36)));
-        root.addView(a.ui.withTop(namesHeader, 14));
+        namesHeader.addView(a.copyAllButton);
+        LinearLayout.LayoutParams namesParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        namesParams.topMargin = a.ui.dp(20);
+        namesParams.bottomMargin = a.ui.dp(10);
+        header.addView(namesHeader, namesParams);
 
-        FrameLayout listFrame = new FrameLayout(a);
-        ListView listView = new ListView(a);
-        listView.setBackground(a.ui.cardBackground());
-        listView.setClipToOutline(true);
+        listView = new ListView(a);
+        listView.setBackgroundColor(c(R.color.ui_bg));
         listView.setDivider(null);
         listView.setDividerHeight(0);
-        listView.setPadding(0, a.ui.dp(2), 0, a.ui.dp(2));
+        listView.setSelector(android.R.color.transparent);
+        listView.setCacheColorHint(0);
         listView.setClipToPadding(false);
-        listView.setSelector(R.drawable.row_selector);
-        listView.setCacheColorHint(Color.TRANSPARENT);
+        listView.setPadding(0, 0, 0, a.ui.dp(120));
         listView.setVerticalScrollBarEnabled(false);
+        listView.addHeaderView(header, null, false);
         a.adapter = a.new NodeAdapter();
         listView.setAdapter(a.adapter);
         listView.setOnItemClickListener((parent, view, position, id) -> {
-            if (position < a.rows.size()) {
-                copy(a.getString(R.string.clipboard_name), a.rows.get(position).format());
+            int index = position - listView.getHeaderViewsCount();
+            if (index >= 0 && index < a.rows.size()) {
+                copy(a.getString(R.string.clipboard_name), a.rows.get(index).format());
             }
         });
 
-        a.emptyView = a.ui.text(
-                a.getString(R.string.empty_names), 14, R.color.ui_secondary, a.WEIGHT_REGULAR);
-        a.emptyView.setGravity(Gravity.CENTER);
-        a.emptyView.setLineSpacing(0, 1.15f);
-        a.emptyView.setPadding(a.ui.dp(24), a.ui.dp(24), a.ui.dp(24), a.ui.dp(24));
-        a.emptyView.setBackground(a.ui.cardBackground());
-        listView.setEmptyView(a.emptyView);
-        listFrame.addView(listView, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        listFrame.addView(a.emptyView, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        LinearLayout.LayoutParams listParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
-        listParams.topMargin = a.ui.dp(8);
-        root.addView(listFrame, listParams);
+        LinearLayout footer = new LinearLayout(a);
+        footer.setOrientation(LinearLayout.VERTICAL);
+        footer.setPadding(a.ui.dp(16), a.ui.dp(0), a.ui.dp(16), 0);
 
-        TextView footer = a.ui.text(
-                a.getString(R.string.footer), 12, R.color.ui_tertiary, a.WEIGHT_REGULAR);
-        footer.setGravity(Gravity.CENTER);
-        footer.setLineSpacing(0, 1.1f);
-        root.addView(a.ui.withTop(footer, 8));
-        return root;
+        a.emptyView = a.ui.text(a.getString(R.string.empty_names), 14,
+                R.color.ui_secondary, a.WEIGHT_REGULAR);
+        a.emptyView.setGravity(Gravity.CENTER);
+        a.emptyView.setLineSpacing(0, 1.25f);
+        a.emptyView.setPadding(a.ui.dp(24), a.ui.dp(28), a.ui.dp(24), a.ui.dp(28));
+        GradientDrawable emptyBg = a.ui.round(c(R.color.ui_card), 16);
+        a.emptyView.setBackground(emptyBg);
+        a.emptyView.setVisibility(View.GONE);
+        footer.addView(a.emptyView, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        TextView footerText = a.ui.text(a.getString(R.string.footer), 12,
+                R.color.ui_tertiary, a.WEIGHT_REGULAR);
+        footerText.setGravity(Gravity.CENTER);
+        footerText.setLineSpacing(0, 1.15f);
+        LinearLayout.LayoutParams footerParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        footerParams.topMargin = a.ui.dp(14);
+        footer.addView(footerText, footerParams);
+        listView.addFooterView(footer, null, false);
+        return listView;
     }
-    /** 资源色映射到当前主题调色板（浅色 A 版 / 深色 C 版 + 主题色）。 */
+
+    /** 页面重新显示时把共享的无障碍提醒挂回本页标题下方。 */
+    void onShown() {
+        if (header != null) {
+            a.mountBanner(header);
+        }
+    }
+
+    /** 资源色映射到当前主题调色板。 */
     int c(int colorRes) {
         return a.palette == null ? a.getColor(colorRes) : a.palette.color(colorRes);
     }
 
-
     void updateServiceStatus() {
-        boolean enabled = isServiceEnabled();
-        a.statusView.setText(enabled ? R.string.service_on : R.string.service_off);
-        a.statusDot.setBackground(a.ui.circle(enabled ? a.palette.green : a.palette.tertiary));
-        a.settingsButton.setText(enabled ? R.string.manage_accessibility : R.string.open_accessibility);
-        a.ui.stylePill(a.settingsButton, !enabled);
+        rebuildStatusCards();
     }
-
 
     boolean isServiceEnabled() {
         AccessibilityManager manager =
@@ -257,8 +234,10 @@ final class ProbePage {
         return false;
     }
 
-
     void render(UiSnapshot.State state) {
+        if (state == null || a.adapter == null || a.packageView == null) {
+            return;
+        }
         a.currentState = state;
         boolean hasPackage = !state.packageName.isEmpty();
         a.packageView.setText(hasPackage ? state.packageName : a.getString(R.string.package_empty));
@@ -275,6 +254,8 @@ final class ProbePage {
         a.emptyView.setText(hasPackage ? a.getString(R.string.empty_page)
                 : "还没有探查数据\n点上方「显示悬浮窗」，进目标应用页面后"
                 + "点悬浮球展开，选「冻结探查」锁定这一页");
+        a.emptyView.setVisibility(state.nodes.isEmpty() ? View.VISIBLE : View.GONE);
+
         FreezeState freeze = UiSnapshot.freezeState();
         if (a.frozenBanner != null) {
             a.frozenBanner.setVisibility(freeze.isFrozen() ? View.VISIBLE : View.GONE);
@@ -287,14 +268,14 @@ final class ProbePage {
         }
         rebuildStatusCards();
     }
-    /** 紧凑一行状态条（v2.3.0）：无障碍 / 悬浮窗 / 后台运行，点未就绪直接开通。 */
+
+    /** 三列状态条：无障碍 / 悬浮窗 / 后台运行，点未就绪直接开通。 */
     void rebuildStatusCards() {
         if (a.statusCards == null) {
             return;
         }
         a.statusCards.removeAllViews();
         a.statusCards.setBackground(a.ui.cardBackground());
-        a.statusCards.setPadding(a.ui.dp(6), a.ui.dp(4), a.ui.dp(6), a.ui.dp(4));
         boolean accessibility = isServiceEnabled();
         boolean overlay = OverlayController.canDrawOverlays(a);
         boolean battery = isIgnoringBatteryOptimizations();
@@ -317,47 +298,52 @@ final class ProbePage {
         }), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
     }
 
-
     View statusDivider() {
         View divider = new View(a);
         divider.setBackgroundColor(a.palette.separator);
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(a.ui.dp(1), a.ui.dp(40));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                Math.max(1, a.ui.dp(0.5f)), a.ui.dp(30));
         params.gravity = Gravity.CENTER_VERTICAL;
         divider.setLayoutParams(params);
         return divider;
     }
 
-
     View statusCard(String label, boolean ready, Runnable onClick) {
         LinearLayout segment = new LinearLayout(a);
         segment.setOrientation(LinearLayout.VERTICAL);
         segment.setGravity(Gravity.CENTER);
-        segment.setPadding(a.ui.dp(2), a.ui.dp(8), a.ui.dp(2), a.ui.dp(8));
-        ImageView icon = new ImageView(a);
-        icon.setImageResource(ready ? R.drawable.ic_check : R.drawable.ic_clock);
-        icon.setColorFilter(ready ? a.palette.green : a.palette.tertiary);
-        segment.addView(icon, new LinearLayout.LayoutParams(a.ui.dp(19), a.ui.dp(19)));
+        segment.setPadding(a.ui.dp(2), a.ui.dp(9), a.ui.dp(2), a.ui.dp(9));
+        LinearLayout titleRow = new LinearLayout(a);
+        titleRow.setOrientation(LinearLayout.HORIZONTAL);
+        titleRow.setGravity(Gravity.CENTER_VERTICAL);
+        View dot = new View(a);
+        dot.setBackground(a.ui.circle(ready ? a.palette.green : a.palette.amber));
+        titleRow.addView(dot, new LinearLayout.LayoutParams(a.ui.dp(6), a.ui.dp(6)));
         TextView name = a.ui.text(label, 13, R.color.ui_text, a.WEIGHT_MEDIUM);
-        name.setSingleLine(true);
-        name.setGravity(Gravity.CENTER);
-        segment.addView(a.ui.withTop(name, 3));
+        LinearLayout.LayoutParams nameParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        nameParams.setMarginStart(a.ui.dp(5));
+        titleRow.addView(name, nameParams);
+        segment.addView(titleRow);
         TextView state = a.ui.text(ready ? "已就绪" : "点此开通", 11,
-                ready ? R.color.ui_green : R.color.ui_accent_text, a.WEIGHT_REGULAR);
+                R.color.ui_text, a.WEIGHT_MEDIUM);
+        state.setTextColor(ready ? a.palette.green : a.palette.amber);
         state.setSingleLine(true);
         state.setGravity(Gravity.CENTER);
-        segment.addView(a.ui.withTop(state, 1));
+        LinearLayout.LayoutParams stateParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        stateParams.topMargin = a.ui.dp(3);
+        segment.addView(state, stateParams);
         segment.setContentDescription(label + (ready ? "已就绪" : "未开通，点此开通"));
         segment.setOnClickListener(v -> onClick.run());
         return segment;
     }
-
 
     boolean isIgnoringBatteryOptimizations() {
         android.os.PowerManager manager =
                 (android.os.PowerManager) a.getSystemService(Context.POWER_SERVICE);
         return manager != null && manager.isIgnoringBatteryOptimizations(a.getPackageName());
     }
-
 
     void openBatterySettings() {
         try {
@@ -373,7 +359,6 @@ final class ProbePage {
         }
     }
 
-
     void showOverlayBall() {
         a.ensureAccessibility(() -> a.ensureOverlay(() -> {
             if (UiProbeService.showOverlay()) {
@@ -384,7 +369,6 @@ final class ProbePage {
             }
         }));
     }
-
 
     void copyAll() {
         if (a.currentState == null || a.currentState.nodes.isEmpty()) {
@@ -400,7 +384,6 @@ final class ProbePage {
         copy(a.getString(R.string.clipboard_name), builder.toString());
     }
 
-
     void copy(String label, String value) {
         if (value == null || value.isEmpty()) {
             return;
@@ -409,7 +392,6 @@ final class ProbePage {
         clipboard.setPrimaryClip(ClipData.newPlainText(label, value));
         Toast.makeText(a, R.string.copied, Toast.LENGTH_SHORT).show();
     }
-
 
     boolean showCrop(UiSnapshot.State state, UiNode node) {
         if (state == null || state.screenshot == null
@@ -425,6 +407,4 @@ final class ProbePage {
         long screenArea = (long) state.screenWidth * state.screenHeight;
         return area * 100L < screenArea * 55L;
     }
-
-
 }

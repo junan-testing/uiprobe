@@ -1,10 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Iconsax Free Linear 风格：24 网格、统一 1.5 描边、圆角端点、单色着色（tint 运行时注入）。许可见设置-开源许可。 -->
+<!-- Iconsax Free Bulk 风格（24 网格、实色主体 + 40% 底色双色层次）。许可见设置-开源许可。 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp" android:height="24dp"
     android:viewportWidth="24" android:viewportHeight="24"
     android:tint="#111827">
-    <path android:fillColor="#00000000" android:strokeColor="#111827"
-        android:strokeWidth="1.5" android:strokeLineCap="round" android:strokeLineJoin="round"
-        android:pathData="M9,9 h10 a1.5,1.5 0 0 1 1.5,1.5 v9 A1.5,1.5 0 0 1 19,21 H9 a1.5,1.5 0 0 1 -1.5,-1.5 v-9 A1.5,1.5 0 0 1 9,9 M5,15 H4.5 A1.5,1.5 0 0 1 3,13.5 v-9 A1.5,1.5 0 0 1 4.5,3 h9 A1.5,1.5 0 0 1 15,4.5 V6" />
+    <path android:fillColor="#111827"
+        android:pathData="M16 12.9v4.2c0 3.5-1.4 4.9-4.9 4.9H6.9C3.4 22 2 20.6 2 17.1v-4.2C2 9.4 3.4 8 6.9 8h4.2c3.5 0 4.9 1.4 4.9 4.9Z" />
+    <path android:fillColor="#111827" android:fillAlpha=".4"
+        android:pathData="M17.1 2h-4.2C9.45 2 8.05 3.37 8.01 6.75h3.09c4.2 0 6.15 1.95 6.15 6.15v3.09c3.38-.04 4.75-1.44 4.75-4.89V6.9C22 3.4 20.6 2 17.1 2Z" />
 </vector>

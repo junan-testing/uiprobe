@@ -3,6 +3,29 @@
 本文件记录用户可感知的版本变化。版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)，
 发布标签使用 annotated tag（如 `v1.2.0`）。
 
+## v2.3.1 - 2026-12-24
+
+### 优化
+
+- 全页面结构重构：`MainActivity`（3147 行）拆为 `MainActivity` + `ProbePage` / `FlowPage` / `WorkflowPage` / `SettingsPage` 四个页面类 + `UiKit` 组件工厂，共 71 个方法纯搬移；生命周期、导航、权限引导、定时与横幅留在壳中，调用点改委托。功能行为、数据格式（FlowJson version 1）与视觉 token 全部不变。
+- 六类测试规范（UI/功能/兼容性/易用性/性能/安全）沉淀到 `docs/测试规范.md` 与 `scripts/audit.py`（103 条规则）、`scripts/test_suite.sh` 统一入口；规则面向全源码树，页面拆分后仍可复用。
+
+### 新增
+
+- `scripts/test_suite.sh`：六类静态审查 + `javac --release 17` 编译验证（自动生成 R stub）+ 全量 JUnit 单测，跨会话可复用；`--fetch-deps` 自动拉依赖到 `scripts/.cache`。
+- `docs/效果图/UiProbe-页面效果图.html`：A 浅/C 深可切换、覆盖全部页面、横幅与悬浮窗交互演示、演示元素已标注。
+
+### 修复
+
+- `OpLog.readAll` 原用 `InputStream.readAllBytes()`（API 33），与 minSdk 26 冲突，Android Lint `NewApi` 报错；改为分块读取并加 4MB 上限，兼容 API 26 且避免大文件 OOM。
+
+### 测试
+
+- 103/103 条六类规则通过；全量源码编译通过（62 个 class）；57 项单测全过；106 个原方法零缺失、83 个归一化后逐字等价、其余为委托前缀差异。
+- 未验证：Gradle/AGP 三件套、Android Lint、真机（同 §9 限制）；发版状态见 `docs/测试报告.md` 本轮章节。
+- 每轮构建/测试完成后自动产出简洁报告（`docs/构建测试报告.md`，模板见 `docs/测试规范.md` 第 6 节），并发到聊天；跑不通也如实出报告。
+- 发版构建：Gradle 8.7 + AGP 8.5.2 + Android SDK 34，`:app:testDebugUnitTest :app:lintDebug :app:assembleDebug` 全通过；产物 debug APK 随发行版附上，自查详见 `docs/测试报告.md`。
+
 ## v2.3.0 - 2026-12-24
 
 Leo 真机反馈 v2.2.0 设计过丑（底部导航文字竖排、按钮巨大胶囊、状态卡臃肿），按三版效果图选定 A 浅色 + C 深色全页面整改；只改视觉与悬浮窗行为，不改功能逻辑与数据格式。

@@ -14,3 +14,9 @@ captures/
 dist/
 .DS_Store
 *.log
+
+# 测试套件依赖缓存（可重新下载）
+scripts/.cache/
+
+# 每轮自动生成的简洁报告（不入库，详细历史见 docs/测试报告.md）
+docs/构建测试报告.md

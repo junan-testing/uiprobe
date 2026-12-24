@@ -1,4 +1,4 @@
-# UI辅助测试（UiProbe）v2.3.0
+# UI辅助测试（UiProbe）v2.3.1
 
 [Gitee 仓库](https://gitee.com/lyh53/appium-ui-probe)
 
@@ -82,7 +82,12 @@ name=登录按钮 | value=登录 | desc=登录按钮 | id=com.demo:id/btn_login 
 
 ```
 app/src/main/java/com/jobmate/uiprobe/
-  MainActivity.java       探查/流程/工作流三页签、状态卡片、情境化权限引导
+  MainActivity.java       生命周期/导航/状态、权限引导、定时与横幅、页面委托入口
+  ProbePage.java          探查页：控件列表、状态条、复制、局部小图
+  FlowPage.java           流程列表/详情/步骤编辑/菜单/导出/撤销
+  WorkflowPage.java       工作流引用、排序、回放与分段
+  SettingsPage.java       设置首页/日志/主题/关于子页
+  UiKit.java              通用组件工厂（卡片、按钮、字号、圆角、dp、toast）
   UiProbeService.java     无障碍事件、采集、截图、录制捕获、回放宿主
   OverlayController.java  LOGO 呼吸悬浮球、探查/录制双模块、回放进度面板
   ReplayEngine.java       回放状态机（定位查找、节点动作、手势兜底）
@@ -105,6 +110,17 @@ app/src/main/java/com/jobmate/uiprobe/
   CropMath.java           裁剪几何计算（可单测）
   NameSet.java            文本清理与去重
 ```
+
+## 测试
+
+每次改动后跑一轮六类测试（UI / 功能 / 兼容性 / 易用性 / 性能 / 安全），规范见 [测试规范](docs/测试规范.md)：
+
+```bash
+bash scripts/test_suite.sh --fetch-deps   # 首次拉依赖
+bash scripts/test_suite.sh               # 六类静态审查 + 编译验证 + 全量单测
+```
+
+每轮结束自动生成简洁报告 `docs/构建测试报告.md`（模板见 [测试规范](docs/测试规范.md) 第 6 节）。
 
 ## 构建
 
@@ -139,6 +155,8 @@ bash scripts/preflight.sh
 
 - [架构说明](docs/架构说明.md)
 - [测试报告](docs/测试报告.md)
+- [测试规范（六类）](docs/测试规范.md)
+- [页面效果图](docs/效果图/UiProbe-页面效果图.html)
 - [更新日志](CHANGELOG.md)
 - [贡献与开发流程](CONTRIBUTING.md)
 

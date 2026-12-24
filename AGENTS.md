@@ -23,3 +23,12 @@
 
 - Conventional Commits；发版打 annotated tag，同步 main 与 develop，发行版附 APK。
 - 上传仓库前确认版本号、CHANGELOG、README 同步。
+
+## 测试规范（Leo 2026-12-24 定，长期有效，跨会话复用）
+
+- 每次代码改动后跑一轮**六类测试**：UI / 功能 / 兼容性 / 易用性 / 性能 / 安全。
+- 统一入口 `bash scripts/test_suite.sh`（`--fetch-deps` 拉依赖、`--quick` 快跑、`--json DIR` 导出结果）；规则在 `scripts/audit.py` 的 `RULES` 里扩展，新规则自动纳入后续所有会话回归。
+- 全量单元测试必须跑（不只新增），编译验证用 `javac --release 17` + 自动生成的 `R.java` stub；结果追加写入 `docs/测试报告.md`。
+- 已验证与未验证明确分开：Gradle/AGP/Lint/真机未跑通就写 UNVERIFIED。
+- **每次构建或测试完成后必产出一份简洁报告，原文发到聊天并作为交付物呈现**：由 `scripts/test_suite.sh` 自动生成 `docs/构建测试报告.md`（模板见 [测试规范](docs/测试规范.md) 第 6 节）；走 Gradle/APK 构建时按同一模板手写。跑不通也如实出报告（FAIL / UNVERIFIED），不需要再询问是否要报告。简洁报告只放结果，影响面与风险另在聊天补一句。
+- 详见 [测试规范](docs/测试规范.md)。

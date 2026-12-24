@@ -1,0 +1,281 @@
+#!/usr/bin/env python3
+"""UiProbe 六类静态审查器（可复用测试套件的一部分）。
+
+用法:
+    python3 scripts/audit.py                # 人读摘要
+    python3 scripts/audit.py --json out.json
+    python3 scripts/audit.py --strict       # 存在 FAIL 时退出码 1
+
+六类: UI / 功能 / 兼容性 / 易用性 / 性能 / 安全。
+新增功能时在 RULES 里加一条规则即可纳入后续所有会话的回归。
+规则只做「证据存在性」判定，不替代单元测试与真机验证；
+已验证 / 未验证必须分开写，见 docs/测试规范.md。
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+SRC = ROOT / "app/src/main/java/com/jobmate/uiprobe"
+RES = ROOT / "app/src/main/res"
+MANIFEST = ROOT / "app/src/main/AndroidManifest.xml"
+TESTS = ROOT / "app/src/test/java/com/jobmate/uiprobe"
+
+
+def read(rel: str) -> str:
+    path = ROOT / rel
+    if not path.exists():
+        return ""
+    return path.read_text(encoding="utf-8", errors="replace")
+
+
+def glob_text(pattern: str) -> str:
+    return "\n".join(
+        p.read_text(encoding="utf-8", errors="replace")
+        for p in ROOT.glob(pattern)
+        if p.is_file()
+    )
+
+
+JAVA = glob_text("app/src/main/java/com/jobmate/uiprobe/*.java")
+ALL_DRAWABLE = glob_text("app/src/main/res/drawable/*.xml")
+
+# 每个作用域只读取一次，避免规则数量增加后重复 IO
+SCOPES = {
+    "java": JAVA,
+    "main": read("app/src/main/java/com/jobmate/uiprobe/MainActivity.java"),
+    "service": read("app/src/main/java/com/jobmate/uiprobe/UiProbeService.java"),
+    "overlay": read("app/src/main/java/com/jobmate/uiprobe/OverlayController.java"),
+    "engine": read("app/src/main/java/com/jobmate/uiprobe/ReplayEngine.java"),
+    "settings": read("app/src/main/java/com/jobmate/uiprobe/AppSettings.java"),
+    "manifest": MANIFEST.read_text(encoding="utf-8", errors="replace"),
+    "a11y": read("app/src/main/res/xml/accessibility_service.xml"),
+    "res": glob_text("app/src/main/res/values*/*.xml") + glob_text("app/src/main/res/xml/*.xml"),
+    "drawable": ALL_DRAWABLE,
+    "tests": glob_text("app/src/test/java/com/jobmate/uiprobe/*.java"),
+    "docs": read("AGENTS.md") + read("README.md") + read("docs/架构说明.md"),
+    "gradle": read("app/build.gradle.kts") + read("gradle/wrapper/gradle-wrapper.properties"),
+}
+
+
+def rule(cat, rid, desc, scope, pattern, mode="contains", count=1, severity="error"):
+    return dict(cat=cat, id=rid, desc=desc, scope=scope,
+                pattern=pattern, mode=mode, count=count, severity=severity)
+
+
+RULES = [
+    # ---------------- UI / 视觉规范 ----------------
+    rule("UI", "UI-01", "底部导航图标在上文字在下、单行不换行", "main",
+         r"setSingleLine\(true\)[\s\S]{0,200}setMaxLines\(1\)"),
+    rule("UI", "UI-02", "导航标签走 OverlayLogic.tabLabel 单行保护", "main",
+         r"OverlayLogic\.tabLabel\("),
+    rule("UI", "UI-03", "底部导航固定高度横排", "main",
+         r"tabBar\.addView\([^;]+dp\(52\)"),
+    rule("UI", "UI-04", "A 浅色 token #F2F2F7 存在", "settings", r"0xFFF2F2F7"),
+    rule("UI", "UI-05", "C 深色 token #0C0E12 存在", "settings", r"0xFF0C0E12"),
+    rule("UI", "UI-06", "卡片圆角 A16 / C13", "settings",
+         r"cardRadius = 13[\s\S]{0,600}cardRadius = 16"),
+    rule("UI", "UI-07", "按钮圆角 A14 / C10（非全胶囊）", "settings",
+         r"btnRadius = 10[\s\S]{0,600}btnRadius = 14"),
+    rule("UI", "UI-08", "主按钮高度约 50dp", "java", r"dp\(50\)"),
+    rule("UI", "UI-09", "大标题字号 28", "main", r", 28, R\.color\.ui_text"),
+    rule("UI", "UI-10", "无障碍横幅警告图标呼吸动画", "main", r"bannerBreathing = ObjectAnimator\.ofFloat"),
+    rule("UI", "UI-11", "悬浮球 46dp + 状态色光晕", "overlay", r"haloDrawable\(accent\(\)\)[\s\S]{0,300}dp\(46\)"),
+    rule("UI", "UI-12", "悬浮球呼吸 ValueAnimator", "overlay", r"ValueAnimator\.ofFloat\(0f, 1f\)"),
+    rule("UI", "UI-13", "状态色：录制红 / 回放绿 / 暂停灰", "overlay",
+         r"RED = 0xFFD92D20[\s\S]{0,300}GREEN = 0xFF1A9E54[\s\S]{0,300}GREY"),
+    rule("UI", "UI-14", "气泡不透明度真实生效到球与面板", "overlay",
+         r"bubbleOpacity / 100f[\s\S]{0,400}ball\.setAlpha\(alpha\)[\s\S]{0,400}panel\.setAlpha\(alpha\)"),
+    rule("UI", "UI-15", "Iconsax Linear 图标为统一描边矢量（无渐变/填充混用）", "drawable",
+         r"strokeWidth|strokeColor", mode="contains"),
+    rule("UI", "UI-16", "图标不混用 emoji 或位图", "java", r"[\U0001F300-\U0001FAFF]", mode="absent"),
+    rule("UI", "UI-17", "浅/深两套颜色资源齐备", "res", r"ui_bg"),
+
+    # ---------------- 功能 / 需求映射 ----------------
+    rule("功能", "FN-01", "五种定位模式常量齐备", "java",
+         r"LOC_TEXT_STARTS[\s\S]{0,200}LOC_TEXT_CONTAINS[\s\S]{0,200}LOC_DESCRIPTION[\s\S]{0,200}LOC_RESOURCE_ID"),
+    rule("功能", "FN-02", "五种定位匹配逻辑", "java", r"case FlowStep\.LOC_RESOURCE_ID:"),
+    rule("功能", "FN-03", "录制事件类型覆盖点击/长按/滚动/文本/窗口", "a11y",
+         r"typeViewClicked\|typeViewLongClicked\|typeViewScrolled"),
+    rule("功能", "FN-04", "返回键录制只记录不消费", "service", r"KEYCODE_BACK[\s\S]{0,500}return super\.onKeyEvent"),
+    rule("功能", "FN-05", "密码输入只存变量占位", "java", r'PASSWORD_PLACEHOLDER = "\$\{password\}"'),
+    rule("功能", "FN-06", "录制草稿每步自动保存与恢复", "java",
+         r"FlowStore\.saveDraft\(context, draft\)"),
+    rule("功能", "FN-07", "录制结束自动弹命名保存（预填默认名）", "main",
+         r"maybeShowSaveRecordingDialog[\s\S]{0,900}defaultName"),
+    rule("功能", "FN-08", "放弃录制二次确认", "main", r"放弃这次录制？"),
+    rule("功能", "FN-09", "探查冻结状态与双处清除", "java",
+         r"freezeNow\(\)[\s\S]{0,900}clearProbe\(\)"),
+    rule("功能", "FN-10", "工作流引用展开（改源自动同步）", "java", r"static Expanded expand\("),
+    rule("功能", "FN-11", "删除被引用流程拦截并列出引用方", "java", r"referencing[\s\S]{0,900}不能删除这个流程"),
+    rule("功能", "FN-12", "工作流循环检测", "java", r"wouldCycle\("),
+    rule("功能", "FN-13", "定时三种模式 + 下次触发计算", "java",
+         r"MODE_ONCE[\s\S]{0,200}MODE_DAILY[\s\S]{0,200}MODE_INTERVAL[\s\S]{0,4000}nextTriggerAt"),
+    rule("功能", "FN-14", "开机恢复调度", "java", r"ACTION_BOOT_COMPLETED[\s\S]{0,400}rescheduleAll"),
+    rule("功能", "FN-15", "未执行原因必须通知，不静默失败", "java",
+         r"定时任务未执行[\s\S]{0,500}无障碍服务未开启"),
+    rule("功能", "FN-16", "回放节点动作优先、坐标手势兜底", "engine",
+         r"performAction\(action\)[\s\S]{0,700}gestureTap"),
+    rule("功能", "FN-17", "回放失败暂停：重试/跳过/停止", "engine", r"interface Decision[\s\S]{0,500}void skip\(\)"),
+    rule("功能", "FN-18", "密码/变量回放前掩码输入不落盘", "java",
+         r"TYPE_TEXT_VARIATION_PASSWORD[\s\S]{0,900}不会保存|只用于本次回放"),
+    rule("功能", "FN-19", "回放步骤超时", "java", r"STEP_TIMEOUT_MS = 8000"),
+    rule("功能", "FN-20", "操作日志四级 + 关键词查找 + 上限裁剪", "java",
+         r"ERROR = 0[\s\S]{0,300}MAX_ENTRIES = 500[\s\S]{0,4000}static List<Entry> filter"),
+    rule("功能", "FN-21", "主题三模式 + 五种主题色 + 不透明度", "settings",
+         r"MODE_SYSTEM[\s\S]{0,200}MODE_LIGHT[\s\S]{0,200}MODE_DARK[\s\S]{0,600}ACCENTS"),
+    rule("功能", "FN-22", "设置-关于含 Star / Gitee / 许可 / 开发者", "java",
+         r"gitee\.com/lyh53[\s\S]{0,900}JunAn|给工具点 Star"),
+    rule("功能", "FN-23", "流程 JSON 带 format version 便于迁移", "java", r"FORMAT_VERSION = 1"),
+    rule("功能", "FN-24", "手动插入非点击步骤", "java", r"showAddStepDialog"),
+    rule("功能", "FN-25", "步骤五种定位编辑", "java", r"showEditLocatorDialog"),
+    rule("功能", "FN-26", "预览可回放一遍（工作流/流程回放入口）", "java", r"startReplay\("),
+    rule("功能", "FN-27", "录制中断草稿可恢复/丢弃", "java", r"FlowStore\.loadDraft\("),
+    rule("易用性", "EU-15", "步骤排序/删除有撤销栈", "java", r"class History"),
+    rule("性能", "PF-15", "局部小图从共享截图绘制（文档约束）", "docs", r"共享的整屏截图"),
+
+    # ---------------- 兼容性 ----------------
+    rule("兼容性", "CP-01", "minSdk 26 / targetSdk 34 / Java 17", "gradle",
+         r"minSdk = 26[\s\S]{0,200}targetSdk = 34[\s\S]{0,400}VERSION_17"),
+    rule("兼容性", "CP-02", "VERSION_17 在 app/build.gradle.kts", "gradle", r"JavaVersion\.VERSION_17"),
+    rule("兼容性", "CP-03", "无障碍截图仅 API 30+ 并 @TargetApi", "service",
+         r"SDK_INT >= Build\.VERSION_CODES\.R[\s\S]{0,9000}@TargetApi\(Build\.VERSION_CODES\.R\)"),
+    rule("兼容性", "CP-04", "滚动增量仅 API 28+", "service", r"SDK_INT >= Build\.VERSION_CODES\.P"),
+    rule("兼容性", "CP-05", "精确闹钟 Android 12+ 授权判定", "java", r"VERSION_CODES\.S[\s\S]{0,300}canScheduleExactAlarms"),
+    rule("兼容性", "CP-06", "通知渠道 Android 8+", "java", r"SDK_INT >= Build\.VERSION_CODES\.O"),
+    rule("兼容性", "CP-07", "PendingIntent FLAG_IMMUTABLE", "java", r"PendingIntent\.FLAG_IMMUTABLE"),
+    rule("兼容性", "CP-08", "悬浮窗权限 API 23+ 判定", "overlay",
+         r"SDK_INT < Build\.VERSION_CODES\.M[\s\S]{0,200}canDrawOverlays"),
+    rule("兼容性", "CP-09", "TYPE_APPLICATION_OVERLAY + 外部触摸只监听不拦截", "overlay",
+         r"TYPE_APPLICATION_OVERLAY[\s\S]{0,400}FLAG_WATCH_OUTSIDE_TOUCH[\s\S]{0,20000}ACTION_OUTSIDE[\s\S]{0,400}return false"),
+    rule("兼容性", "CP-10", "allowBackup=false 与备份排除规则", "manifest",
+         r'allowBackup="false"[\s\S]{0,300}dataExtractionRules'),
+    rule("兼容性", "CP-11", "服务仅 BIND_ACCESSIBILITY_SERVICE 且不导出", "manifest",
+         r'android:name=".UiProbeService"[\s\S]{0,200}android:exported="false"[\s\S]{0,300}BIND_ACCESSIBILITY_SERVICE'),
+    rule("兼容性", "CP-12", "不申请 INTERNET 权限", "manifest", r"android.permission.INTERNET", mode="absent"),
+    rule("兼容性", "CP-13", "usesCleartextTraffic=false", "manifest", r'usesCleartextTraffic="false"'),
+    rule("兼容性", "CP-14", "Gradle wrapper 版本 8.7", "gradle", r"gradle-8\.7"),
+
+    # ---------------- 易用性 ----------------
+    rule("易用性", "EU-01", "全局统一反馈入口 Feedback.toast", "java", r"class Feedback[\s\S]{0,600}static void toast"),
+    rule("易用性", "EU-02", "反馈调用点覆盖足够（>=60 处）", "java", r"Feedback\.toast|toast\(", mode="mincount", count=60),
+    rule("易用性", "EU-03", "删除类操作二次确认", "java", r"删除流程？"),
+    rule("易用性", "EU-04", "删除/排序提供撤销", "java", r"showUndoBar\("),
+    rule("易用性", "EU-05", "流程卡有可见「…」菜单按钮", "main", r"moreButton\("),
+    rule("易用性", "EU-06", "操作表（非仅长按）", "main", r"showActionSheet\("),
+    rule("易用性", "EU-07", "情境化权限引导（点到才引导、回来自动检测）", "main",
+         r"checkPendingPermission\(\)[\s\S]{0,9000}ensureAccessibility\("),
+    rule("易用性", "EU-08", "无分步向导", "java", r"分步向导|步骤 1/3|Step 1", mode="absent"),
+    rule("易用性", "EU-09", "悬浮窗首次一次性气泡提示", "overlay", r"overlay_tip_done"),
+    rule("易用性", "EU-10", "横幅整条可点直达系统设置", "main",
+         r"a11yBanner[\s\S]{0,200}setOnClickListener|banner\.setOnClickListener[\s\S]{0,300}ACTION_ACCESSIBILITY_SETTINGS"),
+    rule("易用性", "EU-11", "空状态/无权限/无包名独立文案", "res", r"empty_names[\s\S]{0,300}empty_page"),
+    rule("易用性", "EU-12", "关键操作写入操作日志（可查）", "java",
+         r"OpLog\.info|OpLog\.warn|OpLog\.error", mode="mincount", count=12),
+    rule("易用性", "EU-13", "贴边收起不中断录制/回放/定时", "overlay",
+         r"shouldDock\(System\.currentTimeMillis\(\)[\s\S]{0,300}promptActive\)"),
+    rule("易用性", "EU-14", "提示显示中不自动收起面板", "overlay", r"promptActive = true"),
+
+    # ---------------- 性能 ----------------
+    rule("性能", "PF-01", "节点遍历上限 600 / 深度 40", "service", r"MAX_NODES = 600[\s\S]{0,100}MAX_DEPTH = 40"),
+    rule("性能", "PF-02", "无障碍事件 150ms 合并触发", "service", r"postDelayed\(captureTask, 150\)"),
+    rule("性能", "PF-03", "截图 1.1s 节流与 1080px 上限", "service",
+         r"SCREENSHOT_INTERVAL_MS = 1100[\s\S]{0,200}MAX_SHOT_WIDTH = 1080"),
+    rule("性能", "PF-04", "截图队列去重（在飞/失败/排队 key）", "service",
+         r"shotKeyInFlight[\s\S]{0,400}queuedShotKey[\s\S]{0,400}failedShotKey"),
+    rule("性能", "PF-05", "截图 Bitmap 缩放后回收", "service", r"copy\.recycle\(\)"),
+    rule("性能", "PF-06", "共享单张截图，不为每控件复制 Bitmap", "java",
+         r"private static Bitmap screenshot;"),
+    rule("性能", "PF-07", "日志上限裁剪", "java", r"trim\(entries, MAX_ENTRIES\)"),
+    rule("性能", "PF-08", "文件读取上限 4MB", "java", r"4 \* 1024 \* 1024"),
+    rule("性能", "PF-09", "服务销毁/中断清理 Handler 回调", "service",
+         r"removeCallbacks\(captureTask\)[\s\S]{0,300}removeCallbacks\(shotTask\)"),
+    rule("性能", "PF-10", "悬浮窗定时刷新可停止", "overlay", r"handler\.removeCallbacks\(ticker\)"),
+    rule("性能", "PF-11", "跨线程状态用锁保护", "java", r"synchronized \(LOCK\)|synchronized void"),
+    rule("性能", "PF-12", "录制事件合并去重", "java", r"CLICK_DEDUPE_MS[\s\S]{0,300}SCROLL_MERGE_MS"),
+    rule("性能", "PF-13", "回放超时与重试间隔受限", "engine", r"postDelayed\(this::runCurrent, 600\)"),
+    rule("性能", "PF-14", "写文件用临时文件 + renameTo", "java", r'getName\(\) \+ "\.tmp"[\s\S]{0,400}renameTo'),
+
+    # ---------------- 安全 ----------------
+    rule("安全", "SC-01", "不申请 INTERNET（全本地不联网）", "manifest", r"android.permission.INTERNET", mode="absent"),
+    rule("安全", "SC-02", "allowBackup=false", "manifest", r'allowBackup="false"'),
+    rule("安全", "SC-03", "密码框不读取内容", "service", r"node\.isPassword\(\) \? null : node\.getText\(\)"),
+    rule("安全", "SC-04", "录制密码只写变量占位", "service", r"FlowStep\.recordedInput\(\s*password"),
+    rule("安全", "SC-05", "回放密码值只进内存不落盘", "engine", r"variables\.put\(name, entered\)"),
+    rule("安全", "SC-06", "操作日志声明不记录密码", "java", r"绝不记录密码"),
+    rule("安全", "SC-07", "私有目录 + MODE_PRIVATE 存储", "java", r"MODE_PRIVATE[\s\S]{0,12000}getFilesDir\(\)"),
+    rule("安全", "SC-08", "服务/定时接收器不导出", "manifest",
+         r'android:name=".ScheduleReceiver"[\s\S]{0,120}android:exported="false"'),
+    rule("安全", "SC-09", "PendingIntent 使用不可变标记", "java", r"PendingIntent\.FLAG_IMMUTABLE"),
+    rule("安全", "SC-10", "明文流量关闭", "manifest", r'usesCleartextTraffic="false"'),
+    rule("安全", "SC-11", "外链仅 https（Star / Gitee）", "java",
+         r'"https://gitee\.com|https://"', mode="contains"),
+    rule("安全", "SC-12", "代码中无硬编码凭证/签名串", "java",
+         r"AKID[A-Za-z0-9]{8,}|q-sign-algorithm|password\s*=\s*\"[^\"]{6,}\"", mode="absent"),
+    rule("安全", "SC-13", "云备份/设备迁移排除全部域", "res", r"<exclude|domain=", mode="contains"),
+    rule("安全", "SC-14", "启动应用使用系统 Launch Intent 而非任意组件", "service",
+         r"getLaunchIntentForPackage"),
+    rule("安全", "SC-15", "截图与节点以 screenKey 校验一致性（防错位）", "java",
+         r"isCurrentKey\(key\)[\s\S]{0,20000}publishScreenshot"),
+]
+
+CATS = ["UI", "功能", "兼容性", "易用性", "性能", "安全"]
+
+
+def evaluate(r):
+    text = SCOPES[r["scope"]]
+    pattern = re.compile(r["pattern"], re.DOTALL)
+    if r["mode"] == "absent":
+        hits = len(pattern.findall(text))
+        ok = hits == 0
+        return ok, f"命中 {hits} 处（期望 0）"
+    if r["mode"] == "mincount":
+        hits = len(pattern.findall(text))
+        return hits >= r["count"], f"命中 {hits} 处（要求 >= {r['count']}）"
+    ok = pattern.search(text) is not None
+    return ok, "证据已找到" if ok else "未找到证据"
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--json", dest="json_out")
+    ap.add_argument("--strict", action="store_true")
+    args = ap.parse_args()
+
+    results = []
+    for r in RULES:
+        ok, evidence = evaluate(r)
+        results.append(dict(category=r["cat"], id=r["id"], desc=r["desc"],
+                             status="PASS" if ok else ("FAIL" if r["severity"] == "error" else "WARN"),
+                             evidence=evidence))
+
+    summary = {}
+    for cat in CATS:
+        items = [x for x in results if x["category"] == cat]
+        summary[cat] = dict(total=len(items),
+                           passed=sum(1 for x in items if x["status"] == "PASS"),
+                           failed=sum(1 for x in items if x["status"] == "FAIL"),
+                           warned=sum(1 for x in items if x["status"] == "WARN"))
+    payload = dict(summary=summary, results=results,
+                   total=len(results), passed=sum(1 for x in results if x["status"] == "PASS"),
+                   failed=sum(1 for x in results if x["status"] == "FAIL"))
+
+    if args.json_out:
+        Path(args.json_out).write_text(json.dumps(payload, ensure_ascii=False, indent=2),
+                                       encoding="utf-8")
+    for cat in CATS:
+        s = summary[cat]
+        print(f"[{cat}] {s['passed']}/{s['total']} 通过，{s['failed']} 失败，{s['warned']} 警告")
+    bad = [x for x in results if x["status"] != "PASS"]
+    for x in bad:
+        print(f"  {x['status']} {x['id']} {x['desc']} — {x['evidence']}")
+    print(f"总计 {payload['passed']}/{payload['total']} 通过，{payload['failed']} 失败")
+    return 1 if (args.strict and payload["failed"]) else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

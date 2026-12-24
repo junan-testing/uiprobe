@@ -2,6 +2,7 @@ package com.jobmate.uiprobe;
 
 import android.content.Context;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -24,6 +25,7 @@ final class OpLog {
     static final String[] LEVEL_LABELS = {"错误", "警告", "信息", "调试"};
     static final int MAX_ENTRIES = 500;
     private static final String FILE_NAME = "oplog.txt";
+    private static final int MAX_FILE_BYTES = 4 * 1024 * 1024;
 
     static final class Entry {
         final int level;
@@ -150,9 +152,20 @@ final class OpLog {
         if (!file.exists()) {
             return new ArrayList<>();
         }
+        // readAllBytes() 需要 API 33，而 minSdk 26：手动分块读取并限制 4MB，避免旧设备崩溃与大文件 OOM
         try (FileInputStream in = new FileInputStream(file)) {
-            byte[] bytes = in.readAllBytes();
-            return deserialize(new String(bytes, StandardCharsets.UTF_8));
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buffer = new byte[4096];
+            int total = 0;
+            int n;
+            while ((n = in.read(buffer)) != -1) {
+                total += n;
+                if (total > MAX_FILE_BYTES) {
+                    return new ArrayList<>();
+                }
+                out.write(buffer, 0, n);
+            }
+            return deserialize(new String(out.toByteArray(), StandardCharsets.UTF_8));
         } catch (IOException e) {
             return new ArrayList<>();
         }

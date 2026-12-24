@@ -1,0 +1,123 @@
+package com.jobmate.uiprobe;
+
+import java.util.List;
+
+/**
+ * 录制事件合并的纯逻辑：输入按输入框合并、滚动节流合并、重复点击去重。
+ * 不依赖 Android，可单元测试；无障碍服务只负责把事件喂进来。
+ */
+final class RecorderLogic {
+    /** 同一组件在此间隔内的重复点击事件视为一次（无障碍常重复派发）。 */
+    static final long CLICK_DEDUPE_MS = 350;
+    /** 连续滚动在此间隔内合并为一步，累加距离。 */
+    static final long SCROLL_MERGE_MS = 900;
+
+    private RecorderLogic() {
+    }
+
+    /**
+     * 追加一步，带合并规则：
+     * - 输入步：上一步是同一输入框的输入步时，更新其内容为最终值，不新增。
+     * - 滚动步：上一步是同包名滚动步且间隔短时，合并距离说明，不新增。
+     * - 点击步：与上一步同组件同 bounds 且间隔极短时丢弃（重复事件）。
+     *
+     * @return true 表示步骤数增加了（新增一步），false 表示合并或丢弃。
+     */
+    static boolean append(List<FlowStep> steps, FlowStep next, long nowMs) {
+        if (next.createdAt == 0) {
+            next.createdAt = nowMs;
+        }
+        if (!steps.isEmpty()) {
+            FlowStep last = steps.get(steps.size() - 1);
+            if (FlowStep.ACTION_INPUT.equals(next.action)
+                    && FlowStep.ACTION_INPUT.equals(last.action)
+                    && sameComponent(last, next)) {
+                last.inputText = next.inputText;
+                last.createdAt = nowMs;
+                return false;
+            }
+            if (FlowStep.ACTION_SCROLL.equals(next.action)
+                    && FlowStep.ACTION_SCROLL.equals(last.action)
+                    && last.packageName.equals(next.packageName)
+                    && nowMs - last.createdAt <= SCROLL_MERGE_MS) {
+                last.inputText = mergeScrollNote(last.inputText, next.inputText);
+                last.createdAt = nowMs;
+                return false;
+            }
+            if (FlowStep.ACTION_CLICK.equals(next.action)
+                    && FlowStep.ACTION_CLICK.equals(last.action)
+                    && sameComponent(last, next)
+                    && nowMs - last.createdAt <= CLICK_DEDUPE_MS) {
+                return false;
+            }
+        }
+        steps.add(next);
+        return true;
+    }
+
+    static boolean sameComponent(FlowStep a, FlowStep b) {
+        if (!a.packageName.equals(b.packageName)) {
+            return false;
+        }
+        if (!a.resourceId.isEmpty() && a.resourceId.equals(b.resourceId)) {
+            return true;
+        }
+        return a.left == b.left && a.top == b.top && a.right == b.right && a.bottom == b.bottom
+                && a.hasBounds();
+    }
+
+    /** 滚动说明形如「向下滑动约 600px」，合并时累加像素数。 */
+    static String mergeScrollNote(String previous, String next) {
+        int prevPx = extractPixels(previous);
+        int nextPx = extractPixels(next);
+        String direction = directionOf(next);
+        if (direction.isEmpty()) {
+            direction = directionOf(previous);
+        }
+        if (prevPx > 0 && nextPx > 0 && !direction.isEmpty()) {
+            return direction + "滑动约 " + (prevPx + nextPx) + "px";
+        }
+        return next == null || next.isEmpty() ? previous : next;
+    }
+
+    static String scrollNote(int deltaX, int deltaY) {
+        // 无障碍滚动增量：内容上移（deltaY>0）对应手指上滑、页面向下滚动。
+        if (Math.abs(deltaY) >= Math.abs(deltaX)) {
+            String direction = deltaY >= 0 ? "向上" : "向下";
+            return direction + "滑动约 " + Math.abs(deltaY) + "px";
+        }
+        String direction = deltaX >= 0 ? "向左" : "向右";
+        return direction + "滑动约 " + Math.abs(deltaX) + "px";
+    }
+
+    private static int extractPixels(String note) {
+        if (note == null) {
+            return 0;
+        }
+        int value = 0;
+        boolean seen = false;
+        for (int i = 0; i < note.length(); i++) {
+            char c = note.charAt(i);
+            if (Character.isDigit(c)) {
+                value = value * 10 + (c - '0');
+                seen = true;
+            } else if (seen) {
+                break;
+            }
+        }
+        return seen ? value : 0;
+    }
+
+    private static String directionOf(String note) {
+        if (note == null) {
+            return "";
+        }
+        String[] directions = {"向上", "向下", "向左", "向右"};
+        for (String direction : directions) {
+            if (note.startsWith(direction)) {
+                return direction;
+            }
+        }
+        return "";
+    }
+}

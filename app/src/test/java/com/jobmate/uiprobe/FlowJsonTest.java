@@ -1,0 +1,94 @@
+package com.jobmate.uiprobe;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+
+import org.junit.Test;
+
+import java.util.ArrayList;
+import java.util.List;
+
+public class FlowJsonTest {
+
+    private Flow sampleFlow() {
+        Flow flow = new Flow();
+        flow.id = "flow-1";
+        flow.name = "同步流程 \"测试\"";
+        flow.targetPackage = "com.example.app";
+        flow.createdAt = 1000L;
+        flow.updatedAt = 2000L;
+
+        FlowStep click = new FlowStep();
+        click.id = "step-1";
+        click.name = "消息标签页";
+        click.action = FlowStep.ACTION_CLICK;
+        click.locatorMode = FlowStep.LOC_TEXT;
+        click.locatorValue = "消息";
+        click.defaultLocatorMode = FlowStep.LOC_TEXT;
+        click.defaultLocatorValue = "消息";
+        click.componentName = "消息";
+        click.resourceId = "com.example:id/tab_msg";
+        click.className = "android.widget.TextView";
+        click.packageName = "com.example.app";
+        click.left = 10;
+        click.top = 20;
+        click.right = 110;
+        click.bottom = 70;
+        click.note = "第一步\n换行备注";
+        click.createdAt = 1500L;
+        flow.steps.add(click);
+
+        FlowStep input = new FlowStep();
+        input.id = "step-2";
+        input.name = "输入密码";
+        input.action = FlowStep.ACTION_INPUT;
+        input.inputText = FlowStep.PASSWORD_PLACEHOLDER;
+        input.enabled = false;
+        input.needsLocator = true;
+        flow.steps.add(input);
+        return flow;
+    }
+
+    @Test
+    public void flowRoundTrip() {
+        Flow original = sampleFlow();
+        Flow parsed = FlowJson.flowFromJson(FlowJson.flowToJson(original));
+        assertEquals(original.id, parsed.id);
+        assertEquals(original.name, parsed.name);
+        assertEquals(original.targetPackage, parsed.targetPackage);
+        assertEquals(original.createdAt, parsed.createdAt);
+        assertEquals(2, parsed.steps.size());
+
+        FlowStep click = parsed.steps.get(0);
+        assertEquals("消息标签页", click.name);
+        assertEquals(FlowStep.LOC_TEXT, click.locatorMode);
+        assertEquals("消息", click.locatorValue);
+        assertEquals(10, click.left);
+        assertEquals(70, click.bottom);
+        assertEquals("第一步\n换行备注", click.note);
+        assertTrue(click.enabled);
+        assertFalse(click.needsLocator);
+
+        FlowStep input = parsed.steps.get(1);
+        assertEquals(FlowStep.PASSWORD_PLACEHOLDER, input.inputText);
+        assertFalse(input.enabled);
+        assertTrue(input.needsLocator);
+    }
+
+    @Test
+    public void flowsRoundTrip() {
+        ArrayList<Flow> flows = new ArrayList<>();
+        flows.add(sampleFlow());
+        flows.add(sampleFlow());
+        List<Flow> parsed = FlowJson.flowsFromJson(FlowJson.flowsToJson(flows));
+        assertEquals(2, parsed.size());
+        assertEquals("同步流程 \"测试\"", parsed.get(1).name);
+    }
+
+    @Test
+    public void emptyAndBrokenJson() {
+        assertTrue(FlowJson.flowsFromJson("").isEmpty());
+        assertTrue(FlowJson.flowsFromJson("{\"version\":1,\"flows\":[]}").isEmpty());
+    }
+}

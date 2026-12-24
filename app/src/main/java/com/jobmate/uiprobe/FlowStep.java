@@ -1,0 +1,205 @@
+package com.jobmate.uiprobe;
+
+/**
+ * 流程中的一步。纯逻辑模型，不依赖 Android，可单元测试。
+ *
+ * 定位方式与海投助手截图一致：文本 / 文本开头 / 文本包含 / 描述 / 资源 ID。
+ * 识别不到组件的点击记为坐标步（needsLocator=true），界面标「需补定位」。
+ * 密码输入不记明文，inputText 存变量占位 {@link #PASSWORD_PLACEHOLDER}。
+ */
+final class FlowStep {
+    static final String ACTION_CLICK = "click";
+    static final String ACTION_LONG_CLICK = "long_click";
+    static final String ACTION_SCROLL = "scroll";
+    static final String ACTION_INPUT = "input";
+    static final String ACTION_BACK = "back";
+    static final String ACTION_LAUNCH = "launch";
+    static final String ACTION_WAIT = "wait";
+    static final String ACTION_SWIPE = "swipe";
+    static final String ACTION_ASSERT = "assert";
+    static final String ACTION_SCREENSHOT = "screenshot";
+
+    static final String LOC_TEXT = "text";
+    static final String LOC_TEXT_STARTS = "text_starts_with";
+    static final String LOC_TEXT_CONTAINS = "text_contains";
+    static final String LOC_DESCRIPTION = "description";
+    static final String LOC_RESOURCE_ID = "resource_id";
+    static final String LOC_NONE = "none";
+
+    static final String PASSWORD_PLACEHOLDER = "${password}";
+
+    String id = "";
+    String name = "";
+    String action = ACTION_CLICK;
+    String locatorMode = LOC_NONE;
+    String locatorValue = "";
+    /** 录制时给出的默认定位，编辑弹窗里作「默认：…」提示。 */
+    String defaultLocatorMode = LOC_NONE;
+    String defaultLocatorValue = "";
+    String componentName = "";
+    String description = "";
+    String resourceId = "";
+    String className = "";
+    String packageName = "";
+    int left;
+    int top;
+    int right;
+    int bottom;
+    /** 输入内容；密码步为变量占位，永不存明文。滑动步存方向与距离说明。 */
+    String inputText = "";
+    String note = "";
+    boolean enabled = true;
+    boolean needsLocator;
+    long createdAt;
+
+    FlowStep copy() {
+        FlowStep s = new FlowStep();
+        s.id = id;
+        s.name = name;
+        s.action = action;
+        s.locatorMode = locatorMode;
+        s.locatorValue = locatorValue;
+        s.defaultLocatorMode = defaultLocatorMode;
+        s.defaultLocatorValue = defaultLocatorValue;
+        s.componentName = componentName;
+        s.description = description;
+        s.resourceId = resourceId;
+        s.className = className;
+        s.packageName = packageName;
+        s.left = left;
+        s.top = top;
+        s.right = right;
+        s.bottom = bottom;
+        s.inputText = inputText;
+        s.note = note;
+        s.enabled = enabled;
+        s.needsLocator = needsLocator;
+        s.createdAt = createdAt;
+        return s;
+    }
+
+    String boundsText() {
+        return "[" + left + "," + top + "][" + right + "," + bottom + "]";
+    }
+
+    boolean hasBounds() {
+        return right > left && bottom > top;
+    }
+
+    static String locatorModeLabel(String mode) {
+        switch (mode == null ? "" : mode) {
+            case LOC_TEXT:
+                return "文本";
+            case LOC_TEXT_STARTS:
+                return "文本开头";
+            case LOC_TEXT_CONTAINS:
+                return "文本包含";
+            case LOC_DESCRIPTION:
+                return "描述";
+            case LOC_RESOURCE_ID:
+                return "资源 ID";
+            default:
+                return "无定位";
+        }
+    }
+
+    static String actionLabel(String action) {
+        switch (action == null ? "" : action) {
+            case ACTION_CLICK:
+                return "点击";
+            case ACTION_LONG_CLICK:
+                return "长按";
+            case ACTION_SCROLL:
+                return "滑动";
+            case ACTION_INPUT:
+                return "输入";
+            case ACTION_BACK:
+                return "返回";
+            case ACTION_LAUNCH:
+                return "启动应用";
+            case ACTION_WAIT:
+                return "等待";
+            case ACTION_SWIPE:
+                return "滑动";
+            case ACTION_ASSERT:
+                return "断言";
+            case ACTION_SCREENSHOT:
+                return "截图";
+            default:
+                return action == null ? "" : action;
+        }
+    }
+
+    /**
+     * 默认定位规则（与截图一致，文本优先）：
+     * 有文本 → 文本；文本带动态数字尾巴（如「全部 128」）→ 文本开头 + 去尾巴；
+     * 无文本有描述 → 描述；再无 → 资源 ID；都没有 → 无定位（坐标步）。
+     *
+     * @return {mode, value}
+     */
+    static String[] defaultLocator(String text, String description, String resourceId) {
+        String t = text == null ? "" : text.trim();
+        String d = description == null ? "" : description.trim();
+        String r = resourceId == null ? "" : resourceId.trim();
+        if (!t.isEmpty()) {
+            String head = stripDynamicTail(t);
+            if (!head.equals(t) && !head.isEmpty()) {
+                return new String[]{LOC_TEXT_STARTS, head};
+            }
+            return new String[]{LOC_TEXT, t};
+        }
+        if (!d.isEmpty()) {
+            return new String[]{LOC_DESCRIPTION, d};
+        }
+        if (!r.isEmpty()) {
+            return new String[]{LOC_RESOURCE_ID, r};
+        }
+        return new String[]{LOC_NONE, ""};
+    }
+
+    /** 去掉文本尾部的动态数字与分隔符，如「全部 128」→「全部」、「消息(3)」→「消息」。 */
+    static String stripDynamicTail(String text) {
+        String s = text.trim();
+        int end = s.length();
+        while (end > 0) {
+            char c = s.charAt(end - 1);
+            if (Character.isDigit(c) || c == ' ' || c == '(' || c == ')' || c == '（' || c == '）'
+                    || c == ':' || c == '：' || c == '·' || c == '-' || c == '+') {
+                end--;
+            } else {
+                break;
+            }
+        }
+        // 只有确实去掉了数字才算动态尾巴，避免把「全部」本身误判。
+        boolean removedDigit = false;
+        for (int i = end; i < s.length(); i++) {
+            if (Character.isDigit(s.charAt(i))) {
+                removedDigit = true;
+                break;
+            }
+        }
+        return removedDigit ? s.substring(0, end).trim() : s;
+    }
+
+    /** 输入步的记录内容：密码框只存变量占位，普通输入存原文。 */
+    static String recordedInput(boolean password, String text) {
+        if (password) {
+            return PASSWORD_PLACEHOLDER;
+        }
+        return text == null ? "" : text;
+    }
+
+    /** 普通输入一键转变量：把当前内容换成 ${name} 占位。 */
+    static String toVariable(String variableName) {
+        String name = variableName == null ? "" : variableName.trim();
+        if (name.isEmpty()) {
+            name = "input";
+        }
+        return "${" + name + "}";
+    }
+
+    static boolean isVariable(String value) {
+        return value != null && value.startsWith("${") && value.endsWith("}")
+                && value.length() > 3;
+    }
+}

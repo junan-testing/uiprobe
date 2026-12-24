@@ -13,6 +13,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.view.Display;
+import android.view.KeyEvent;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
@@ -24,6 +25,8 @@ import java.util.List;
 import java.util.Set;
 
 public final class UiProbeService extends AccessibilityService {
+    private static UiProbeService instance;
+
     private static final int MAX_NODES = 600;
     private static final int MAX_DEPTH = 40;
     private static final long SCREENSHOT_INTERVAL_MS = 1100;
@@ -46,9 +49,45 @@ public final class UiProbeService extends AccessibilityService {
 
     private final Runnable shotTask = this::requestScreenshot;
 
+    private OverlayController overlay;
+    private String lastForegroundPackage = "";
+
+    static boolean isRunning() {
+        return instance != null;
+    }
+
+    /** 从界面开始录制：需要无障碍服务在运行，悬浮窗权限另行校验。 */
+    static boolean startRecording(android.content.Context context, Flow resumeDraft) {
+        if (instance == null) {
+            return false;
+        }
+        RecordingSession.start(context, resumeDraft);
+        instance.overlay = new OverlayController(instance, instance::finishRecording);
+        instance.overlay.show();
+        return true;
+    }
+
+    private void finishRecording() {
+        Flow flow = RecordingSession.stop();
+        if (overlay != null) {
+            overlay.hide();
+            overlay = null;
+        }
+        if (flow != null && !flow.steps.isEmpty()) {
+            java.util.List<Flow> flows = FlowStore.loadFlows(this);
+            flows.add(0, flow);
+            FlowStore.saveFlows(this, flows);
+        }
+        Intent intent = new Intent(this, MainActivity.class);
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        intent.putExtra(MainActivity.EXTRA_OPEN_FLOWS, true);
+        startActivity(intent);
+    }
+
     @Override
     public void onServiceConnected() {
         super.onServiceConnected();
+        instance = this;
         Intent home = new Intent(Intent.ACTION_MAIN);
         home.addCategory(Intent.CATEGORY_HOME);
         ResolveInfo resolver = getPackageManager().resolveActivity(home, PackageManager.MATCH_DEFAULT_ONLY);
@@ -63,6 +102,9 @@ public final class UiProbeService extends AccessibilityService {
             return;
         }
         int type = event.getEventType();
+        if (RecordingSession.isActive()) {
+            handleRecordingEvent(event, type);
+        }
         if (type != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
                 && type != AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
                 && type != AccessibilityEvent.TYPE_WINDOWS_CHANGED
@@ -76,6 +118,139 @@ public final class UiProbeService extends AccessibilityService {
         handler.postDelayed(captureTask, 150);
     }
 
+    /** 返回键录制：只记录不消费，按键照常传给目标应用。 */
+    @Override
+    protected boolean onKeyEvent(KeyEvent event) {
+        if (RecordingSession.isActive()
+                && event.getKeyCode() == KeyEvent.KEYCODE_BACK
+                && event.getAction() == KeyEvent.ACTION_DOWN
+                && event.getRepeatCount() == 0) {
+            FlowStep step = new FlowStep();
+            step.action = FlowStep.ACTION_BACK;
+            step.name = "返回";
+            step.packageName = lastForegroundPackage;
+            step.createdAt = System.currentTimeMillis();
+            RecordingSession.recordStep(step);
+        }
+        return super.onKeyEvent(event);
+    }
+
+    private void handleRecordingEvent(AccessibilityEvent event, int type) {
+        CharSequence pkg = event.getPackageName();
+        String packageName = pkg == null ? "" : pkg.toString();
+        if (isIgnored(packageName)) {
+            return;
+        }
+        switch (type) {
+            case AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED:
+                if (!packageName.isEmpty() && !packageName.equals(lastForegroundPackage)) {
+                    lastForegroundPackage = packageName;
+                    FlowStep launch = new FlowStep();
+                    launch.action = FlowStep.ACTION_LAUNCH;
+                    launch.name = "启动 " + packageName;
+                    launch.packageName = packageName;
+                    launch.inputText = packageName;
+                    launch.createdAt = System.currentTimeMillis();
+                    RecordingSession.recordStep(launch);
+                }
+                break;
+            case AccessibilityEvent.TYPE_VIEW_CLICKED:
+                RecordingSession.recordStep(stepFromEvent(event, FlowStep.ACTION_CLICK));
+                break;
+            case AccessibilityEvent.TYPE_VIEW_LONG_CLICKED:
+                RecordingSession.recordStep(stepFromEvent(event, FlowStep.ACTION_LONG_CLICK));
+                break;
+            case AccessibilityEvent.TYPE_VIEW_SCROLLED: {
+                FlowStep step = stepFromEvent(event, FlowStep.ACTION_SCROLL);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    step.inputText = RecorderLogic.scrollNote(
+                            event.getScrollDeltaX(), event.getScrollDeltaY());
+                } else {
+                    step.inputText = "滑动";
+                }
+                RecordingSession.recordStep(step);
+                break;
+            }
+            case AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED: {
+                AccessibilityNodeInfo source = event.getSource();
+                boolean password = source != null && source.isPassword();
+                FlowStep step = stepFromEvent(event, FlowStep.ACTION_INPUT);
+                CharSequence text = event.getText().isEmpty() ? null : event.getText().get(0);
+                step.inputText = FlowStep.recordedInput(
+                        password, text == null ? "" : text.toString());
+                step.name = "输入" + (step.componentName.isEmpty()
+                        ? "" : " " + step.componentName);
+                RecordingSession.recordStep(step);
+                break;
+            }
+            default:
+                break;
+        }
+    }
+
+    /**
+     * 点击瞬间从事件 source 捕获节点信息；source 为空或无可用定位时
+     * 记为坐标步并标「需补定位」，不丢弃。
+     */
+    private FlowStep stepFromEvent(AccessibilityEvent event, String action) {
+        FlowStep step = new FlowStep();
+        step.action = action;
+        step.createdAt = System.currentTimeMillis();
+        CharSequence pkg = event.getPackageName();
+        step.packageName = pkg == null ? "" : pkg.toString();
+
+        AccessibilityNodeInfo source = event.getSource();
+        String text = "";
+        if (source != null) {
+            Rect bounds = new Rect();
+            source.getBoundsInScreen(bounds);
+            step.left = bounds.left;
+            step.top = bounds.top;
+            step.right = bounds.right;
+            step.bottom = bounds.bottom;
+            if (!source.isPassword() && source.getText() != null) {
+                text = NameSet.clean(source.getText());
+            }
+            step.description = NameSet.clean(source.getContentDescription());
+            String id = source.getViewIdResourceName();
+            step.resourceId = id == null ? "" : id.trim();
+            CharSequence cls = source.getClassName();
+            step.className = cls == null ? "" : cls.toString();
+            String hint = NameSet.clean(source.getHintText());
+            step.componentName = !step.description.isEmpty() ? step.description
+                    : !text.isEmpty() ? text
+                    : !hint.isEmpty() ? hint
+                    : shortId(step.resourceId);
+        }
+        if (text.isEmpty() && !event.getText().isEmpty()
+                && !FlowStep.ACTION_INPUT.equals(action)) {
+            text = NameSet.clean(event.getText().get(0));
+            if (step.componentName.isEmpty()) {
+                step.componentName = text;
+            }
+        }
+        String[] locator = FlowStep.defaultLocator(text, step.description, step.resourceId);
+        step.locatorMode = locator[0];
+        step.locatorValue = locator[1];
+        step.defaultLocatorMode = locator[0];
+        step.defaultLocatorValue = locator[1];
+        step.needsLocator = FlowStep.LOC_NONE.equals(locator[0])
+                && (FlowStep.ACTION_CLICK.equals(action)
+                || FlowStep.ACTION_LONG_CLICK.equals(action));
+        step.name = step.componentName.isEmpty()
+                ? FlowStep.actionLabel(action) + (step.needsLocator ? "（需补定位）" : "")
+                : step.componentName;
+        return step;
+    }
+
+    private static String shortId(String resourceId) {
+        if (resourceId == null || resourceId.isEmpty()) {
+            return "";
+        }
+        int slash = resourceId.lastIndexOf('/');
+        return slash >= 0 ? resourceId.substring(slash + 1) : resourceId;
+    }
+
     @Override
     public void onInterrupt() {
         stopPendingWork();
@@ -84,6 +259,13 @@ public final class UiProbeService extends AccessibilityService {
     @Override
     public void onDestroy() {
         stopPendingWork();
+        if (overlay != null) {
+            overlay.hide();
+            overlay = null;
+        }
+        if (instance == this) {
+            instance = null;
+        }
         super.onDestroy();
     }
 

@@ -87,10 +87,10 @@ public final class MainActivity extends Activity {
     private FrameLayout contentFrame;
     private View probeView;
     private View flowView;
-    private Button probeTabButton;
-    private Button flowTabButton;
-    private Button workflowTabButton;
-    private Button settingsTabButton;
+    private LinearLayout probeTabButton;
+    private LinearLayout flowTabButton;
+    private LinearLayout workflowTabButton;
+    private LinearLayout settingsTabButton;
     private LinearLayout a11yBanner;
     private ImageView a11yBannerIcon;
     private ObjectAnimator bannerBreathing;
@@ -204,7 +204,10 @@ public final class MainActivity extends Activity {
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(c(R.color.ui_bg));
         a11yBanner = buildA11yBanner();
-        root.addView(a11yBanner);
+        LinearLayout.LayoutParams bannerParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        bannerParams.setMargins(dp(16), dp(8), dp(16), dp(2));
+        root.addView(a11yBanner, bannerParams);
 
         FrameLayout frame = new FrameLayout(this);
         contentFrame = new FrameLayout(this);
@@ -222,55 +225,65 @@ public final class MainActivity extends Activity {
         root.addView(frame, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
+        View navDivider = new View(this);
+        navDivider.setBackgroundColor(palette.separator);
+        root.addView(navDivider, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(1)));
         LinearLayout tabBar = new LinearLayout(this);
         tabBar.setOrientation(LinearLayout.HORIZONTAL);
-        tabBar.setBackgroundColor(c(R.color.ui_card));
-        tabBar.setPadding(dp(16), dp(8), dp(16), dp(10));
+        tabBar.setBackgroundColor(palette.navBg);
+        tabBar.setPadding(dp(8), dp(6), dp(8), dp(8));
         probeTabButton = tabButton("探查", TAB_PROBE);
         flowTabButton = tabButton("流程", TAB_FLOW);
         workflowTabButton = tabButton("工作流", TAB_WORKFLOW);
         settingsTabButton = tabButton("设置", TAB_SETTINGS);
-        tabBar.addView(probeTabButton, new LinearLayout.LayoutParams(0, dp(44), 1f));
-        LinearLayout.LayoutParams flowParams = new LinearLayout.LayoutParams(0, dp(44), 1f);
-        flowParams.setMarginStart(dp(8));
-        tabBar.addView(flowTabButton, flowParams);
-        LinearLayout.LayoutParams workflowParams = new LinearLayout.LayoutParams(0, dp(44), 1f);
-        workflowParams.setMarginStart(dp(8));
-        tabBar.addView(workflowTabButton, workflowParams);
-        LinearLayout.LayoutParams settingsParams = new LinearLayout.LayoutParams(0, dp(44), 1f);
-        settingsParams.setMarginStart(dp(8));
-        tabBar.addView(settingsTabButton, settingsParams);
+        tabBar.addView(probeTabButton, new LinearLayout.LayoutParams(0, dp(52), 1f));
+        tabBar.addView(flowTabButton, new LinearLayout.LayoutParams(0, dp(52), 1f));
+        tabBar.addView(workflowTabButton, new LinearLayout.LayoutParams(0, dp(52), 1f));
+        tabBar.addView(settingsTabButton, new LinearLayout.LayoutParams(0, dp(52), 1f));
         root.addView(tabBar);
         styleTabs();
         return root;
     }
 
-    private Button tabButton(String label, int tab) {
-        Button button = makeButton();
-        button.setText(label);
+    /**
+     * 底部导航项（v2.3.0 整改）：图标在上、文字在下、横排单行，
+     * 固定高度 + 单行省略保护，绝不竖排换行（真机截图问题）。
+     */
+    private LinearLayout tabButton(String label, int tab) {
+        LinearLayout item = new LinearLayout(this);
+        item.setOrientation(LinearLayout.VERTICAL);
+        item.setGravity(Gravity.CENTER);
+        item.setPadding(dp(2), dp(4), dp(2), dp(2));
         int iconRes = tab == TAB_PROBE ? R.drawable.ic_probe
                 : tab == TAB_FLOW ? R.drawable.ic_flow
                 : tab == TAB_WORKFLOW ? R.drawable.ic_workflow
                 : R.drawable.ic_settings;
-        android.graphics.drawable.Drawable icon = getDrawable(iconRes);
-        if (icon != null) {
-            icon = icon.mutate();
-            icon.setBounds(0, 0, dp(22), dp(22));
-            button.setCompoundDrawables(icon, null, null, null);
-            button.setCompoundDrawablePadding(dp(4));
-        }
-        button.setOnClickListener(v -> showTab(tab));
-        return button;
+        ImageView icon = new ImageView(this);
+        icon.setImageResource(iconRes);
+        item.addView(icon, new LinearLayout.LayoutParams(dp(23), dp(23)));
+        TextView text = text(OverlayLogic.tabLabel(label), 11,
+                R.color.ui_tertiary, WEIGHT_MEDIUM);
+        text.setSingleLine(true);
+        text.setMaxLines(1);
+        text.setEllipsize(TextUtils.TruncateAt.END);
+        text.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams textParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        textParams.topMargin = dp(3);
+        item.addView(text, textParams);
+        item.setContentDescription(label);
+        item.setOnClickListener(v -> showTab(tab));
+        return item;
     }
 
-    private void tintTabIcon(Button button, boolean selected) {
-        if (button == null) {
+    private void styleTab(LinearLayout item, boolean selected) {
+        if (item == null) {
             return;
         }
-        android.graphics.drawable.Drawable[] drawables = button.getCompoundDrawables();
-        if (drawables[0] != null) {
-            drawables[0].setTint(selected ? 0xFFFFFFFF : palette.secondary);
-        }
+        int color = selected ? palette.accent : palette.tertiary;
+        ((ImageView) item.getChildAt(0)).setColorFilter(color);
+        ((TextView) item.getChildAt(1)).setTextColor(color);
     }
 
     private LinearLayout buildUndoBar() {
@@ -322,14 +335,10 @@ public final class MainActivity extends Activity {
         if (probeTabButton == null) {
             return;
         }
-        stylePill(probeTabButton, currentTab == TAB_PROBE);
-        stylePill(flowTabButton, currentTab == TAB_FLOW);
-        stylePill(workflowTabButton, currentTab == TAB_WORKFLOW);
-        stylePill(settingsTabButton, currentTab == TAB_SETTINGS);
-        tintTabIcon(probeTabButton, currentTab == TAB_PROBE);
-        tintTabIcon(flowTabButton, currentTab == TAB_FLOW);
-        tintTabIcon(workflowTabButton, currentTab == TAB_WORKFLOW);
-        tintTabIcon(settingsTabButton, currentTab == TAB_SETTINGS);
+        styleTab(probeTabButton, currentTab == TAB_PROBE);
+        styleTab(flowTabButton, currentTab == TAB_FLOW);
+        styleTab(workflowTabButton, currentTab == TAB_WORKFLOW);
+        styleTab(settingsTabButton, currentTab == TAB_SETTINGS);
         updateA11yBanner(false);
     }
 
@@ -339,16 +348,16 @@ public final class MainActivity extends Activity {
         root.setBackgroundColor(c(R.color.ui_bg));
         root.setPadding(dp(16), dp(12), dp(16), dp(10));
 
-        TextView title = text(getString(R.string.screen_title), 30, R.color.ui_text, WEIGHT_BOLD);
+        TextView title = text(getString(R.string.screen_title), 28, R.color.ui_text, WEIGHT_BOLD);
         title.setLetterSpacing(-0.02f);
         root.addView(title);
 
         TextView subtitle = text(
-                getString(R.string.screen_subtitle), 14, R.color.ui_secondary, WEIGHT_REGULAR);
+                getString(R.string.screen_subtitle), 13, R.color.ui_secondary, WEIGHT_REGULAR);
         subtitle.setLineSpacing(0, 1.15f);
         root.addView(withTop(subtitle, 4));
 
-        // 状态卡片代替步骤引导（反馈 9）：绿勾=就绪，点未就绪直接开通
+        // 紧凑一行状态条（v2.3.0 替代三张大卡）：绿勾=就绪，点未就绪直接开通
         statusCards = new LinearLayout(this);
         statusCards.setOrientation(LinearLayout.HORIZONTAL);
         root.addView(withTop(statusCards, 14));
@@ -357,7 +366,10 @@ public final class MainActivity extends Activity {
         showOverlay.setText("显示悬浮窗，开始探查");
         stylePill(showOverlay, true);
         showOverlay.setOnClickListener(v -> showOverlayBall());
-        root.addView(withTop(showOverlay, 12));
+        LinearLayout.LayoutParams ctaParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(50));
+        ctaParams.topMargin = dp(12);
+        root.addView(showOverlay, ctaParams);
 
         frozenBanner = card();
         frozenText = text("", 13, R.color.ui_text, WEIGHT_MEDIUM);
@@ -395,7 +407,8 @@ public final class MainActivity extends Activity {
         settingsButton.setOnClickListener(v -> ensureAccessibility(() ->
                 toast("无障碍已开启")));
         stylePill(settingsButton, true);
-        statusRow.addView(settingsButton);
+        statusRow.addView(settingsButton, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)));
         infoCard.addView(statusRow);
 
         View divider = new View(this);
@@ -432,7 +445,7 @@ public final class MainActivity extends Activity {
         ));
         stylePill(packageCopyButton, false);
         LinearLayout.LayoutParams copyParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(36));
         copyParams.setMarginStart(dp(12));
         packageRow.addView(packageCopyButton, copyParams);
         infoCard.addView(packageRow);
@@ -440,7 +453,7 @@ public final class MainActivity extends Activity {
 
         LinearLayout namesHeader = row();
         namesHeader.addView(text(
-                getString(R.string.names_title), 17, R.color.ui_text, WEIGHT_MEDIUM));
+                getString(R.string.names_title), 15, R.color.ui_text, WEIGHT_BOLD));
         countView = text("", 13, R.color.ui_secondary, WEIGHT_REGULAR);
         namesHeader.addView(withStart(countView, 8));
         namesHeader.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
@@ -448,12 +461,13 @@ public final class MainActivity extends Activity {
         copyAllButton.setText(R.string.copy_all);
         copyAllButton.setOnClickListener(v -> copyAll());
         stylePill(copyAllButton, true);
-        namesHeader.addView(copyAllButton);
+        namesHeader.addView(copyAllButton, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)));
         root.addView(withTop(namesHeader, 14));
 
         FrameLayout listFrame = new FrameLayout(this);
         ListView listView = new ListView(this);
-        listView.setBackground(round(c(R.color.ui_card), 16));
+        listView.setBackground(cardBackground());
         listView.setClipToOutline(true);
         listView.setDivider(null);
         listView.setDividerHeight(0);
@@ -475,7 +489,7 @@ public final class MainActivity extends Activity {
         emptyView.setGravity(Gravity.CENTER);
         emptyView.setLineSpacing(0, 1.15f);
         emptyView.setPadding(dp(24), dp(24), dp(24), dp(24));
-        emptyView.setBackground(round(c(R.color.ui_card), 16));
+        emptyView.setBackground(cardBackground());
         listView.setEmptyView(emptyView);
         listFrame.addView(listView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -502,8 +516,7 @@ public final class MainActivity extends Activity {
     private void updateServiceStatus() {
         boolean enabled = isServiceEnabled();
         statusView.setText(enabled ? R.string.service_on : R.string.service_off);
-        statusDot.setBackground(circle(getColor(
-                enabled ? R.color.ui_green : R.color.ui_tertiary)));
+        statusDot.setBackground(circle(enabled ? palette.green : palette.tertiary));
         settingsButton.setText(enabled ? R.string.manage_accessibility : R.string.open_accessibility);
         stylePill(settingsButton, !enabled);
     }
@@ -528,7 +541,7 @@ public final class MainActivity extends Activity {
         currentState = state;
         boolean hasPackage = !state.packageName.isEmpty();
         packageView.setText(hasPackage ? state.packageName : getString(R.string.package_empty));
-        packageView.setTextColor(getColor(hasPackage ? R.color.ui_text : R.color.ui_secondary));
+        packageView.setTextColor(hasPackage ? palette.text : palette.secondary);
         packageCopyButton.setEnabled(hasPackage);
         packageCopyButton.setAlpha(hasPackage ? 1f : 0.35f);
 
@@ -554,26 +567,25 @@ public final class MainActivity extends Activity {
         rebuildStatusCards();
     }
 
-    /** 三张状态卡：无障碍 / 悬浮窗 / 后台白名单，点未就绪直接开通。 */
+    /** 紧凑一行状态条（v2.3.0）：无障碍 / 悬浮窗 / 后台运行，点未就绪直接开通。 */
     private void rebuildStatusCards() {
         if (statusCards == null) {
             return;
         }
         statusCards.removeAllViews();
+        statusCards.setBackground(cardBackground());
+        statusCards.setPadding(dp(6), dp(4), dp(6), dp(4));
         boolean accessibility = isServiceEnabled();
         boolean overlay = OverlayController.canDrawOverlays(this);
+        boolean battery = isIgnoringBatteryOptimizations();
         statusCards.addView(statusCard("无障碍", accessibility,
                 () -> ensureAccessibility(() -> toast("无障碍已开启"))),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        LinearLayout.LayoutParams mid = new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        mid.setMarginStart(dp(8));
+        statusCards.addView(statusDivider());
         statusCards.addView(statusCard("悬浮窗", overlay,
-                () -> ensureOverlay(() -> toast("悬浮窗已允许"))), mid);
-        LinearLayout.LayoutParams right = new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        right.setMarginStart(dp(8));
-        boolean battery = isIgnoringBatteryOptimizations();
+                () -> ensureOverlay(() -> toast("悬浮窗已允许"))),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        statusCards.addView(statusDivider());
         statusCards.addView(statusCard("后台运行", battery, () -> {
             if (battery) {
                 toast("已允许后台运行，定时与录制更可靠");
@@ -582,26 +594,39 @@ public final class MainActivity extends Activity {
                 toastLong("请允许忽略电池优化，小米还需在应用设置里开自启动");
                 openBatterySettings();
             }
-        }), right);
+        }), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+    }
+
+    private View statusDivider() {
+        View divider = new View(this);
+        divider.setBackgroundColor(palette.separator);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(1), dp(40));
+        params.gravity = Gravity.CENTER_VERTICAL;
+        divider.setLayoutParams(params);
+        return divider;
     }
 
     private View statusCard(String label, boolean ready, Runnable onClick) {
-        LinearLayout card = card();
-        card.setGravity(Gravity.CENTER);
+        LinearLayout segment = new LinearLayout(this);
+        segment.setOrientation(LinearLayout.VERTICAL);
+        segment.setGravity(Gravity.CENTER);
+        segment.setPadding(dp(2), dp(8), dp(2), dp(8));
         ImageView icon = new ImageView(this);
         icon.setImageResource(ready ? R.drawable.ic_check : R.drawable.ic_clock);
-        icon.setColorFilter(getColor(ready ? R.color.ui_green : R.color.ui_tertiary));
-        card.addView(icon, new LinearLayout.LayoutParams(dp(22), dp(22)));
+        icon.setColorFilter(ready ? palette.green : palette.tertiary);
+        segment.addView(icon, new LinearLayout.LayoutParams(dp(19), dp(19)));
         TextView name = text(label, 13, R.color.ui_text, WEIGHT_MEDIUM);
+        name.setSingleLine(true);
         name.setGravity(Gravity.CENTER);
-        card.addView(withTop(name, 4));
+        segment.addView(withTop(name, 3));
         TextView state = text(ready ? "已就绪" : "点此开通", 11,
                 ready ? R.color.ui_green : R.color.ui_accent_text, WEIGHT_REGULAR);
+        state.setSingleLine(true);
         state.setGravity(Gravity.CENTER);
-        card.addView(withTop(state, 2));
-        card.setContentDescription(label + (ready ? "已就绪" : "未开通，点此开通"));
-        card.setOnClickListener(v -> onClick.run());
-        return card;
+        segment.addView(withTop(state, 1));
+        segment.setContentDescription(label + (ready ? "已就绪" : "未开通，点此开通"));
+        segment.setOnClickListener(v -> onClick.run());
+        return segment;
     }
 
     private boolean isIgnoringBatteryOptimizations() {
@@ -677,8 +702,15 @@ public final class MainActivity extends Activity {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(16), dp(14), dp(16), dp(14));
-        card.setBackground(round(c(R.color.ui_card), 16));
+        card.setBackground(cardBackground());
         return card;
+    }
+
+    /** 卡片底：A 版白卡无边框感 / C 版深卡 + 发丝线（效果图）。 */
+    private GradientDrawable cardBackground() {
+        GradientDrawable drawable = round(palette.card, palette.cardRadius);
+        drawable.setStroke(dp(1), palette.separator);
+        return drawable;
     }
 
     private LinearLayout row() {
@@ -697,21 +729,57 @@ public final class MainActivity extends Activity {
         button.setIncludeFontPadding(false);
         button.setMinHeight(dp(44));
         button.setMinimumHeight(dp(44));
-        button.setMinWidth(dp(64));
-        button.setMinimumWidth(dp(64));
-        button.setPadding(dp(16), 0, dp(16), 0);
+        button.setMinWidth(dp(56));
+        button.setMinimumWidth(dp(56));
+        button.setSingleLine(true);
+        button.setEllipsize(TextUtils.TruncateAt.END);
+        button.setPadding(dp(14), 0, dp(14), 0);
         button.setStateListAnimator(null);
         return button;
     }
 
+    /**
+     * 按钮样式（v2.3.0）：主按钮强调色实底、次按钮 tonal 浅底，
+     * 圆角 A 版 14 / C 版 10，非全胶囊；颜色走调色板，主题色真实生效。
+     */
     private void stylePill(Button button, boolean primary) {
-        int background = getColor(primary ? R.color.ui_accent_fill : R.color.ui_fill);
-        int ink = getColor(primary ? R.color.ui_on_accent : R.color.ui_accent_text);
-        int ripple = getColor(
-                primary ? R.color.ui_ripple_primary : R.color.ui_ripple_secondary);
+        int background = primary ? palette.accent : palette.tonal;
+        int ink = primary ? 0xFFFFFFFF : palette.accent;
+        int ripple = primary ? 0x33FFFFFF
+                : (palette.accent & 0x00FFFFFF) | 0x26000000;
         button.setTextColor(ink);
         button.setBackground(new RippleDrawable(
-                ColorStateList.valueOf(ripple), round(background, 22), null));
+                ColorStateList.valueOf(ripple), round(background, palette.btnRadius), null));
+    }
+
+    /** 分段控件选中态：卡片底 + 主文字（效果图 seg），未选中透明次级字。 */
+    private void styleSegment(Button button, boolean selected) {
+        button.setTextColor(selected ? palette.text : palette.secondary);
+        button.setBackground(selected
+                ? new RippleDrawable(ColorStateList.valueOf(
+                        (palette.accent & 0x00FFFFFF) | 0x1A000000),
+                        round(palette.card, 9), null)
+                : null);
+    }
+
+    /** 筛选 chip：选中主文字底，未选中 fill 底（效果图日志筛选）。 */
+    private void styleChip(Button button, boolean selected) {
+        button.setTextColor(selected ? palette.bg : palette.secondary);
+        button.setBackground(new RippleDrawable(
+                ColorStateList.valueOf((palette.accent & 0x00FFFFFF) | 0x26000000),
+                round(selected ? palette.text : palette.fill, 999), null));
+    }
+
+    /** 虚线描边按钮（添加步骤，效果图 add-step）。 */
+    private void styleDashed(Button button) {
+        GradientDrawable drawable = new GradientDrawable();
+        drawable.setColor(0x00000000);
+        drawable.setCornerRadius(dp(palette.cardRadius));
+        drawable.setStroke(dp(1), palette.separator, dp(4), dp(3));
+        button.setTextColor(palette.accent);
+        button.setBackground(new RippleDrawable(
+                ColorStateList.valueOf((palette.accent & 0x00FFFFFF) | 0x1A000000),
+                drawable, null));
     }
 
     private TextView text(CharSequence value, float size, int color, int weight) {
@@ -856,16 +924,16 @@ public final class MainActivity extends Activity {
             item.setPadding(dp(12), dp(12), dp(12), dp(12));
             item.setBackground(new RippleDrawable(
                     ColorStateList.valueOf(c(R.color.ui_ripple_secondary)),
-                    round(c(R.color.ui_fill), 12), null));
+                    round(palette.fill, palette.btnRadius), null));
             ImageView icon = new ImageView(this);
             icon.setImageResource(icons[i]);
-            icon.setColorFilter(index == dangerIndex ? 0xFFD70015
+            icon.setColorFilter(index == dangerIndex ? palette.red
                     : c(R.color.ui_accent_text));
             item.addView(icon, new LinearLayout.LayoutParams(dp(22), dp(22)));
             TextView label = text(labels[i], 15,
                     index == dangerIndex ? R.color.ui_text : R.color.ui_text, WEIGHT_MEDIUM);
             if (index == dangerIndex) {
-                label.setTextColor(0xFFD70015);
+                label.setTextColor(palette.red);
             }
             LinearLayout.LayoutParams labelParams = new LinearLayout.LayoutParams(
                     0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
@@ -890,9 +958,9 @@ public final class MainActivity extends Activity {
         button.setPadding(dp(10), dp(10), dp(10), dp(10));
         button.setBackground(new RippleDrawable(
                 ColorStateList.valueOf(c(R.color.ui_ripple_secondary)),
-                circle(c(R.color.ui_fill)), null));
+                circle(0x00000000), null));
         button.setOnClickListener(listener);
-        button.setLayoutParams(new LinearLayout.LayoutParams(dp(44), dp(44)));
+        button.setLayoutParams(new LinearLayout.LayoutParams(dp(38), dp(38)));
         return button;
     }
 
@@ -1063,7 +1131,7 @@ public final class MainActivity extends Activity {
         page.setOrientation(LinearLayout.VERTICAL);
 
         LinearLayout header = row();
-        TextView title = text("流程", 30, R.color.ui_text, WEIGHT_BOLD);
+        TextView title = text("流程", 28, R.color.ui_text, WEIGHT_BOLD);
         title.setLetterSpacing(-0.02f);
         header.addView(title, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -1149,7 +1217,10 @@ public final class MainActivity extends Activity {
         for (Flow flow : flows) {
             LinearLayout item = card();
             LinearLayout titleRow = row();
-            titleRow.addView(text(flow.name, 16, R.color.ui_text, WEIGHT_MEDIUM),
+            TextView flowTitle = text(flow.name, 16, R.color.ui_text, WEIGHT_BOLD);
+            flowTitle.setSingleLine(true);
+            flowTitle.setEllipsize(TextUtils.TruncateAt.END);
+            titleRow.addView(flowTitle,
                     new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             titleRow.addView(moreButton("流程「" + flow.name + "」的更多操作",
                     v -> showFlowMenu(flow)));
@@ -1159,7 +1230,35 @@ public final class MainActivity extends Activity {
                     + " · " + formatTime(flow.updatedAt);
             TextView metaView = text(meta, 12, R.color.ui_secondary, WEIGHT_REGULAR);
             metaView.setTypeface(Typeface.MONOSPACE);
+            metaView.setSingleLine(true);
+            metaView.setEllipsize(TextUtils.TruncateAt.END);
             item.addView(withTop(metaView, 4));
+            View flowDivider = new View(this);
+            flowDivider.setBackgroundColor(palette.separator);
+            LinearLayout.LayoutParams flowDividerParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(1));
+            flowDividerParams.topMargin = dp(12);
+            item.addView(flowDivider, flowDividerParams);
+            LinearLayout flowActions = row();
+            Button flowReplay = makeButton();
+            flowReplay.setText("回放");
+            stylePill(flowReplay, false);
+            flowReplay.setOnClickListener(v -> startReplay(flow.name, enabledSteps(flow)));
+            flowActions.addView(flowReplay, new LinearLayout.LayoutParams(0, dp(44), 1f));
+            Button flowSchedule = makeButton();
+            flowSchedule.setText("定时");
+            stylePill(flowSchedule, false);
+            flowSchedule.setTextColor(palette.text);
+            flowSchedule.setBackground(new RippleDrawable(
+                    ColorStateList.valueOf((palette.accent & 0x00FFFFFF) | 0x1A000000),
+                    round(palette.card, palette.btnRadius), null));
+            flowSchedule.setOnClickListener(v ->
+                    showScheduleDialog(ScheduleTask.TARGET_FLOW, flow.id, flow.name));
+            LinearLayout.LayoutParams flowScheduleParams =
+                    new LinearLayout.LayoutParams(0, dp(44), 1f);
+            flowScheduleParams.setMarginStart(dp(9));
+            flowActions.addView(flowSchedule, flowScheduleParams);
+            item.addView(withTop(flowActions, 12));
             item.setOnClickListener(v -> {
                 openFlow = flow;
                 history.clear();
@@ -1296,7 +1395,7 @@ public final class MainActivity extends Activity {
         header.addView(export, exportParams);
         page.addView(header);
 
-        TextView title = text(flow.name, 24, R.color.ui_text, WEIGHT_BOLD);
+        TextView title = text(flow.name, 23, R.color.ui_text, WEIGHT_BOLD);
         title.setOnClickListener(v -> promptText("重命名流程", flow.name, value -> {
             flow.name = value;
             flow.touch();
@@ -1317,10 +1416,13 @@ public final class MainActivity extends Activity {
         page.addView(withTop(stepsBox, 6));
 
         Button addStep = makeButton();
-        addStep.setText("添加步骤");
-        stylePill(addStep, true);
+        addStep.setText("＋ 添加步骤");
+        styleDashed(addStep);
         addStep.setOnClickListener(v -> showAddStepDialog(flow));
-        page.addView(withTop(addStep, 16));
+        LinearLayout.LayoutParams addStepParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(50));
+        addStepParams.topMargin = dp(14);
+        page.addView(addStep, addStepParams);
 
         return scrollPage(page);
     }
@@ -1334,8 +1436,8 @@ public final class MainActivity extends Activity {
         TextView number = text(String.valueOf(index + 1), 13, R.color.ui_accent_text,
                 WEIGHT_BOLD);
         number.setGravity(Gravity.CENTER);
-        number.setBackground(circle(c(R.color.ui_fill)));
-        header.addView(number, new LinearLayout.LayoutParams(dp(26), dp(26)));
+        number.setBackground(circle(palette.tonal));
+        header.addView(number, new LinearLayout.LayoutParams(dp(34), dp(34)));
         TextView name = text(step.name, 15, R.color.ui_text, WEIGHT_MEDIUM);
         LinearLayout.LayoutParams nameParams = new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
@@ -1343,10 +1445,12 @@ public final class MainActivity extends Activity {
         header.addView(name, nameParams);
         header.addView(moreButton("步骤「" + step.name + "」的更多操作",
                 v -> showStepMenu(flow, index)));
-        TextView handle = text("≡", 20, R.color.ui_tertiary, WEIGHT_REGULAR);
-        handle.setGravity(Gravity.CENTER);
+        ImageView handle = new ImageView(this);
+        handle.setImageResource(R.drawable.ic_drag);
+        handle.setColorFilter(palette.tertiary);
+        handle.setPadding(dp(12), dp(12), dp(12), dp(12));
         handle.setContentDescription("拖动排序");
-        header.addView(handle, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        header.addView(handle, new LinearLayout.LayoutParams(dp(44), dp(44)));
         card.addView(header);
 
         StringBuilder detail = new StringBuilder(FlowStep.actionLabel(step.action));
@@ -1363,6 +1467,8 @@ public final class MainActivity extends Activity {
             detail.append(" · 已禁用");
         }
         TextView detailView = text(detail.toString(), 12, R.color.ui_secondary, WEIGHT_REGULAR);
+        detailView.setSingleLine(true);
+        detailView.setEllipsize(TextUtils.TruncateAt.END);
         detailView.setTypeface(Typeface.MONOSPACE);
         card.addView(withTop(detailView, 4));
 
@@ -1726,7 +1832,7 @@ public final class MainActivity extends Activity {
         tabs.setPadding(dp(3), dp(3), dp(3), dp(3));
         Button workflowTab = makeButton();
         workflowTab.setText("工作流");
-        stylePill(workflowTab, workflowSegment == 0);
+        styleSegment(workflowTab, workflowSegment == 0);
         workflowTab.setOnClickListener(v -> {
             workflowSegment = 0;
             openWorkflow = null;
@@ -1734,14 +1840,14 @@ public final class MainActivity extends Activity {
         });
         Button scheduleTab = makeButton();
         scheduleTab.setText("定时任务");
-        stylePill(scheduleTab, workflowSegment == 1);
+        styleSegment(scheduleTab, workflowSegment == 1);
         scheduleTab.setOnClickListener(v -> {
             workflowSegment = 1;
             openWorkflow = null;
             rebuildWorkflowView();
         });
-        tabs.addView(workflowTab, new LinearLayout.LayoutParams(0, dp(40), 1f));
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, dp(40), 1f);
+        tabs.addView(workflowTab, new LinearLayout.LayoutParams(0, dp(36), 1f));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, dp(34), 1f);
         params.setMarginStart(dp(6));
         tabs.addView(scheduleTab, params);
         return tabs;
@@ -1751,7 +1857,7 @@ public final class MainActivity extends Activity {
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
         LinearLayout header = row();
-        TextView title = text("工作流", 30, R.color.ui_text, WEIGHT_BOLD);
+        TextView title = text("工作流", 28, R.color.ui_text, WEIGHT_BOLD);
         title.setLetterSpacing(-0.02f);
         header.addView(title, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -1777,7 +1883,7 @@ public final class MainActivity extends Activity {
         header.addView(create);
         page.addView(header);
         page.addView(withTop(text("把多个流程按顺序引用组合成一个大工作流，"
-                + "改源流程会自动同步", 14, R.color.ui_secondary, WEIGHT_REGULAR), 4));
+                + "改源流程会自动同步", 13, R.color.ui_secondary, WEIGHT_REGULAR), 4));
         page.addView(withTop(segmentBar(), 14));
 
         if (workflows.isEmpty()) {
@@ -1793,7 +1899,10 @@ public final class MainActivity extends Activity {
         for (Workflow workflow : workflows) {
             LinearLayout item = card();
             LinearLayout titleRow = row();
-            titleRow.addView(text(workflow.name, 16, R.color.ui_text, WEIGHT_MEDIUM),
+            TextView workflowTitle = text(workflow.name, 16, R.color.ui_text, WEIGHT_BOLD);
+            workflowTitle.setSingleLine(true);
+            workflowTitle.setEllipsize(TextUtils.TruncateAt.END);
+            titleRow.addView(workflowTitle,
                     new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             titleRow.addView(moreButton("工作流「" + workflow.name + "」的更多操作",
                     v -> showWorkflowMenu(workflow)));
@@ -1904,7 +2013,7 @@ public final class MainActivity extends Activity {
         header.addView(schedule, scheduleParams);
         page.addView(header);
 
-        TextView title = text(workflow.name, 24, R.color.ui_text, WEIGHT_BOLD);
+        TextView title = text(workflow.name, 23, R.color.ui_text, WEIGHT_BOLD);
         page.addView(withTop(title, 10));
         Workflow.Expanded expanded = Workflow.expand(workflow, flows);
         page.addView(withTop(text(workflow.flowIds.size() + " 个引用流程 · 展开共 "
@@ -1928,10 +2037,13 @@ public final class MainActivity extends Activity {
         }
 
         Button add = makeButton();
-        add.setText("添加引用流程");
-        stylePill(add, true);
+        add.setText("＋ 添加引用流程");
+        styleDashed(add);
         add.setOnClickListener(v -> showAddRefDialog(workflow));
-        page.addView(withTop(add, 16));
+        LinearLayout.LayoutParams addParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(50));
+        addParams.topMargin = dp(14);
+        page.addView(add, addParams);
         return scrollPage(page);
     }
 
@@ -1949,8 +2061,8 @@ public final class MainActivity extends Activity {
         TextView number = text(String.valueOf(index + 1), 13, R.color.ui_accent_text,
                 WEIGHT_BOLD);
         number.setGravity(Gravity.CENTER);
-        number.setBackground(circle(c(R.color.ui_fill)));
-        header.addView(number, new LinearLayout.LayoutParams(dp(26), dp(26)));
+        number.setBackground(circle(palette.tonal));
+        header.addView(number, new LinearLayout.LayoutParams(dp(34), dp(34)));
         String name = flow == null ? "已失效的引用" : flow.name;
         LinearLayout.LayoutParams nameParams = new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
@@ -1994,10 +2106,12 @@ public final class MainActivity extends Activity {
                 }
             });
         }));
-        TextView handle = text("≡", 20, R.color.ui_tertiary, WEIGHT_REGULAR);
-        handle.setGravity(Gravity.CENTER);
+        ImageView handle = new ImageView(this);
+        handle.setImageResource(R.drawable.ic_drag);
+        handle.setColorFilter(palette.tertiary);
+        handle.setPadding(dp(12), dp(12), dp(12), dp(12));
         handle.setContentDescription("拖动排序");
-        header.addView(handle, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        header.addView(handle, new LinearLayout.LayoutParams(dp(44), dp(44)));
         card.addView(header);
         String meta = flow == null ? "源流程已被删除，点 … 移除这个引用"
                 : flow.steps.size() + " 步 · 引用（改源流程自动同步）";
@@ -2086,11 +2200,11 @@ public final class MainActivity extends Activity {
     private View buildScheduleList() {
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
-        TextView title = text("定时任务", 30, R.color.ui_text, WEIGHT_BOLD);
+        TextView title = text("定时任务", 28, R.color.ui_text, WEIGHT_BOLD);
         title.setLetterSpacing(-0.02f);
         page.addView(title);
         page.addView(withTop(text("到时自动回放流程或工作流；"
-                + "在流程/工作流详情点「定时」创建", 14, R.color.ui_secondary,
+                + "在流程/工作流详情点「定时」创建", 13, R.color.ui_secondary,
                 WEIGHT_REGULAR), 4));
         page.addView(withTop(segmentBar(), 14));
 
@@ -2152,7 +2266,10 @@ public final class MainActivity extends Activity {
     private View buildScheduleCard(ScheduleTask task, java.util.List<ScheduleTask> tasks) {
         LinearLayout item = card();
         LinearLayout titleRow = row();
-        titleRow.addView(text(task.targetName, 16, R.color.ui_text, WEIGHT_MEDIUM),
+        TextView scheduleTitle = text(task.targetName, 15, R.color.ui_text, WEIGHT_BOLD);
+        scheduleTitle.setSingleLine(true);
+        scheduleTitle.setEllipsize(TextUtils.TruncateAt.END);
+        titleRow.addView(scheduleTitle,
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         Switch toggle = new Switch(this);
         toggle.setChecked(task.enabled);
@@ -2350,16 +2467,16 @@ public final class MainActivity extends Activity {
 
     private LinearLayout buildA11yBanner() {
         LinearLayout banner = row();
-        banner.setPadding(dp(16), dp(10), dp(16), dp(10));
+        banner.setPadding(dp(13), dp(11), dp(13), dp(11));
         banner.setContentDescription("无障碍权限未开启，点此去开启");
         a11yBannerIcon = new ImageView(this);
         a11yBannerIcon.setImageResource(R.drawable.ic_warning);
-        banner.addView(a11yBannerIcon, new LinearLayout.LayoutParams(dp(24), dp(24)));
+        banner.addView(a11yBannerIcon, new LinearLayout.LayoutParams(dp(22), dp(22)));
         LinearLayout texts = new LinearLayout(this);
         texts.setOrientation(LinearLayout.VERTICAL);
         TextView title = new TextView(this);
         title.setText("无障碍权限未开启");
-        title.setTextSize(15);
+        title.setTextSize(14);
         title.setTypeface(MEDIUM_TYPEFACE);
         TextView sub = new TextView(this);
         sub.setText("探查、录制、回放暂不可用，点此去开启");
@@ -2372,7 +2489,7 @@ public final class MainActivity extends Activity {
         banner.addView(texts, textParams);
         TextView go = new TextView(this);
         go.setText("去开启");
-        go.setTextSize(14);
+        go.setTextSize(13);
         go.setTypeface(MEDIUM_TYPEFACE);
         banner.addView(go);
         banner.setOnClickListener(v -> {
@@ -2385,19 +2502,24 @@ public final class MainActivity extends Activity {
             }
         });
         // 浅色 A 版：琥珀浅底高亮；深色 C 版：深底 + 黄色警告
+        GradientDrawable bannerBg = new GradientDrawable();
+        bannerBg.setCornerRadius(dp(palette.cardRadius));
         if (palette.dark) {
-            banner.setBackgroundColor(0xFF2A2108);
+            bannerBg.setColor(0x21FBBF24);
+            bannerBg.setStroke(dp(1), 0x59FBBF24);
             a11yBannerIcon.setColorFilter(0xFFFFD60A);
             title.setTextColor(0xFFFFE9A8);
             sub.setTextColor(0xFFD8C58F);
             go.setTextColor(0xFFFFD60A);
         } else {
-            banner.setBackgroundColor(0xFFFFF1D6);
+            bannerBg.setColor(0xFFFFF3DF);
+            bannerBg.setStroke(dp(1), 0x40B25E00);
             a11yBannerIcon.setColorFilter(0xFFB25E09);
             title.setTextColor(0xFF7A4A00);
             sub.setTextColor(0xFF9A6A1F);
             go.setTextColor(0xFFB25E09);
         }
+        banner.setBackground(bannerBg);
         banner.setVisibility(View.GONE);
         return banner;
     }
@@ -2412,8 +2534,8 @@ public final class MainActivity extends Activity {
         a11yBanner.setVisibility(visible ? View.VISIBLE : View.GONE);
         if (visible) {
             if (bannerBreathing == null && a11yBannerIcon != null) {
-                bannerBreathing = ObjectAnimator.ofFloat(a11yBannerIcon, View.ALPHA, 1f, 0.35f);
-                bannerBreathing.setDuration(800);
+                bannerBreathing = ObjectAnimator.ofFloat(a11yBannerIcon, View.ALPHA, 1f, 0.45f);
+                bannerBreathing.setDuration(900);
                 bannerBreathing.setRepeatMode(ValueAnimator.REVERSE);
                 bannerBreathing.setRepeatCount(ValueAnimator.INFINITE);
                 bannerBreathing.start();
@@ -2472,23 +2594,30 @@ public final class MainActivity extends Activity {
     }
 
     private TextView sectionLabel(String label) {
-        TextView view = text(label, 13, R.color.ui_secondary, WEIGHT_REGULAR);
-        return view;
+        return text(label, 13, R.color.ui_secondary, WEIGHT_MEDIUM);
     }
 
     private View settingsRow(int iconRes, String title, String subtitle, String value,
                              boolean danger, Runnable onClick) {
         LinearLayout item = row();
         item.setPadding(0, dp(12), 0, dp(12));
+        FrameLayout iconBox = new FrameLayout(this);
+        iconBox.setBackground(round(palette.tonal, 9));
         ImageView icon = new ImageView(this);
         icon.setImageResource(iconRes);
         icon.setColorFilter(danger ? palette.red : palette.accent);
-        item.addView(icon, new LinearLayout.LayoutParams(dp(20), dp(20)));
+        FrameLayout.LayoutParams iconParams = new FrameLayout.LayoutParams(dp(19), dp(19));
+        iconParams.gravity = Gravity.CENTER;
+        iconBox.addView(icon, iconParams);
+        item.addView(iconBox, new LinearLayout.LayoutParams(dp(34), dp(34)));
         LinearLayout texts = new LinearLayout(this);
         texts.setOrientation(LinearLayout.VERTICAL);
         texts.addView(text(title, 15, R.color.ui_text, WEIGHT_REGULAR));
         if (subtitle != null && !subtitle.isEmpty()) {
-            texts.addView(text(subtitle, 12, R.color.ui_secondary, WEIGHT_REGULAR));
+            TextView sub = text(subtitle, 12, R.color.ui_secondary, WEIGHT_REGULAR);
+            sub.setSingleLine(true);
+            sub.setEllipsize(TextUtils.TruncateAt.END);
+            texts.addView(sub);
         }
         LinearLayout.LayoutParams textParams = new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
@@ -2523,13 +2652,13 @@ public final class MainActivity extends Activity {
         try {
             return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
         } catch (Exception e) {
-            return "2.2.0";
+            return "2.3.0";
         }
     }
 
     private View buildSettingsHome() {
         LinearLayout content = new LinearLayout(this);
-        content.addView(text("设置", 30, R.color.ui_text, WEIGHT_BOLD));
+        content.addView(text("设置", 28, R.color.ui_text, WEIGHT_BOLD));
 
         LinearLayout main = card();
         main.setPadding(dp(16), dp(2), dp(16), dp(2));
@@ -2608,7 +2737,7 @@ public final class MainActivity extends Activity {
             rebuildSettingsView();
         });
         header.addView(back, new LinearLayout.LayoutParams(dp(32), dp(32)));
-        TextView titleView = text(title, 24, R.color.ui_text, WEIGHT_BOLD);
+        TextView titleView = text(title, 23, R.color.ui_text, WEIGHT_BOLD);
         LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         titleParams.setMarginStart(dp(6));
@@ -2637,7 +2766,7 @@ public final class MainActivity extends Activity {
             Button chip = makeButton();
             chip.setText(labels[i]);
             chip.setTextSize(13);
-            stylePill(chip, logLevelFilter == level);
+            styleChip(chip, logLevelFilter == level);
             chip.setOnClickListener(v -> {
                 logLevelFilter = level;
                 logKeyword = search.getText().toString();
@@ -2750,19 +2879,22 @@ public final class MainActivity extends Activity {
 
         content.addView(withTop(sectionLabel("外观模式"), 16));
         LinearLayout modeCard = card();
+        modeCard.setPadding(dp(8), dp(8), dp(8), dp(8));
         LinearLayout modes = row();
+        modes.setBackground(round(palette.fill, 12));
+        modes.setPadding(dp(3), dp(3), dp(3), dp(3));
         for (int i = 0; i < AppSettings.MODE_LABELS.length; i++) {
             final int mode = i;
             Button button = makeButton();
             button.setText(AppSettings.MODE_LABELS[i]);
-            stylePill(button, settings.mode == mode);
+            styleSegment(button, settings.mode == mode);
             button.setOnClickListener(v -> {
                 if (settings.mode != mode) {
                     settings.mode = mode;
                     applyAppearance("外观已切换为" + AppSettings.MODE_LABELS[mode]);
                 }
             });
-            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, dp(44), 1f);
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, dp(36), 1f);
             if (i > 0) {
                 params.setMarginStart(dp(8));
             }
@@ -2818,7 +2950,7 @@ public final class MainActivity extends Activity {
         bubble.setGravity(Gravity.CENTER);
         bubble.setBackground(circle(palette.accent));
         bubble.setAlpha(settings.bubbleOpacity / 100f);
-        FrameLayout.LayoutParams bubbleParams = new FrameLayout.LayoutParams(dp(56), dp(56),
+        FrameLayout.LayoutParams bubbleParams = new FrameLayout.LayoutParams(dp(46), dp(46),
                 Gravity.END | Gravity.BOTTOM);
         bubbleParams.setMargins(0, dp(18), dp(16), dp(14));
         preview.addView(bubble, bubbleParams);
@@ -2880,7 +3012,12 @@ public final class MainActivity extends Activity {
     }
 
     private static final String CHANGELOG_TEXT =
-            "v2.2.0（2026-12-24）\n"
+            "v2.3.0（2026-12-24）\n"
+            + "· 全页面设计整改：A 浅色 + C 深色，导航图标在上文字在下横排，"
+            + "按钮去胶囊化，状态改紧凑一行条\n"
+            + "· 悬浮窗：呼吸光晕小球（录制红/探查蓝/回放绿），"
+            + "无操作 5 秒自动贴边半隐藏并收起面板，点面板外收起\n\n"
+            + "v2.2.0（2026-12-24）\n"
             + "· 无障碍未开启时所有页面顶部高亮横幅，警告图标呼吸，点击直达系统设置\n"
             + "· 新增设置页：版本、操作日志（分优先级可查找）、主题与颜色、关于\n"
             + "· 主题：浅色 A 版 / 深色 C 版 / 跟随系统，五种主题色，气泡不透明度\n"
@@ -2919,7 +3056,7 @@ public final class MainActivity extends Activity {
 
                 LinearLayout content = new LinearLayout(MainActivity.this);
                 content.setOrientation(LinearLayout.VERTICAL);
-                content.setPadding(dp(14), dp(12), dp(14), dp(12));
+                content.setPadding(dp(16), dp(12), dp(16), dp(12));
 
                 NodeCropView crop = new NodeCropView(MainActivity.this);
                 content.addView(crop, new LinearLayout.LayoutParams(
@@ -2941,7 +3078,8 @@ public final class MainActivity extends Activity {
                 valueParams.topMargin = dp(3);
                 content.addView(value, valueParams);
 
-                TextView meta = text("", 11, R.color.ui_tertiary, WEIGHT_REGULAR);
+                TextView meta = text("", 12, R.color.ui_secondary, WEIGHT_REGULAR);
+                meta.setTypeface(Typeface.MONOSPACE);
                 meta.setMaxLines(2);
                 meta.setEllipsize(TextUtils.TruncateAt.END);
                 meta.setLineSpacing(0, 1.1f);
@@ -2955,8 +3093,8 @@ public final class MainActivity extends Activity {
                 separator.setBackgroundColor(c(R.color.ui_separator));
                 LinearLayout.LayoutParams separatorParams = new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, dp(1));
-                separatorParams.setMarginStart(dp(14));
-                separatorParams.setMarginEnd(dp(14));
+                separatorParams.setMarginStart(dp(16));
+                separatorParams.setMarginEnd(dp(16));
                 item.addView(separator, separatorParams);
 
                 holder = new RowHolder(crop, title, value, meta);

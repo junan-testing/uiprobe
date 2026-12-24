@@ -15,7 +15,7 @@ final class AppSettings {
 
     static final String[] MODE_LABELS = {"跟随系统", "浅色", "深色"};
     static final String[] ACCENT_NAMES = {"系统蓝", "薄荷绿", "葡萄紫", "活力橙", "玫红"};
-    static final int[] ACCENTS = {0xFF0071EC, 0xFF1E9E6A, 0xFFAF52DE, 0xFFF07D00, 0xFFFF2D55};
+    static final int[] ACCENTS = {0xFF007AFF, 0xFF1E9E6A, 0xFFAF52DE, 0xFFF07D00, 0xFFFF2D55};
     static final int OPACITY_MIN = 30;
     static final int OPACITY_MAX = 100;
 
@@ -112,34 +112,52 @@ final class AppSettings {
         final int separator;
         final int fill;
         final int green;
-        final int red = 0xFFD70015;
+        final int red;
         final int amber;
+        /** 强调色浅底（tonal 按钮/图标底），随主题色。 */
+        final int tonal;
+        /** 底部导航底色。 */
+        final int navBg;
+        /** 卡片圆角 dp：A 版 16 / C 版 13（效果图定版）。 */
+        final int cardRadius;
+        /** 按钮圆角 dp：A 版 14 / C 版 10，非全胶囊。 */
+        final int btnRadius;
 
         Palette(boolean dark, int accent) {
             this.dark = dark;
             this.accent = accent;
             if (dark) {
-                // C 版深色专业
-                bg = 0xFF0B0E14;
-                card = 0xFF171B24;
-                text = 0xFFF5F7FB;
-                secondary = 0xFFA9B2C2;
-                tertiary = 0xFF566174;
-                separator = 0xFF2A303C;
-                fill = 0xFF222936;
-                green = 0xFF30D158;
-                amber = 0xFFFFB340;
+                // C 版深色专业工具（效果图 token）
+                bg = 0xFF0C0E12;
+                card = 0xFF151920;
+                text = 0xFFECEFF4;
+                secondary = 0xFF98A2B3;
+                tertiary = 0xFF5D6779;
+                separator = 0x17FFFFFF;
+                fill = 0xFF1E242F;
+                green = 0xFF4ADE80;
+                red = 0xFFF87171;
+                amber = 0xFFFBBF24;
+                tonal = (accent & 0x00FFFFFF) | 0x1F000000;
+                navBg = 0xFF101319;
+                cardRadius = 13;
+                btnRadius = 10;
             } else {
-                // A 版 Apple 克制浅色
-                bg = 0xFFF4F6FB;
+                // A 版 Apple HIG 精修浅色（效果图 token）
+                bg = 0xFFF2F2F7;
                 card = 0xFFFFFFFF;
-                text = 0xFF111827;
-                secondary = 0xFF5F6B7A;
-                tertiary = 0xFFA3ADBC;
-                separator = 0xFFE6EBF2;
-                fill = 0xFFEEF3FA;
-                green = 0xFF34C759;
-                amber = 0xFFB25E09;
+                text = 0xFF1C1C1E;
+                secondary = 0xFF6E6E73;
+                tertiary = 0xFFAEAEB2;
+                separator = 0x21603C43;
+                fill = 0xFFE9E9EE;
+                green = 0xFF248A3D;
+                red = 0xFFD70015;
+                amber = 0xFFB25E00;
+                tonal = (accent & 0x00FFFFFF) | 0x17000000;
+                navBg = 0xFFF9F9FB;
+                cardRadius = 16;
+                btnRadius = 14;
             }
         }
 

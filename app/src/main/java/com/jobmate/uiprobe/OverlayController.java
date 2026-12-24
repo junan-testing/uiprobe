@@ -51,8 +51,8 @@ final class OverlayController implements RecordingSession.Listener {
         void onReplayStop();
     }
 
-    private static final int RED = 0xFFD70015;
-    private static final int GREEN = 0xFF1E7D32;
+    private static final int RED = 0xFFD92D20;
+    private static final int GREEN = 0xFF1A9E54;
     private static final int GREY = 0xFF8E9AAF;
 
     // v2.2.0 外观跟随设置：主题色 / 深浅色 / 气泡不透明度
@@ -83,13 +83,13 @@ final class OverlayController implements RecordingSession.Listener {
         }
         if (panel != null) {
             panel.setAlpha(alpha);
-            panel.setBackground(round(panelBg(), 20));
+            panel.setBackground(round(panelBg(), palette().cardRadius + 4));
         }
         refresh();
     }
 
     private int panelBg() {
-        return palette().dark ? 0xF7171B24 : 0xF7FFFFFF;
+        return (palette().card & 0x00FFFFFF) | 0xF7000000;
     }
 
     private final Context context;
@@ -101,6 +101,11 @@ final class OverlayController implements RecordingSession.Listener {
     private WindowManager.LayoutParams params;
     private FrameLayout ball;
     private View ring;
+    private View ballCore;
+    private ImageView ballIcon;
+    /** 已贴边半隐藏（无操作 5 秒后），点球恢复。 */
+    private boolean docked;
+    private long lastInteractionMs;
     private LinearLayout panel;
     private LinearLayout panelBody;
     private boolean expanded;
@@ -116,6 +121,19 @@ final class OverlayController implements RecordingSession.Listener {
     private boolean replayPaused;
     /** 失败/变量提示显示中：定时刷新不能冲掉提示与输入框。 */
     private boolean promptActive;
+
+    /** 无操作 5 秒：收起面板并贴边半隐藏；不中断录制/回放/定时。 */
+    private final Runnable dockRunnable = () -> {
+        if (!attached || root == null) {
+            return;
+        }
+        if (OverlayLogic.shouldDock(System.currentTimeMillis(),
+                lastInteractionMs, promptActive)) {
+            dock();
+        } else {
+            scheduleDockCheck();
+        }
+    };
 
     private final Runnable ticker = new Runnable() {
         @Override
@@ -151,7 +169,9 @@ final class OverlayController implements RecordingSession.Listener {
                 WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+                        | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
                 PixelFormat.TRANSLUCENT);
         params.gravity = Gravity.TOP | Gravity.START;
         int width = context.getResources().getDisplayMetrics().widthPixels;
@@ -166,11 +186,13 @@ final class OverlayController implements RecordingSession.Listener {
         }
         RecordingSession.setListener(this);
         handler.post(ticker);
+        touchInteraction();
         refresh();
     }
 
     void hide() {
         handler.removeCallbacks(ticker);
+        handler.removeCallbacks(dockRunnable);
         stopBreathing();
         RecordingSession.setListener(null);
         if (attached && root != null) {
@@ -188,6 +210,75 @@ final class OverlayController implements RecordingSession.Listener {
         return attached;
     }
 
+    /** 与悬浮窗交互（点球/面板/拖动）重置 5 秒贴边计时。 */
+    private void touchInteraction() {
+        lastInteractionMs = System.currentTimeMillis();
+        scheduleDockCheck();
+    }
+
+    private void scheduleDockCheck() {
+        handler.removeCallbacks(dockRunnable);
+        if (attached) {
+            handler.postDelayed(dockRunnable,
+                    OverlayLogic.dockDelayMs(System.currentTimeMillis(),
+                            lastInteractionMs) + 50L);
+        }
+    }
+
+    /** 贴边半隐藏并收起面板；录制/回放/定时状态不受影响。 */
+    private void dock() {
+        expanded = false;
+        docked = true;
+        refresh();
+        // 面板收起后窗口变窄，布局完成后再按小球宽度算吸附位置
+        root.post(() -> {
+            if (!attached || !docked) {
+                return;
+            }
+            int screenWidth = context.getResources().getDisplayMetrics().widthPixels;
+            int viewWidth = root.getWidth() > 0 ? root.getWidth() : dp(58);
+            params.x = OverlayLogic.dockedX(screenWidth, viewWidth, params.x, dp(23));
+            updateLayout();
+        });
+    }
+
+    private void undock() {
+        if (!docked) {
+            return;
+        }
+        docked = false;
+        int screenWidth = context.getResources().getDisplayMetrics().widthPixels;
+        int viewWidth = root.getWidth() > 0 ? root.getWidth() : dp(58);
+        params.x = OverlayLogic.clampX(screenWidth, viewWidth, params.x, dp(8));
+        updateLayout();
+    }
+
+    private void expandPanel() {
+        undock();
+        expanded = true;
+        touchInteraction();
+        refresh();
+        // 面板展开后窗口变宽，布局后夹回屏幕内避免面板溢出右边缘
+        root.post(() -> {
+            if (!attached || !expanded) {
+                return;
+            }
+            int screenWidth = context.getResources().getDisplayMetrics().widthPixels;
+            int viewWidth = root.getWidth() > 0 ? root.getWidth() : dp(300);
+            int clamped = OverlayLogic.clampX(screenWidth, viewWidth, params.x, dp(8));
+            if (clamped != params.x) {
+                params.x = clamped;
+                updateLayout();
+            }
+        });
+    }
+
+    private void collapsePanel() {
+        expanded = false;
+        touchInteraction();
+        refresh();
+    }
+
     @Override
     public void onRecordingChanged() {
         handler.post(this::refresh);
@@ -203,7 +294,11 @@ final class OverlayController implements RecordingSession.Listener {
         replayStatus = status;
         replayPaused = paused;
         expanded = true;
-        handler.post(this::refresh);
+        handler.post(() -> {
+            undock();
+            touchInteraction();
+            refresh();
+        });
     }
 
     void clearReplayState() {
@@ -217,6 +312,8 @@ final class OverlayController implements RecordingSession.Listener {
         handler.post(() -> {
             expanded = true;
             promptActive = true;
+            undock();
+            touchInteraction();
             rebuildPanel();
             panelBody.removeAllViews();
             panelBody.addView(text("这一步没成功", 15, ink(), true));
@@ -250,6 +347,8 @@ final class OverlayController implements RecordingSession.Listener {
         handler.post(() -> {
             expanded = true;
             promptActive = true;
+            undock();
+            touchInteraction();
             rebuildPanel();
             panelBody.removeAllViews();
             panelBody.addView(text(password ? "输入密码" : "输入变量 ${" + name + "}",
@@ -313,29 +412,52 @@ final class OverlayController implements RecordingSession.Listener {
 
         panel = new LinearLayout(context);
         panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setPadding(dp(14), dp(12), dp(14), dp(12));
-        panel.setBackground(round(panelBg(), 20));
+        panel.setPadding(dp(16), dp(14), dp(16), dp(14));
+        GradientDrawable panelDrawable = round(panelBg(), palette().cardRadius + 4);
+        panelDrawable.setStroke(dp(1), palette().separator);
+        panel.setBackground(panelDrawable);
+        panel.setOnTouchListener((v, event) -> {
+            if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                touchInteraction();
+            }
+            return false;
+        });
         panel.setElevation(dp(8));
         LinearLayout.LayoutParams panelParams = new LinearLayout.LayoutParams(
                 dp(288), LinearLayout.LayoutParams.WRAP_CONTENT);
         panelParams.bottomMargin = dp(10);
         container.addView(panel, panelParams);
 
+        // 46dp 状态色小球 + 呼吸光晕（效果图），图标随状态切换
         ball = new FrameLayout(context);
         ring = new View(context);
-        ring.setBackground(ringDrawable(accent()));
-        ball.addView(ring, new FrameLayout.LayoutParams(dp(56), dp(56)));
-        ImageView logo = new ImageView(context);
-        logo.setImageResource(R.drawable.ic_launcher);
-        logo.setContentDescription("UI辅助测试悬浮窗，点按展开探查与录制");
-        FrameLayout.LayoutParams logoParams = new FrameLayout.LayoutParams(dp(44), dp(44));
-        logoParams.gravity = Gravity.CENTER;
-        ball.addView(logo, logoParams);
+        ring.setBackground(haloDrawable(accent()));
+        ball.addView(ring, new FrameLayout.LayoutParams(dp(58), dp(58)));
+        ballCore = new View(context);
+        ballCore.setBackground(circle(accent()));
+        FrameLayout.LayoutParams coreParams = new FrameLayout.LayoutParams(dp(46), dp(46));
+        coreParams.gravity = Gravity.CENTER;
+        ball.addView(ballCore, coreParams);
+        ballIcon = new ImageView(context);
+        ballIcon.setImageResource(R.drawable.ic_probe);
+        ballIcon.setColorFilter(0xFFFFFFFF);
+        ballIcon.setContentDescription("UI辅助测试悬浮窗，点按展开探查与录制");
+        FrameLayout.LayoutParams iconParams = new FrameLayout.LayoutParams(dp(23), dp(23));
+        iconParams.gravity = Gravity.CENTER;
+        ball.addView(ballIcon, iconParams);
         ball.setElevation(dp(8));
-        LinearLayout.LayoutParams ballParams = new LinearLayout.LayoutParams(dp(56), dp(56));
-        ballParams.setMarginEnd(dp(4));
+        LinearLayout.LayoutParams ballParams = new LinearLayout.LayoutParams(dp(58), dp(58));
         container.addView(ball, ballParams);
         makeBallDraggable(container);
+        // 点面板外区域收起：只监听外部触摸不拦截，目标应用照常收到点击，
+        // 录制中该点击按既有逻辑正常记录（本应用包名事件本就被忽略）。
+        container.setOnTouchListener((v, event) -> {
+            if (event.getActionMasked() == MotionEvent.ACTION_OUTSIDE
+                    && expanded && !promptActive) {
+                collapsePanel();
+            }
+            return false;
+        });
         return container;
     }
 
@@ -361,11 +483,13 @@ final class OverlayController implements RecordingSession.Listener {
         tabs.setPadding(dp(3), dp(3), dp(3), dp(3));
         TextView probeTab = tabButton("探查", probeModule);
         probeTab.setOnClickListener(v -> {
+            touchInteraction();
             probeModule = true;
             refresh();
         });
         TextView recordTab = tabButton("录制", !probeModule);
         recordTab.setOnClickListener(v -> {
+            touchInteraction();
             probeModule = false;
             refresh();
         });
@@ -508,31 +632,38 @@ final class OverlayController implements RecordingSession.Listener {
             return;
         }
         int color;
+        int iconRes;
         boolean breathe;
         if (RecordingSession.isRecording() && !RecordingSession.isPaused()) {
             color = RED;
+            iconRes = R.drawable.ic_record;
             breathe = true;
         } else if (RecordingSession.isPaused()) {
             color = GREY;
+            iconRes = R.drawable.ic_pause;
             breathe = false;
         } else if (replaying) {
             color = GREEN;
+            iconRes = R.drawable.ic_play;
             breathe = !replayPaused;
         } else if (UiSnapshot.freezeState().isFrozen()) {
             color = accent();
+            iconRes = R.drawable.ic_freeze;
             breathe = false;
         } else {
             color = accent();
+            iconRes = R.drawable.ic_probe;
             breathe = true;
         }
-        ring.setBackground(ringDrawable(color));
+        ring.setBackground(haloDrawable(color));
+        ballCore.setBackground(circle(color));
+        ballIcon.setImageResource(iconRes);
         if (breathe) {
             startBreathing();
         } else {
             stopBreathing();
             ball.setScaleX(1f);
             ball.setScaleY(1f);
-            ball.setAlpha(1f);
         }
     }
 
@@ -541,16 +672,18 @@ final class OverlayController implements RecordingSession.Listener {
             return;
         }
         breathing = ValueAnimator.ofFloat(0f, 1f);
-        breathing.setDuration(1200);
+        breathing.setDuration(1100);
         breathing.setRepeatMode(ValueAnimator.REVERSE);
         breathing.setRepeatCount(ValueAnimator.INFINITE);
         breathing.setInterpolator(new AccelerateDecelerateInterpolator());
         breathing.addUpdateListener(animation -> {
             float fraction = (float) animation.getAnimatedValue();
-            float scale = 1f + 0.08f * fraction;
+            float scale = 1f + 0.05f * fraction;
             ball.setScaleX(scale);
             ball.setScaleY(scale);
-            ring.setAlpha(0.55f + 0.45f * fraction);
+            ring.setScaleX(0.82f + 0.18f * fraction);
+            ring.setScaleY(0.82f + 0.18f * fraction);
+            ring.setAlpha(0.75f - 0.55f * fraction);
         });
         breathing.start();
     }
@@ -561,7 +694,9 @@ final class OverlayController implements RecordingSession.Listener {
             breathing = null;
         }
         if (ring != null) {
-            ring.setAlpha(1f);
+            ring.setAlpha(0.35f);
+            ring.setScaleX(0.9f);
+            ring.setScaleY(0.9f);
         }
     }
 
@@ -579,6 +714,8 @@ final class OverlayController implements RecordingSession.Listener {
             public boolean onTouch(View v, MotionEvent event) {
                 switch (event.getActionMasked()) {
                     case MotionEvent.ACTION_DOWN:
+                        touchInteraction();
+                        undock();
                         startX = params.x;
                         startY = params.y;
                         touchX = event.getRawX();
@@ -601,9 +738,13 @@ final class OverlayController implements RecordingSession.Listener {
                     case MotionEvent.ACTION_CANCEL:
                         if (moved) {
                             snapToEdge(container);
+                            touchInteraction();
                         } else if (event.getActionMasked() == MotionEvent.ACTION_UP) {
-                            expanded = !expanded;
-                            refresh();
+                            if (expanded) {
+                                collapsePanel();
+                            } else {
+                                expandPanel();
+                            }
                         }
                         return true;
                     default:
@@ -616,8 +757,9 @@ final class OverlayController implements RecordingSession.Listener {
     private void snapToEdge(LinearLayout container) {
         int screenWidth = context.getResources().getDisplayMetrics().widthPixels;
         int viewWidth = container.getWidth() > 0 ? container.getWidth() : dp(64);
-        params.x = params.x + viewWidth / 2 < screenWidth / 2
-                ? dp(8) : Math.max(dp(8), screenWidth - viewWidth - dp(8));
+        params.x = OverlayLogic.clampX(screenWidth, viewWidth,
+                params.x + viewWidth / 2 < screenWidth / 2
+                        ? dp(8) : screenWidth - viewWidth - dp(8), dp(8));
         updateLayout();
     }
 
@@ -634,7 +776,7 @@ final class OverlayController implements RecordingSession.Listener {
     private TextView tabButton(String label, boolean selected) {
         TextView tab = text(label, 14, selected ? ink() : secondary(), selected);
         tab.setGravity(Gravity.CENTER);
-        tab.setBackground(round(selected ? 0xFFFFFFFF : 0x00000000, 10));
+        tab.setBackground(round(selected ? palette().card : 0x00000000, 9));
         tab.setContentDescription(label + "模块");
         return tab;
     }
@@ -647,16 +789,20 @@ final class OverlayController implements RecordingSession.Listener {
         button.setGravity(Gravity.CENTER);
         button.setPadding(dp(10), dp(8), dp(10), dp(6));
         button.setBackground(new RippleDrawable(
-                ColorStateList.valueOf((accent() & 0x00FFFFFF) | 0x26000000), round(palette().fill, 16), null));
+                ColorStateList.valueOf((accent() & 0x00FFFFFF) | 0x26000000),
+                round(palette().fill, palette().btnRadius + 2), null));
         button.setContentDescription(label);
         ImageView icon = new ImageView(context);
         icon.setImageResource(iconRes);
         icon.setColorFilter(tint);
-        button.addView(icon, new LinearLayout.LayoutParams(dp(26), dp(26)));
+        button.addView(icon, new LinearLayout.LayoutParams(dp(23), dp(23)));
         TextView caption = text(label, 11, ink(), false);
         caption.setGravity(Gravity.CENTER);
         button.addView(withTop(caption, 3));
-        button.setOnClickListener(listener);
+        button.setOnClickListener(v -> {
+            touchInteraction();
+            listener.onClick(v);
+        });
         button.setOnLongClickListener(v -> {
             Feedback.toast(context, label);
             return true;
@@ -689,11 +835,19 @@ final class OverlayController implements RecordingSession.Listener {
         return drawable;
     }
 
-    private GradientDrawable ringDrawable(int color) {
+    /** 呼吸光晕：状态色半透明圆，缩放+透明度往复。 */
+    private GradientDrawable haloDrawable(int color) {
         GradientDrawable drawable = new GradientDrawable();
         drawable.setShape(GradientDrawable.OVAL);
-        drawable.setColor(0xFFFFFFFF);
-        drawable.setStroke(dp(3), color);
+        drawable.setColor((color & 0x00FFFFFF) | 0x40000000);
+        return drawable;
+    }
+
+    private GradientDrawable circle(int color) {
+        GradientDrawable drawable = new GradientDrawable();
+        drawable.setShape(GradientDrawable.OVAL);
+        drawable.setColor(color);
+        drawable.setStroke(dp(2), 0xE6FFFFFF);
         return drawable;
     }
 

@@ -31,4 +31,5 @@
 - 全量单元测试必须跑（不只新增），编译验证用 `javac --release 17` + 自动生成的 `R.java` stub；结果追加写入 `docs/测试报告.md`。
 - 已验证与未验证明确分开：Gradle/AGP/Lint/真机未跑通就写 UNVERIFIED。
 - **每次构建或测试完成后必产出一份简洁报告，原文发到聊天并作为交付物呈现**：由 `scripts/test_suite.sh` 自动生成 `docs/构建测试报告.md`（模板见 [测试规范](docs/测试规范.md) 第 6 节）；走 Gradle/APK 构建时按同一模板手写。跑不通也如实出报告（FAIL / UNVERIFIED），不需要再询问是否要报告。简洁报告只放结果，影响面与风险另在聊天补一句。
+- **每次构建出 APK 必须把 APK 文件本身发到聊天**（Leo 2026-12-24 定，长期有效）：拷一份到 `/workspace/UiProbe-v<版本>.debug.apk`（或 `-release.apk`，保留已有副本不覆盖历史版本），用 present_files 与简洁报告一起交付，并写清文件名、大小、SHA-256；若已推送 Gitee Release，同时给下载链接。不要只给路径或只给 Release 链接而不发文件。
 - 详见 [测试规范](docs/测试规范.md)。

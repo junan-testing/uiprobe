@@ -3,6 +3,12 @@
 本文件记录用户可感知的版本变化。版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)，
 发布标签使用 annotated tag（如 `v1.2.0`）。
 
+## Unreleased（未发版）
+
+### 文档
+
+- 新增长期交付规范（`AGENTS.md`、`docs/测试规范.md` 第 7 节）：每次构建出 APK 必须把 APK 文件本身发到聊天，并附版本化文件名、大小、SHA-256、包名/版本号、签名与 `classes.dex` 自查结果及远端推送状态；无新 APK 时不重复发旧包。无源码改动。
+
 ## v2.3.1 - 2026-12-24
 
 ### 优化

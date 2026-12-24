@@ -71,7 +71,7 @@ chore: 更新构建与交付配置
 
 ## Gitee 远端
 
-- 仓库：`https://gitee.com/lyh53/appium-ui-probe`（私有）。
+- 仓库：`https://gitee.com/lyh53/appium-ui-probe`（公开）。
 - 推送使用 HTTPS 凭据，凭据只保存在本机凭据存储；不要写进 URL、README 或提交历史。
 - 首次发布推送：
   ```bash

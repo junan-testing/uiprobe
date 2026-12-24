@@ -44,6 +44,125 @@ def glob_text(pattern: str) -> str:
 JAVA = glob_text("app/src/main/java/com/jobmate/uiprobe/*.java")
 ALL_DRAWABLE = glob_text("app/src/main/res/drawable/*.xml")
 
+# ---- VectorDrawable pathData 严格语法校验（Android PathParser 同规则） ----
+# v2.4.1 崩因：Iconsax Bulk 原样导出的压缩 pathData（如 `a4.26 4.26 0 003.54 6.61`）
+# 把弧命令的 flag 与坐标粘在一起，Android 按浮点读取时参数个数错位，
+# 加载图标抛 Resources$NotFoundException 杀死主线程及同进程无障碍服务。
+_PATH_ARITY = {"M": 2, "L": 2, "H": 1, "V": 1, "C": 6, "S": 4, "Q": 4, "T": 2, "A": 7, "Z": 0}
+_PATH_CMDS = set(_PATH_ARITY) | {c.lower() for c in _PATH_ARITY}
+
+
+class PathSyntaxError(ValueError):
+    pass
+
+
+class _PathScanner:
+    def __init__(self, s: str):
+        self.s, self.i, self.n = s, 0, len(s)
+
+    def skip(self):
+        while self.i < self.n and (self.s[self.i].isspace() or self.s[self.i] == ","):
+            self.i += 1
+
+    def peek(self):
+        self.skip()
+        return self.s[self.i] if self.i < self.n else ""
+
+    def number(self) -> str:
+        self.skip()
+        start, s, n = self.i, self.s, self.n
+        if self.i < n and s[self.i] in "+-":
+            self.i += 1
+        digits = 0
+        while self.i < n and s[self.i].isdigit():
+            self.i += 1
+            digits += 1
+        if self.i < n and s[self.i] == ".":
+            self.i += 1
+            while self.i < n and s[self.i].isdigit():
+                self.i += 1
+                digits += 1
+        if digits == 0:
+            raise PathSyntaxError(f"位置 {start} 处应为数字：{s[start:start + 16]!r}")
+        if self.i < n and s[self.i] in "eE":
+            j = self.i + 1
+            if j < n and s[j] in "+-":
+                j += 1
+            d = 0
+            while j < n and s[j].isdigit():
+                j += 1
+                d += 1
+            if d == 0:
+                raise PathSyntaxError(f"位置 {self.i} 处指数格式非法")
+            self.i = j
+        return s[start:self.i]
+
+    def flag(self) -> str:
+        # Android VectorDrawable 解析弧命令时把 7 个参数一律按完整浮点读取：
+        # flag 必须单独成为 "0"/"1" 一个 token，粘写（如 003.54、01）会让参数计数错位。
+        self.skip()
+        start = self.i
+        token = self.number()
+        if token not in ("0", "1"):
+            raise PathSyntaxError(f"位置 {start} 处弧标记必须为独立的 0/1：{token!r}")
+        return token
+
+    def starts_number(self) -> bool:
+        self.skip()
+        return self.i < self.n and (self.s[self.i].isdigit() or self.s[self.i] in "+-.")
+
+    def group(self, cmd: str) -> list:
+        if cmd.upper() == "A":
+            return [self.number(), self.number(), self.number(),
+                    self.flag(), self.flag(), self.number(), self.number()]
+        return [self.number() for _ in range(_PATH_ARITY[cmd.upper()])]
+
+    def parse(self) -> int:
+        groups = 0
+        if not self.peek():
+            return 0
+        while self.peek():
+            if self.peek() not in _PATH_CMDS:
+                raise PathSyntaxError(f"位置 {self.i} 处应为命令：{self.s[self.i:self.i + 16]!r}")
+            cmd = self.peek()
+            self.i += 1
+            if cmd.upper() == "Z":
+                groups += 1
+                continue
+            count = 0
+            while True:
+                self.skip()
+                if self.i >= self.n or self.s[self.i] in _PATH_CMDS:
+                    break
+                if not self.starts_number():
+                    raise PathSyntaxError(f"命令 {cmd} 位置 {self.i} 出现非法字符 {self.s[self.i]!r}")
+                self.group(cmd)
+                count += 1
+                groups += 1
+                if cmd == "M":
+                    cmd = "L"
+                elif cmd == "m":
+                    cmd = "l"
+            if count == 0:
+                raise PathSyntaxError(f"命令 {cmd} 缺少参数")
+        return groups
+
+
+def check_vector_paths():
+    """校验 res/drawable/*.xml 全部 android:pathData；返回 (总数, 问题列表)。"""
+    total = 0
+    problems = []
+    for f in sorted((RES / "drawable").glob("*.xml")):
+        text = f.read_text(encoding="utf-8", errors="replace")
+        for m in re.finditer(r'android:pathData="([^"]*)"', text):
+            total += 1
+            try:
+                _PathScanner(m.group(1)).parse()
+            except PathSyntaxError as e:
+                problems.append(f"{f.name}: {e}")
+    return total, problems
+
+
 # 每个作用域只读取一次，避免规则数量增加后重复 IO
 SCOPES = {
     "java": JAVA,
@@ -160,6 +279,10 @@ RULES = [
     rule("兼容性", "CP-12", "不申请 INTERNET 权限", "manifest", r"android.permission.INTERNET", mode="absent"),
     rule("兼容性", "CP-13", "usesCleartextTraffic=false", "manifest", r'usesCleartextTraffic="false"'),
     rule("兼容性", "CP-14", "Gradle wrapper 版本 8.7", "gradle", r"gradle-8\.7"),
+    rule("兼容性", "CP-15", "全部 VectorDrawable pathData 符合 Android PathParser（参数分隔 / 弧标记独立 0/1）",
+         "drawable", "", mode="vector_path", severity="error"),
+    rule("兼容性", "CP-16", "图标加载异常兜底（不因单个坏 drawable 崩主线程与无障碍服务）",
+         "java", r"图标资源加载失败", mode="mincount", count=2),
 
     # ---------------- 易用性 ----------------
     rule("易用性", "EU-01", "全局统一反馈入口 Feedback.toast", "java", r"class Feedback[\s\S]{0,600}static void toast"),
@@ -228,6 +351,14 @@ CATS = ["UI", "功能", "兼容性", "易用性", "性能", "安全"]
 
 
 def evaluate(r):
+    if r["mode"] == "vector_path":
+        total, problems = check_vector_paths()
+        ok = total > 0 and not problems
+        if problems:
+            evidence = f"{total} 条 pathData，{len(problems)} 条非法：{'；'.join(problems[:3])}"
+        else:
+            evidence = f"{total} 条 pathData 全部通过严格语法校验"
+        return ok, evidence
     text = SCOPES[r["scope"]]
     pattern = re.compile(r["pattern"], re.DOTALL)
     if r["mode"] == "absent":

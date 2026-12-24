@@ -12,6 +12,7 @@ import android.os.Looper;
 import android.provider.Settings;
 import android.text.InputType;
 import android.text.TextUtils;
+import android.util.Log;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
@@ -115,6 +116,9 @@ final class OverlayController implements RecordingSession.Listener {
     private LinearLayout panel;
     private LinearLayout panelBody;
     private MaxHeightScrollView panelScroll;
+    /** 录制面板计时/步数文本：ticker 原地更新，避免整面板重建丢点击。 */
+    private TextView recordTimerView;
+    private TextView recordCountView;
     private boolean expanded;
     private boolean attached;
     private boolean probeModule = true;
@@ -145,10 +149,26 @@ final class OverlayController implements RecordingSession.Listener {
     private final Runnable ticker = new Runnable() {
         @Override
         public void run() {
-            refresh();
+            // 录制中面板展开时只原地刷新计时/步数，不整面板重建：
+            // 每 600ms removeAllViews + addView 不仅抖动，还会让正在按下的按钮丢失点击。
+            if (expanded && !replaying && !promptActive && RecordingSession.isRecording()
+                    && recordTimerView != null && recordCountView != null) {
+                updateRecordTick();
+            } else {
+                refresh();
+            }
             handler.postDelayed(this, 600);
         }
     };
+
+    /** 仅更新录制面板上的计时与步数文本（不重建视图）。 */
+    private void updateRecordTick() {
+        long elapsed = RecordingSession.elapsedMs() / 1000;
+        boolean paused = RecordingSession.isPaused();
+        recordTimerView.setText(String.format(Locale.US, "%02d:%02d", elapsed / 60, elapsed % 60));
+        recordCountView.setText("· " + RecordingSession.stepCount() + " 步 · "
+                + (paused ? "已暂停" : "录制中"));
+    }
 
     OverlayController(Context context, Callback callback) {
         this.context = context;
@@ -242,8 +262,8 @@ final class OverlayController implements RecordingSession.Listener {
                 return;
             }
             int screenWidth = context.getResources().getDisplayMetrics().widthPixels;
-            int viewWidth = root.getWidth() > 0 ? root.getWidth() : dp(58);
-            params.x = OverlayLogic.dockedX(screenWidth, viewWidth, params.x, dp(23));
+            // 用固定的球宽 58dp，避免收纳瞬间 root 仍是旧面板宽度导致停靠位置漂移。
+            params.x = OverlayLogic.dockedX(screenWidth, dp(58), params.x, dp(23));
             updateLayout();
         });
     }
@@ -254,8 +274,7 @@ final class OverlayController implements RecordingSession.Listener {
         }
         docked = false;
         int screenWidth = context.getResources().getDisplayMetrics().widthPixels;
-        int viewWidth = root.getWidth() > 0 ? root.getWidth() : dp(58);
-        params.x = OverlayLogic.clampX(screenWidth, viewWidth, params.x, dp(8));
+        params.x = OverlayLogic.clampX(screenWidth, dp(58), params.x, dp(8));
         updateLayout();
     }
 
@@ -263,19 +282,12 @@ final class OverlayController implements RecordingSession.Listener {
         undock();
         expanded = true;
         touchInteraction();
+        // 面板宽固定 300dp，直接按面板宽夹回屏幕内；不能用 root.getWidth()，
+        // 展开瞬间它仍是 58dp 球宽，会把面板放到屏幕外。
+        int screenWidth = context.getResources().getDisplayMetrics().widthPixels;
+        params.x = OverlayLogic.clampX(screenWidth, dp(300), params.x, dp(8));
         refresh();
-        root.post(() -> {
-            if (!attached || !expanded) {
-                return;
-            }
-            int screenWidth = context.getResources().getDisplayMetrics().widthPixels;
-            int viewWidth = root.getWidth() > 0 ? root.getWidth() : dp(300);
-            int clamped = OverlayLogic.clampX(screenWidth, viewWidth, params.x, dp(8));
-            if (clamped != params.x) {
-                params.x = clamped;
-                updateLayout();
-            }
-        });
+        updateLayout();
     }
 
     private void collapsePanel() {
@@ -494,6 +506,8 @@ final class OverlayController implements RecordingSession.Listener {
             return;
         }
         panel.removeAllViews();
+        recordTimerView = null;
+        recordCountView = null;
         panel.setVisibility(expanded ? View.VISIBLE : View.GONE);
         if (!expanded) {
             return;
@@ -627,15 +641,17 @@ final class OverlayController implements RecordingSession.Listener {
             dot.setAlpha(0.3f);
         }
         timerRow.addView(dot, new LinearLayout.LayoutParams(dp(9), dp(9)));
-        TextView timer = text(String.format(Locale.US, "%02d:%02d",
+        recordTimerView = text(String.format(Locale.US, "%02d:%02d",
                 elapsed / 60, elapsed % 60), 30, ink(), true);
+        TextView timer = recordTimerView;
         timer.setTypeface(Typeface.MONOSPACE);
         LinearLayout.LayoutParams timerParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         timerParams.setMarginStart(dp(8));
         timerRow.addView(timer, timerParams);
-        TextView count = text("· " + RecordingSession.stepCount() + " 步 · "
+        recordCountView = text("· " + RecordingSession.stepCount() + " 步 · "
                 + (paused ? "已暂停" : "录制中"), 13, secondary(), false);
+        TextView count = recordCountView;
         LinearLayout.LayoutParams countParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         countParams.setMarginStart(dp(8));
@@ -819,7 +835,6 @@ final class OverlayController implements RecordingSession.Listener {
                 switch (event.getActionMasked()) {
                     case MotionEvent.ACTION_DOWN:
                         touchInteraction();
-                        undock();
                         startX = params.x;
                         startY = params.y;
                         touchX = event.getRawX();
@@ -829,8 +844,17 @@ final class OverlayController implements RecordingSession.Listener {
                     case MotionEvent.ACTION_MOVE:
                         int dx = Math.round(event.getRawX() - touchX);
                         int dy = Math.round(event.getRawY() - touchY);
-                        if (Math.abs(dx) > dp(6) || Math.abs(dy) > dp(6)) {
+                        if (!moved && (Math.abs(dx) > dp(6) || Math.abs(dy) > dp(6))) {
+                            // 真正开始拖动才取消贴边：按下即移动窗口会让后续事件坐标偏移，
+                            // 把点击误判成拖动，贴边半隐藏时点不开面板。
                             moved = true;
+                            undock();
+                            startX = params.x;
+                            startY = params.y;
+                            touchX = event.getRawX();
+                            touchY = event.getRawY();
+                            dx = 0;
+                            dy = 0;
                         }
                         if (moved) {
                             params.x = startX + dx;
@@ -860,7 +884,7 @@ final class OverlayController implements RecordingSession.Listener {
 
     private void snapToEdge(LinearLayout container) {
         int screenWidth = context.getResources().getDisplayMetrics().widthPixels;
-        int viewWidth = container.getWidth() > 0 ? container.getWidth() : dp(64);
+        int viewWidth = dp(58);
         params.x = OverlayLogic.clampX(screenWidth, viewWidth,
                 params.x + viewWidth / 2 < screenWidth / 2
                         ? dp(8) : screenWidth - viewWidth - dp(8), dp(8));
@@ -893,8 +917,13 @@ final class OverlayController implements RecordingSession.Listener {
         Button button = baseButton(textSize);
         button.setText(label);
         if (iconRes != 0) {
-            android.graphics.drawable.Drawable icon =
-                    context.getResources().getDrawable(iconRes, context.getTheme()).mutate();
+            android.graphics.drawable.Drawable icon;
+            try {
+                icon = context.getResources().getDrawable(iconRes, context.getTheme()).mutate();
+            } catch (RuntimeException e) {
+                Log.w("UiProbe", "图标资源加载失败，已降级为纯文字按钮：" + iconRes, e);
+                return button;
+            }
             int size = dp(18);
             icon.setBounds(0, 0, size, size);
             button.setCompoundDrawables(icon, null, null, null);

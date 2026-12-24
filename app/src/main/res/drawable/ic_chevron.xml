@@ -5,7 +5,7 @@
     android:viewportWidth="24" android:viewportHeight="24"
     android:tint="#111827">
     <path android:fillColor="#111827" android:fillAlpha=".4"
-        android:pathData="M13.23 8.52l-5.05 3.79v5.61c0 .96 1.16 1.44 1.84.76l5.18-5.18c.83-.83.83-2.18 0-3.01l-1.97-1.97z" />
+        android:pathData="M 13.23 8.52 l -5.05 3.79 v 5.61 c 0 .96 1.16 1.44 1.84 .76 l 5.18 -5.18 c .83 -.83 .83 -2.18 0 -3.01 l -1.97 -1.97 z" />
     <path android:fillColor="#111827"
-        android:pathData="M8.18 6.08v6.23l5.05-3.79-3.21-3.21c-.68-.67-1.84-.19-1.84.77z" />
+        android:pathData="M 8.18 6.08 v 6.23 l 5.05 -3.79 l -3.21 -3.21 c -.68 -.67 -1.84 -.19 -1.84 .77 z" />
 </vector>

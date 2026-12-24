@@ -6,6 +6,7 @@ import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.text.TextUtils;
+import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -151,9 +152,15 @@ final class UiKit {
         return drawable;
     }
 
-    /** 给文字按钮加左侧图标并跟随文字着色。 */
+    /** 给文字按钮加左侧图标并跟随文字着色。坏图标只降级为无图标，不拖垮主线程与无障碍服务。 */
     void setPillIcon(Button button, int iconRes) {
-        Drawable icon = a.getResources().getDrawable(iconRes, a.getTheme()).mutate();
+        Drawable icon;
+        try {
+            icon = a.getResources().getDrawable(iconRes, a.getTheme()).mutate();
+        } catch (RuntimeException e) {
+            Log.w("UiProbe", "图标资源加载失败，已降级为纯文字按钮：" + iconRes, e);
+            return;
+        }
         int size = dp(18);
         icon.setBounds(0, 0, size, size);
         button.setCompoundDrawables(icon, null, null, null);

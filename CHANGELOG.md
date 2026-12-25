@@ -3,6 +3,13 @@
 本文件只记录用户可感知的版本变化。版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)，
 发布标签使用 annotated tag（如 `v2.7.0`）。
 
+## v2.13.1 - 2026-12-26
+
+- 修复拖动步骤或编排引用松手后闪崩：触摸/拖拽回调内不再同步 `removeAllViews` 重建页面，改为 `post` 到事件分发结束后执行。
+- 修复拖动文件夹归档松手后闪崩：`DragEvent.ACTION_DROP` 里不再同步移除正在接收事件的视图。
+- 拖动取消只还原卡片位移与抬升，不再提交错误排序；松手后重置 `requestDisallowInterceptTouchEvent`。
+- 撤销/恢复操作按流程 id 查找当前重建后的对象，避免长按回调持有旧对象；撤销条文案更新增加子视图类型保护。
+
 ## v2.13.0 - 2026-12-26
 
 - 录制默认定位统一为 resource-id 优先，其次无障碍描述，最后才是文本；旧流程加载时自动把已有 resource-id 提升为首选候选，回放和导出同样按新顺序。

@@ -55,6 +55,19 @@ final class Flow {
         updatedAt = System.currentTimeMillis();
     }
 
+    /** 在列表里按 id 找回当前对象；重建后回调不能继续引用旧对象。 */
+    static Flow findById(List<Flow> flows, String id) {
+        if (flows == null || id == null || id.isEmpty()) {
+            return null;
+        }
+        for (Flow flow : flows) {
+            if (id.equals(flow.id)) {
+                return flow;
+            }
+        }
+        return null;
+    }
+
     private static int clamp(int value, int size) {
         return Math.max(0, Math.min(size - 1, value));
     }

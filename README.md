@@ -8,10 +8,10 @@
 [![Gitee Fork](https://gitee.com/lyh53/uiprobe/badge/fork.svg?theme=dark)](https://gitee.com/lyh53/uiprobe)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
 ![Android](https://img.shields.io/badge/Android-8.0%2B-3ddc84?logo=android&logoColor=white)
-![Status](https://img.shields.io/badge/status-v2.13.0%20dev-orange)
+![Status](https://img.shields.io/badge/status-v2.13.1%20dev-orange)
 
 > UI探针完全在本机运行：没有账号、没有广告和统计 SDK，不申请网络权限。流程、日志和设置只保存在手机里。
-> 当前开发版本为 `v2.13.0`，正式安装包以 Gitee Releases 为准；开发分支为 [`feature/brand-splash`](https://gitee.com/lyh53/uiprobe/tree/feature/brand-splash)。
+> 当前开发版本为 `v2.13.1`，正式安装包以 Gitee Releases 为准；开发分支为 [`feature/brand-splash`](https://gitee.com/lyh53/uiprobe/tree/feature/brand-splash)。
 
 ## 目录
 

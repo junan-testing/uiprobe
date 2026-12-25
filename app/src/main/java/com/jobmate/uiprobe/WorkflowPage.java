@@ -418,7 +418,9 @@ final class WorkflowPage {
                     case MotionEvent.ACTION_DOWN:
                         startY = event.getRawY();
                         dragging = false;
-                        v.getParent().requestDisallowInterceptTouchEvent(true);
+                        if (v.getParent() != null) {
+                            v.getParent().requestDisallowInterceptTouchEvent(true);
+                        }
                         return true;
                     case MotionEvent.ACTION_MOVE: {
                         float dy = event.getRawY() - startY;
@@ -431,12 +433,14 @@ final class WorkflowPage {
                         }
                         return true;
                     }
-                    case MotionEvent.ACTION_UP:
-                    case MotionEvent.ACTION_CANCEL: {
+                    case MotionEvent.ACTION_UP: {
                         float dy = event.getRawY() - startY;
                         card.setTranslationY(0);
                         card.setElevation(0);
-                        if (dragging) {
+                        if (v.getParent() != null) {
+                            v.getParent().requestDisallowInterceptTouchEvent(false);
+                        }
+                        if (dragging && card.getParent() != null) {
                             int cardHeight = Math.max(1, card.getHeight() + a.ui.dp(10));
                             int target = index + Math.round(dy / cardHeight);
                             target = Math.max(0,
@@ -445,8 +449,18 @@ final class WorkflowPage {
                                 workflow.moveRef(index, target);
                                 saveWorkflows();
                                 a.ui.toast("已调整引用顺序");
-                                rebuildWorkflowView();
+                                // 手势分发结束后再重建，避免同步移除正在被触摸的卡片。
+                                rebuildWorkflowViewAfterGesture();
                             }
+                        }
+                        return true;
+                    }
+                    case MotionEvent.ACTION_CANCEL: {
+                        card.setTranslationY(0);
+                        card.setElevation(0);
+                        dragging = false;
+                        if (v.getParent() != null) {
+                            v.getParent().requestDisallowInterceptTouchEvent(false);
                         }
                         return true;
                     }
@@ -454,6 +468,18 @@ final class WorkflowPage {
                         return false;
                 }
             }
+        });
+    }
+
+    void rebuildWorkflowViewAfterGesture() {
+        if (a.contentFrame == null) {
+            return;
+        }
+        a.contentFrame.post(() -> {
+            if (a.isFinishing() || a.isDestroyed()) {
+                return;
+            }
+            rebuildWorkflowView();
         });
     }
 

@@ -67,6 +67,21 @@ public class FlowOpsTest {
     }
 
     @Test
+    public void findByIdReturnsCurrentFlowAfterReload() {
+        Flow original = flowWithSteps("甲", "乙");
+        original.id = "flow-1";
+        Flow reloaded = flowWithSteps("甲", "乙");
+        reloaded.id = "flow-1";
+        java.util.ArrayList<Flow> flows = new java.util.ArrayList<>();
+        flows.add(reloaded);
+
+        Flow found = Flow.findById(flows, original.id);
+        assertTrue(found == reloaded);
+        assertTrue(Flow.findById(flows, "missing") == null);
+        assertTrue(Flow.findById(null, "flow-1") == null);
+    }
+
+    @Test
     public void inputStepsMergeByComponent() {
         ArrayList<FlowStep> steps = new ArrayList<>();
         FlowStep first = inputStep("com.demo:id/search", "测");

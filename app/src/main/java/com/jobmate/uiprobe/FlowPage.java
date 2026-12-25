@@ -104,6 +104,31 @@ final class FlowPage {
         FlowStore.saveFlows(a, a.flows);
     }
 
+    /** 找回重建后的当前流程对象，避免回调继续使用已过期的旧 Flow。 */
+    Flow liveFlow(Flow flow) {
+        if (flow == null) {
+            return null;
+        }
+        return Flow.findById(a.flows, flow.id);
+    }
+
+    /**
+     * 拖拽 / 触摸事件分发期间不能同步 removeAllViews：ViewGroup 仍在遍历子视图
+     * 派发 DragEvent，立即重建会访问已移除的子视图，在框架层触发闪崩。
+     * 状态在回调里先落盘，界面重建统一 post 到事件分发结束后的下一帧。
+     */
+    void rebuildFlowViewAfterGesture() {
+        if (a.contentFrame == null) {
+            return;
+        }
+        a.contentFrame.post(() -> {
+            if (a.isFinishing() || a.isDestroyed()) {
+                return;
+            }
+            rebuildFlowView();
+        });
+    }
+
     ScrollView scrollPage(LinearLayout content) {
         ScrollView scroll = new ScrollView(a);
         scroll.setBackgroundColor(a.probePage.c(R.color.ui_bg));
@@ -451,7 +476,8 @@ final class FlowPage {
                         flow.touch();
                         saveFlows();
                         a.ui.toast("已移入文件夹「" + folder.name + "」");
-                        rebuildFlowView();
+                        // 拖拽回调内同步重建会移除正在接收 DragEvent 的视图，必须延后。
+                        rebuildFlowViewAfterGesture();
                         return true;
                     }
                 }
@@ -1173,7 +1199,9 @@ final class FlowPage {
                     case MotionEvent.ACTION_DOWN:
                         startY = event.getRawY();
                         dragging = false;
-                        v.getParent().requestDisallowInterceptTouchEvent(true);
+                        if (v.getParent() != null) {
+                            v.getParent().requestDisallowInterceptTouchEvent(true);
+                        }
                         return true;
                     case MotionEvent.ACTION_MOVE: {
                         float dy = event.getRawY() - startY;
@@ -1186,12 +1214,14 @@ final class FlowPage {
                         }
                         return true;
                     }
-                    case MotionEvent.ACTION_UP:
-                    case MotionEvent.ACTION_CANCEL: {
+                    case MotionEvent.ACTION_UP: {
                         float dy = event.getRawY() - startY;
                         card.setTranslationY(0);
                         card.setElevation(0);
-                        if (dragging) {
+                        if (v.getParent() != null) {
+                            v.getParent().requestDisallowInterceptTouchEvent(false);
+                        }
+                        if (dragging && card.getParent() != null) {
                             int cardHeight = Math.max(1, card.getHeight() + a.ui.dp(10));
                             int target = index + Math.round(dy / cardHeight);
                             target = Math.max(0, Math.min(flow.steps.size() - 1, target));
@@ -1199,15 +1229,26 @@ final class FlowPage {
                                 a.history.push(flow.steps);
                                 flow.moveStep(index, target);
                                 saveFlows();
-                                rebuildFlowView();
                                 showUndoBar("已调整步骤顺序", () -> {
-                                    if (a.history.undoInto(flow)) {
+                                    Flow active = liveFlow(flow);
+                                    if (active != null && a.history.undoInto(active)) {
                                         saveFlows();
                                     }
                                     a.ui.toast("已撤销排序");
                                     rebuildFlowView();
                                 });
+                                rebuildFlowViewAfterGesture();
                             }
+                        }
+                        return true;
+                    }
+                    case MotionEvent.ACTION_CANCEL: {
+                        // 被系统取消（滚动接管、窗口切走）时只还原视觉，不提交排序。
+                        card.setTranslationY(0);
+                        card.setElevation(0);
+                        dragging = false;
+                        if (v.getParent() != null) {
+                            v.getParent().requestDisallowInterceptTouchEvent(false);
                         }
                         return true;
                     }
@@ -1223,7 +1264,10 @@ final class FlowPage {
             return;
         }
         a.undoAction = action;
-        ((TextView) a.undoBar.getChildAt(0)).setText(message);
+        if (a.undoBar.getChildCount() > 0
+                && a.undoBar.getChildAt(0) instanceof TextView) {
+            ((TextView) a.undoBar.getChildAt(0)).setText(message);
+        }
         a.undoBar.setVisibility(View.VISIBLE);
         if (a.undoTimeout != null) {
             a.uiHandler.removeCallbacks(a.undoTimeout);
@@ -1364,7 +1408,8 @@ final class FlowPage {
                                 saveFlows();
                                 rebuildFlowView();
                                 showUndoBar("已调整步骤顺序", () -> {
-                                    if (a.history.undoInto(flow)) {
+                                    Flow active = liveFlow(flow);
+                                    if (active != null && a.history.undoInto(active)) {
                                         saveFlows();
                                     }
                                     a.ui.toast("已撤销排序");
@@ -1379,7 +1424,8 @@ final class FlowPage {
                             saveFlows();
                             rebuildFlowView();
                             showUndoBar("已删除步骤", () -> {
-                                if (a.history.undoInto(flow)) {
+                                Flow active = liveFlow(flow);
+                                if (active != null && a.history.undoInto(active)) {
                                     saveFlows();
                                 }
                                 a.ui.toast("已恢复步骤");
@@ -1945,7 +1991,8 @@ final class FlowPage {
                     || FlowStep.ACTION_ASSERT.equals(step.action);
             if (configureNow) {
                 showSimpleStepEditor(flow, step, () -> {
-                    if (a.history.undoInto(flow)) {
+                    Flow active = liveFlow(flow);
+                    if (active != null && a.history.undoInto(active)) {
                         saveFlows();
                     }
                     a.ui.toast("已取消添加");
@@ -1955,7 +2002,8 @@ final class FlowPage {
             }
             rebuildFlowView();
             showUndoBar("已添加步骤", () -> {
-                if (a.history.undoInto(flow)) {
+                Flow active = liveFlow(flow);
+                if (active != null && a.history.undoInto(active)) {
                     saveFlows();
                 }
                 a.ui.toast("已撤销添加");
@@ -1978,7 +2026,8 @@ final class FlowPage {
         flow.touch();
         saveFlows();
         showSimpleStepEditor(flow, step, () -> {
-            if (a.history.undoInto(flow)) {
+            Flow active = liveFlow(flow);
+            if (active != null && a.history.undoInto(active)) {
                 saveFlows();
                 rebuildFlowView();
                 a.ui.toast("已取消添加点击步骤");
@@ -2057,7 +2106,8 @@ final class FlowPage {
                     rebuildFlowView();
                     a.ui.toast("已添加坐标点击，可拖动调整顺序");
                     showUndoBar("已添加坐标点击", () -> {
-                        if (a.history.undoInto(flow)) {
+                        Flow active = liveFlow(flow);
+                        if (active != null && a.history.undoInto(active)) {
                             saveFlows();
                         }
                         a.ui.toast("已撤销添加");

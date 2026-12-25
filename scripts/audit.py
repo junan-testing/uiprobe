@@ -463,6 +463,14 @@ RULES = [
     rule("功能", "FN-48", "变量管理、引用预览与缺失变量标红", "java",
          r"(?s)(?=.*class VariableLogic)(?=.*class FlowVariable)"
          r"(?=.*FlowStore\.loadVariables)(?=.*new VariableSpan)"),
+
+    # ---------------- v2.13.1 拖拽后延后重建（防同步移除子视图闪崩） ----------------
+    rule("性能", "PF-16", "拖拽/手势回调异步重建流程页", "flow_page",
+         r"(?s)(?=.*void rebuildFlowViewAfterGesture\(\))(?=.*contentFrame\.post\()"
+         r"(?=.*getActionMasked\(\))(?=.*ACTION_CANCEL)"),
+    rule("性能", "PF-17", "编排拖拽回调异步重建并处理取消", "java",
+         r"(?s)(?=.*void rebuildWorkflowViewAfterGesture\(\))(?=.*contentFrame\.post\()"
+         r"(?=.*case MotionEvent\.ACTION_CANCEL)"),
 ]
 
 CATS = ["UI", "功能", "兼容性", "易用性", "性能", "安全"]

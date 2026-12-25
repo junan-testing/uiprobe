@@ -27,6 +27,8 @@ final class FlowStep {
     static final String LOC_NONE = "none";
 
     static final String PASSWORD_PLACEHOLDER = "${password}";
+    /** 启动应用后，给“允许打开其他应用”等系统确认留出的默认等待。 */
+    static final String LAUNCH_APPROVAL_WAIT_MS = "3000";
 
     String id = "";
     String name = "";
@@ -155,6 +157,32 @@ final class FlowStep {
             return new String[]{LOC_RESOURCE_ID, r};
         }
         return new String[]{LOC_NONE, ""};
+    }
+
+    /**
+     * 输入框默认定位不使用当前输入值（录制时它正是刚输入的内容，回放时通常为空）。
+     * 优先资源 ID，其次内容描述；都没有时保持 LOC_NONE，交给界面提示补定位。
+     */
+    static String[] defaultInputLocator(String description, String resourceId) {
+        String d = description == null ? "" : description.trim();
+        String r = resourceId == null ? "" : resourceId.trim();
+        if (!r.isEmpty()) {
+            return new String[]{LOC_RESOURCE_ID, r};
+        }
+        if (!d.isEmpty()) {
+            return new String[]{LOC_DESCRIPTION, d};
+        }
+        return new String[]{LOC_NONE, ""};
+    }
+
+    /** 启动应用后自动追加的等待步，专门覆盖系统确认打开应用的几秒人工操作。 */
+    static FlowStep launchApprovalWait(String packageName) {
+        FlowStep wait = new FlowStep();
+        wait.action = ACTION_WAIT;
+        wait.name = "等待同意打开 APP";
+        wait.packageName = packageName == null ? "" : packageName;
+        wait.inputText = LAUNCH_APPROVAL_WAIT_MS;
+        return wait;
     }
 
     /** 去掉文本尾部的动态数字与分隔符，如「全部 128」→「全部」、「消息(3)」→「消息」。 */

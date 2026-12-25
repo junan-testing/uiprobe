@@ -60,6 +60,26 @@ public class ReplayLogicTest {
     }
 
     @Test
+    public void launchStepGetsWaitOnlyWhenOneIsMissing() {
+        FlowStep launch = new FlowStep();
+        launch.action = FlowStep.ACTION_LAUNCH;
+        launch.inputText = "com.demo.app";
+        FlowStep click = new FlowStep();
+        click.action = FlowStep.ACTION_CLICK;
+
+        List<FlowStep> inserted = ReplayLogic.withLaunchWaits(List.of(launch, click));
+        assertEquals(3, inserted.size());
+        assertEquals(FlowStep.ACTION_WAIT, inserted.get(1).action);
+        assertEquals(FlowStep.LAUNCH_APPROVAL_WAIT_MS, inserted.get(1).inputText);
+
+        FlowStep existingWait = FlowStep.launchApprovalWait("com.demo.app");
+        List<FlowStep> unchanged = ReplayLogic.withLaunchWaits(
+                List.of(launch, existingWait, click));
+        assertEquals(3, unchanged.size());
+        assertEquals(FlowStep.ACTION_WAIT, unchanged.get(1).action);
+    }
+
+    @Test
     public void swipeAndWaitParsing() {
         int[] up = ReplayLogic.swipeVector("向上滑动约 600px");
         assertEquals(0, up[0]);

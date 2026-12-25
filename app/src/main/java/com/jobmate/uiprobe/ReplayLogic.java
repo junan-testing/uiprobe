@@ -67,6 +67,31 @@ final class ReplayLogic {
         return new ArrayList<>(names);
     }
 
+    /**
+     * 回放前补齐启动应用后的确认等待。
+     * 新录制的流程已经带有等待步；旧流程在这里补一条临时等待，不修改已保存的流程数据。
+     */
+    static List<FlowStep> withLaunchWaits(List<FlowStep> source) {
+        ArrayList<FlowStep> result = new ArrayList<>();
+        if (source == null) {
+            return result;
+        }
+        for (int i = 0; i < source.size(); i++) {
+            FlowStep step = source.get(i);
+            result.add(step);
+            if (!FlowStep.ACTION_LAUNCH.equals(step.action)) {
+                continue;
+            }
+            FlowStep next = i + 1 < source.size() ? source.get(i + 1) : null;
+            if (next != null && FlowStep.ACTION_WAIT.equals(next.action)) {
+                continue;
+            }
+            String packageName = !step.inputText.isEmpty() ? step.inputText : step.packageName;
+            result.add(FlowStep.launchApprovalWait(packageName));
+        }
+        return result;
+    }
+
     /** 解析输入内容：变量从 values 取，缺失返回 null（调用方需提示输入）。 */
     static String resolveInput(String inputText, Map<String, String> values) {
         String name = variableName(inputText);

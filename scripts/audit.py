@@ -221,6 +221,8 @@ RULES = [
          r"mountBanner", mode="absent"),
     rule("UI", "UI-20", "卡片更多按钮改为 40dp 浅底方块", "main",
          r"new LinearLayout\.LayoutParams\(ui\.dp\(40\), ui\.dp\(40\)\)"),
+    rule("UI", "UI-21", "定位抽屉在 show 后重新应用全宽底部窗口布局", "java",
+         r"void applyWindowLayout\(\)[\s\S]{0,1000}window\.setLayout\(WindowManager\.LayoutParams\.MATCH_PARENT"),
 
     # ---------------- 功能 / 需求映射 ----------------
     rule("功能", "FN-01", "五种定位模式常量齐备", "java",
@@ -268,6 +270,8 @@ RULES = [
          r"recordingForeground\.reset\(packageOf\("),
     rule("功能", "FN-30", "定位抽屉含最简候选、单属性与 Python 三页签", "java",
          r"class LocatorSheet[\s\S]{0,22000}LocatorPython\.uiSelector"),
+    rule("功能", "FN-31", "输入步骤默认定位不复用当前输入值（资源 ID / 描述优先）", "java",
+         r"ACTION_INPUT\.equals\(action\)[\s\S]{0,120}defaultInputLocator"),
     rule("易用性", "EU-15", "步骤排序/删除有撤销栈", "java", r"class History"),
     rule("性能", "PF-15", "局部小图从共享截图绘制（文档约束）", "docs", r"共享的整屏截图"),
 

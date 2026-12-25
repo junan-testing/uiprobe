@@ -290,7 +290,9 @@ public final class UiProbeService extends AccessibilityService {
                 List<AccessibilityWindowInfo> windows = getWindows();
                 if (windows != null) {
                     for (AccessibilityWindowInfo window : windows) {
-                        if (window.getType() == AccessibilityWindowInfo.TYPE_APPLICATION) {
+                        int type = window.getType();
+                        if (type == AccessibilityWindowInfo.TYPE_APPLICATION
+                                || type == AccessibilityWindowInfo.TYPE_INPUT_METHOD) {
                             AccessibilityNodeInfo root = window.getRoot();
                             if (root != null && root != active) {
                                 roots.add(root);
@@ -455,6 +457,8 @@ public final class UiProbeService extends AccessibilityService {
                     launch.inputText = packageName;
                     launch.createdAt = System.currentTimeMillis();
                     RecordingSession.recordStep(launch);
+                    // 系统可能弹出“允许打开其他应用”确认；自动留出几秒人工同意。
+                    RecordingSession.recordStep(FlowStep.launchApprovalWait(packageName));
                 }
                 break;
             case AccessibilityEvent.TYPE_VIEW_CLICKED:
@@ -504,6 +508,7 @@ public final class UiProbeService extends AccessibilityService {
 
         AccessibilityNodeInfo source = event.getSource();
         String text = "";
+        String hint = "";
         if (source != null) {
             Rect bounds = new Rect();
             source.getBoundsInScreen(bounds);
@@ -519,11 +524,18 @@ public final class UiProbeService extends AccessibilityService {
             step.resourceId = id == null ? "" : id.trim();
             CharSequence cls = source.getClassName();
             step.className = cls == null ? "" : cls.toString();
-            String hint = NameSet.clean(source.getHintText());
-            step.componentName = !step.description.isEmpty() ? step.description
-                    : !text.isEmpty() ? text
-                    : !hint.isEmpty() ? hint
-                    : shortId(step.resourceId);
+            hint = NameSet.clean(source.getHintText());
+            if (FlowStep.ACTION_INPUT.equals(action)) {
+                step.componentName = !step.description.isEmpty() ? step.description
+                        : !hint.isEmpty() ? hint
+                        : !step.resourceId.isEmpty() ? shortId(step.resourceId)
+                        : text;
+            } else {
+                step.componentName = !step.description.isEmpty() ? step.description
+                        : !text.isEmpty() ? text
+                        : !hint.isEmpty() ? hint
+                        : shortId(step.resourceId);
+            }
         }
         if (text.isEmpty() && !event.getText().isEmpty()
                 && !FlowStep.ACTION_INPUT.equals(action)) {
@@ -532,14 +544,18 @@ public final class UiProbeService extends AccessibilityService {
                 step.componentName = text;
             }
         }
-        String[] locator = FlowStep.defaultLocator(text, step.description, step.resourceId);
+        // 输入步不能拿“刚输入的当前值”做定位：回放时输入框通常是空的。
+        String[] locator = FlowStep.ACTION_INPUT.equals(action)
+                ? FlowStep.defaultInputLocator(step.description, step.resourceId)
+                : FlowStep.defaultLocator(text, step.description, step.resourceId);
         step.locatorMode = locator[0];
         step.locatorValue = locator[1];
         step.defaultLocatorMode = locator[0];
         step.defaultLocatorValue = locator[1];
         step.needsLocator = FlowStep.LOC_NONE.equals(locator[0])
                 && (FlowStep.ACTION_CLICK.equals(action)
-                || FlowStep.ACTION_LONG_CLICK.equals(action));
+                || FlowStep.ACTION_LONG_CLICK.equals(action)
+                || FlowStep.ACTION_INPUT.equals(action));
         step.name = step.componentName.isEmpty()
                 ? FlowStep.actionLabel(action) + (step.needsLocator ? "（需补定位）" : "")
                 : step.componentName;

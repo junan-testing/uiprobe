@@ -786,6 +786,9 @@ final class FlowPage {
             }
             a.history.push(flow.steps);
             flow.steps.add(step);
+            if (FlowStep.ACTION_LAUNCH.equals(step.action)) {
+                flow.steps.add(FlowStep.launchApprovalWait(step.inputText));
+            }
             flow.touch();
             saveFlows();
             rebuildFlowView();

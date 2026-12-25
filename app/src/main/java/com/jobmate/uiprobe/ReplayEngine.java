@@ -92,7 +92,7 @@ final class ReplayEngine {
     void start(String title, List<FlowStep> enabledSteps, Map<String, String> vars) {
         this.title = title;
         steps.clear();
-        steps.addAll(enabledSteps);
+        steps.addAll(ReplayLogic.withLaunchWaits(enabledSteps));
         lines.clear();
         variables.clear();
         if (vars != null) {
@@ -201,7 +201,7 @@ final class ReplayEngine {
     }
 
     private void click(FlowStep step, boolean longClick) {
-        AccessibilityNodeInfo node = findNode(step);
+        AccessibilityNodeInfo node = findInputNode(step);
         if (node != null) {
             AccessibilityNodeInfo target = clickableAncestor(node, longClick);
             int action = longClick
@@ -319,11 +319,15 @@ final class ReplayEngine {
 
     /** 找节点：遍历窗口树按定位匹配；无定位时返回 null（走坐标兜底）。 */
     private AccessibilityNodeInfo findNode(FlowStep step) {
+        return findNode(step, false);
+    }
+
+    private AccessibilityNodeInfo findNode(FlowStep step, boolean editableOnly) {
         if (FlowStep.LOC_NONE.equals(step.locatorMode) || step.locatorValue.isEmpty()) {
             return null;
         }
         for (AccessibilityNodeInfo root : host.roots()) {
-            AccessibilityNodeInfo found = search(root, step, 0);
+            AccessibilityNodeInfo found = search(root, step, 0, editableOnly);
             if (found != null) {
                 return found;
             }
@@ -331,7 +335,35 @@ final class ReplayEngine {
         return null;
     }
 
-    private AccessibilityNodeInfo search(AccessibilityNodeInfo node, FlowStep step, int depth) {
+    /**
+     * 旧流程的输入步可能把刚输入的内容当成了定位值，回放时输入框为空而找不到。
+     * 用录制时保存的 resource-id / content-desc 兜底，避免要求用户重录。
+     */
+    private AccessibilityNodeInfo findInputNode(FlowStep step) {
+        AccessibilityNodeInfo node = findNode(step, true);
+        if (node != null) {
+            return node;
+        }
+        if (step.resourceId != null && !step.resourceId.isEmpty()) {
+            FlowStep fallback = new FlowStep();
+            fallback.locatorMode = FlowStep.LOC_RESOURCE_ID;
+            fallback.locatorValue = step.resourceId;
+            node = findNode(fallback, true);
+            if (node != null) {
+                return node;
+            }
+        }
+        if (step.description != null && !step.description.isEmpty()) {
+            FlowStep fallback = new FlowStep();
+            fallback.locatorMode = FlowStep.LOC_DESCRIPTION;
+            fallback.locatorValue = step.description;
+            node = findNode(fallback, true);
+        }
+        return node;
+    }
+
+    private AccessibilityNodeInfo search(AccessibilityNodeInfo node, FlowStep step, int depth,
+                                         boolean editableOnly) {
         if (node == null || depth > 40) {
             return null;
         }
@@ -340,11 +372,13 @@ final class ReplayEngine {
         String desc = node.getContentDescription() == null
                 ? "" : node.getContentDescription().toString();
         String id = node.getViewIdResourceName() == null ? "" : node.getViewIdResourceName();
-        if (ReplayLogic.matches(step.locatorMode, step.locatorValue, text, desc, id)) {
+        if ((!editableOnly || node.isEditable())
+                && ReplayLogic.matches(step.locatorMode, step.locatorValue, text, desc, id)) {
             return node;
         }
         for (int i = 0; i < node.getChildCount(); i++) {
-            AccessibilityNodeInfo found = search(node.getChild(i), step, depth + 1);
+            AccessibilityNodeInfo found = search(node.getChild(i), step, depth + 1,
+                    editableOnly);
             if (found != null) {
                 return found;
             }

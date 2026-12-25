@@ -1,6 +1,7 @@
 package com.jobmate.uiprobe;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
@@ -37,6 +38,29 @@ public class FlowStepTest {
 
         String[] none = FlowStep.defaultLocator("", "", "");
         assertEquals(FlowStep.LOC_NONE, none[0]);
+    }
+
+    @Test
+    public void inputLocatorDoesNotUseTheTypedValue() {
+        String[] byId = FlowStep.defaultInputLocator("搜索框", "com.demo:id/et_search");
+        assertEquals(FlowStep.LOC_RESOURCE_ID, byId[0]);
+        assertEquals("com.demo:id/et_search", byId[1]);
+
+        String[] byDesc = FlowStep.defaultInputLocator("搜索框", "");
+        assertEquals(FlowStep.LOC_DESCRIPTION, byDesc[0]);
+        assertEquals("搜索框", byDesc[1]);
+
+        assertArrayEquals(new String[]{FlowStep.LOC_NONE, ""},
+                FlowStep.defaultInputLocator("", ""));
+    }
+
+    @Test
+    public void launchApprovalWaitCarriesDurationAndTarget() {
+        FlowStep wait = FlowStep.launchApprovalWait("com.demo.app");
+        assertEquals(FlowStep.ACTION_WAIT, wait.action);
+        assertEquals("等待同意打开 APP", wait.name);
+        assertEquals("com.demo.app", wait.packageName);
+        assertEquals(FlowStep.LAUNCH_APPROVAL_WAIT_MS, wait.inputText);
     }
 
     @Test

@@ -17,6 +17,7 @@ import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
 import android.widget.Button;
+import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -64,6 +65,15 @@ final class LocatorSheet {
         buildDialog();
         render();
         dialog.show();
+        applyWindowLayout();
+        Window shownWindow = dialog.getWindow();
+        if (shownWindow != null) {
+            shownWindow.getDecorView().post(() -> {
+                if (dialog != null && dialog.isShowing()) {
+                    applyWindowLayout();
+                }
+            });
+        }
     }
 
     private void buildDialog() {
@@ -76,9 +86,6 @@ final class LocatorSheet {
             window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
             WindowManager.LayoutParams params = window.getAttributes();
             params.dimAmount = 0.30f;
-            params.width = WindowManager.LayoutParams.MATCH_PARENT;
-            params.height = WindowManager.LayoutParams.WRAP_CONTENT;
-            params.gravity = Gravity.BOTTOM;
             window.setAttributes(params);
         }
 
@@ -175,8 +182,30 @@ final class LocatorSheet {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         sheet.addView(bodyScroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        dialog.setContentView(sheet, new ViewGroup.LayoutParams(
+        dialog.setContentView(sheet, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        applyWindowLayout();
+    }
+
+    /**
+     * 必须在 setContentView / show 之后重新应用窗口尺寸。
+     * 否则自定义 Dialog 会按默认浮窗主题收成一条很窄的竖条（v2.5.0 真机回归）。
+     */
+    private void applyWindowLayout() {
+        Window window = dialog == null ? null : dialog.getWindow();
+        if (window == null) {
+            return;
+        }
+        window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        WindowManager.LayoutParams params = window.getAttributes();
+        params.dimAmount = 0.30f;
+        params.width = WindowManager.LayoutParams.MATCH_PARENT;
+        params.height = WindowManager.LayoutParams.WRAP_CONTENT;
+        params.gravity = Gravity.BOTTOM;
+        window.setAttributes(params);
+        window.setLayout(WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.WRAP_CONTENT);
+        window.setGravity(Gravity.BOTTOM);
     }
 
     private Button tabButton(String label) {

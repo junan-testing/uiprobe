@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>UiProbe v2.5 页面体系重构 · 统一横幅 / 标题 / 弹窗 / 操作表</title>
+<title>UiProbe v2.5 完整页面重构 · 横幅 / 标题 / 定位抽屉 / 弹窗 / 操作表</title>
 <style>
   * { box-sizing: border-box; }
   html, body { margin: 0; padding: 0; }
@@ -603,6 +603,100 @@
     background: color-mix(in srgb, var(--red) 13%, transparent); color: var(--red);
   }
 
+  /* 已确认的 XPath / 单属性 / Python 定位抽屉 */
+  .node-title-row { display: flex; align-items: flex-start; gap: 8px; }
+  .node-title-row .node-name { flex: 1; min-width: 0; }
+  .loc-trigger {
+    flex: 0 0 auto; height: 44px; padding: 0 10px 0 12px; border: 0; border-radius: 12px;
+    background: var(--tint-soft); color: var(--tint); font-size: 13px; font-weight: 700;
+    display: inline-flex; align-items: center; gap: 2px; cursor: pointer;
+  }
+  .loc-trigger:active { transform: scale(.97); }
+  .loc-trigger svg { width: 16px; height: 16px; }
+  .loc-layer {
+    position: absolute; inset: 0; z-index: 75; display: flex;
+    flex-direction: column; justify-content: flex-end;
+  }
+  .loc-scrim {
+    position: absolute; inset: 0; background: rgba(0,0,0,.30);
+    -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px);
+  }
+  .loc-sheet {
+    position: relative; width: 100%; max-height: 82%; display: flex; flex-direction: column;
+    background: var(--bg); color: var(--label); border-radius: 22px 22px 0 0;
+    box-shadow: 0 -18px 40px rgba(0,0,0,.22); overflow: hidden;
+  }
+  .loc-grab { width: 38px; height: 5px; border-radius: 999px; background: var(--sep); margin: 6px auto 8px; flex: 0 0 auto; }
+  .loc-head { display: flex; align-items: flex-start; gap: 12px; padding: 0 16px 4px; flex: 0 0 auto; }
+  .loc-title { font-size: 22px; line-height: 28px; font-weight: 760; letter-spacing: -.01em; }
+  .loc-sub { margin-top: 2px; font-size: 13px; line-height: 18px; color: var(--label2); word-break: break-all; }
+  .loc-hier { margin-top: 3px; font-size: 11px; line-height: 16px; color: var(--label3); word-break: break-all; }
+  .loc-done { margin-left: auto; min-height: 44px; padding: 0 4px 0 12px; border: 0; background: transparent; color: var(--tint); font-size: 15px; font-weight: 650; cursor: pointer; }
+  .loc-nav { display: flex; align-items: center; gap: 8px; padding: 4px 16px 10px; flex: 0 0 auto; }
+  .loc-navbtn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 3px;
+    height: 44px; padding: 0 10px; border: 0; border-radius: 12px;
+    background: var(--fill); color: var(--tint); font-size: 13px; font-weight: 650; cursor: pointer;
+  }
+  .loc-navbtn:active { transform: scale(.97); }
+  .loc-navbtn svg { width: 17px; height: 17px; }
+  .loc-count { flex: 1; text-align: center; font-size: 13px; color: var(--label2); font-variant-numeric: tabular-nums; }
+  .loc-tabs {
+    display: flex; gap: 3px; height: 44px; margin: 0 16px 10px; padding: 3px;
+    border-radius: 12px; background: var(--fill); flex: 0 0 auto;
+  }
+  .loc-tabs button {
+    flex: 1; border: 0; border-radius: 10px; background: transparent;
+    color: var(--label2); font-size: 13px; font-weight: 600; cursor: pointer;
+  }
+  .loc-tabs button.on { background: var(--cell); color: var(--label); font-weight: 700; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+  .loc-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 0 16px 24px; scrollbar-width: none; }
+  .loc-body::-webkit-scrollbar { display: none; }
+  .loc-candidate { background: var(--cell); border-radius: 14px; padding: 14px; margin-bottom: 10px; }
+  .loc-cand-head { display: flex; align-items: center; gap: 7px; margin-bottom: 9px; }
+  .loc-cand-type { font-size: 15px; font-weight: 700; }
+  .loc-state { display: inline-flex; align-items: center; gap: 5px; margin-left: auto; font-size: 12px; font-weight: 600; }
+  .loc-state.ok { color: #1f7a35; }
+  .phone[data-theme="dark"] .loc-state.ok { color: #5bda7b; }
+  .loc-state.warn { color: var(--orange); }
+  .loc-state-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  .loc-code {
+    display: block; padding: 10px 11px; border-radius: 10px; background: var(--fill);
+    font-family: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+    font-size: 13px; line-height: 20px; color: var(--label); word-break: break-all;
+    border: .5px solid var(--sep);
+  }
+  .loc-copy {
+    width: 100%; min-height: 50px; margin-top: 10px; border: 0; border-radius: 14px;
+    display: flex; align-items: center; justify-content: center; gap: 7px;
+    font-size: 15px; font-weight: 700; cursor: pointer;
+  }
+  .loc-copy svg { width: 19px; height: 19px; }
+  .loc-copy.primary { background: var(--tint); color: #fff; box-shadow: 0 6px 16px var(--tint-soft); }
+  .loc-copy.secondary { background: var(--cell2); color: var(--link); }
+  .loc-copy:active { transform: scale(.99); }
+  .loc-copy.done { background: var(--green); color: #fff; box-shadow: none; }
+  .loc-copy:disabled { opacity: .55; cursor: default; }
+  .loc-note { margin: 12px 2px 0; padding-top: 10px; border-top: .5px solid var(--sep); font-size: 12px; line-height: 18px; color: var(--label3); }
+  .loc-caption { margin: 0 2px 10px; font-size: 12px; line-height: 18px; color: var(--label3); }
+  .loc-attr-list { background: var(--cell); border-radius: 14px; overflow: hidden; }
+  .loc-attr-item {
+    width: 100%; min-height: 52px; padding: 12px 14px; border: 0; border-bottom: .5px solid var(--sep);
+    background: transparent; color: var(--label); text-align: left; cursor: pointer;
+    display: flex; align-items: flex-start; gap: 10px;
+  }
+  .loc-attr-item:last-child { border-bottom: 0; }
+  .loc-attr-item:active { background: var(--fill); }
+  .loc-attr-item:disabled { opacity: .45; cursor: default; }
+  .loc-attr-item .loc-attr-k { flex: 0 0 78px; padding-top: 1px; font-size: 12px; line-height: 19px; color: var(--label2); }
+  .loc-attr-item .loc-attr-v {
+    flex: 1; min-width: 0; font-family: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+    font-size: 13px; line-height: 19px; word-break: break-all;
+  }
+  .loc-attr-item .loc-attr-tail { flex: 0 0 22px; height: 20px; display: flex; align-items: center; justify-content: flex-end; color: var(--tint); }
+  .loc-attr-item .loc-attr-tail svg { width: 18px; height: 18px; }
+  .loc-attr-item.copied .loc-attr-tail { color: var(--green); }
+
   .undo-pill {
     position: absolute; left: 16px; right: 16px; bottom: 98px; z-index: 70;
     display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 16px;
@@ -638,7 +732,7 @@
 <body>
 <div class="topbar">
   <h1>UiProbe v2.5 页面体系重构</h1>
-  <span class="tag">全局横幅 · 统一标题 · 新弹窗 / 新菜单</span>
+  <span class="tag">全局横幅 · 统一标题 · 定位抽屉 · 新弹窗 / 新菜单</span>
   <span class="tag">交互原型 · 不改 APP 代码</span>
   <div class="spacer"></div>
   <button class="seg-btn on" id="t-light" onclick="setTheme('light')">浅色</button>
@@ -656,6 +750,9 @@
         <li><b>弹窗重做</b>：实底 24 圆角、左对齐标题、48 高输入框，按钮改为 48 高圆角块：主按钮填充、取消灰底、危险操作红底红字。</li>
         <li><b>更多操作重做</b>：操作表改为左对齐分组列表；34 图标盒 + 15.5 文字 + 删除红色分组，取消独立居中。</li>
         <li><b>更多按钮</b>：从透明小点改为 40 方形浅底按钮，触控和视觉层级都明确。</li>
+        <li><b>整合最新定位功能</b>：探查卡片右上「定位」进入已确认抽屉；最简 XPath / UiSelector、完整祖先层级、单属性复制、Python 代码页签全部合入。</li>
+        <li><b>整合回放修复</b>：流程详情第一步显示「启动目标应用」，对应新录制自动记录启动步骤的回放修复。</li>
+        <li><b>最新示例</b>：探查页用 com.demo.shop；第二项展示只用必要条件的祖先 XPath，UiSelector 按位置时明确标为较脆弱。</li>
       </ul>
     </div>
     <div class="panel">
@@ -675,6 +772,7 @@
       <button class="tool-btn" id="btn-banner" onclick="toggleBanner()">隐藏无障碍提醒（模拟已开启）</button>
       <button class="tool-btn on" id="btn-title-a" onclick="setTitleStyle('a')">标题 A · 26 粗体</button>
       <button class="tool-btn" id="btn-title-b" onclick="setTitleStyle('b')">标题 B · 22 中等</button>
+      <button class="tool-btn" onclick="go('probe');openLocator(0)">打开已确认的定位抽屉</button>
       <button class="tool-btn" onclick="setPanel(true)">展开悬浮窗面板</button>
       <button class="tool-btn" onclick="setPanel(false)">收起悬浮窗面板</button>
       <button class="tool-btn" onclick="simRecording()">模拟录制中（00:42 · 5 步）</button>
@@ -734,6 +832,7 @@
         <div class="fade" id="fade"></div>
         <div class="tabbar" id="tabbar"></div>
         <div id="modal-root"></div>
+        <div id="locator-root"></div>
         <div class="home"></div>
       </div>
     </div>
@@ -769,6 +868,7 @@ const ICONS = {
   export: '<path d="M22 10.76a.86.86 0 00-.86-.86H2.86c-.48 0-.86.38-.86.86 0 5.89 4.11 10 10 10s10-4.12 10-10z" fill="currentColor" opacity=".4"/><path d="M12.53 3.46l2.85 2.84c.29.29.29.77 0 1.06-.29.29-.77.29-1.06 0L12.75 5.8v9.57c0 .41-.34.75-.75.75s-.75-.34-.75-.75V5.8L9.69 7.37c-.29.29-.77.29-1.06 0a.753.753 0 01-.23-.53c0-.19.07-.38.22-.53l2.85-2.84c.29-.3.77-.3 1.06-.01z" fill="currentColor"/>',
   plus: '<path d="M16.19 2H7.81C4.17 2 2 4.17 2 7.81v8.37C2 19.83 4.17 22 7.81 22h8.37c3.64 0 5.81-2.17 5.81-5.81V7.81C22 4.17 19.83 2 16.19 2Z" fill="currentColor" opacity=".4"/><path d="M18 11.25h-5.25V6c0-.41-.34-.75-.75-.75s-.75.34-.75.75v5.25H6c-.41 0-.75.34-.75.75s.34.75.75.75h5.25V18c0 .41.34.75.75.75s.75-.34.75-.75v-5.25H18c.41 0 .75-.34.75-.75s-.34-.75-.75-.75Z" fill="currentColor"/>',
   more: '<path d="M16.19 2H7.81C4.17 2 2 4.17 2 7.81v8.37C2 19.83 4.17 22 7.81 22h8.37c3.64 0 5.81-2.17 5.81-5.81V7.81C22 4.17 19.83 2 16.19 2Z" fill="currentColor" opacity=".4"/><path d="M12 10.691c-.72 0-1.31.59-1.31 1.31 0 .72.59 1.31 1.31 1.31.72 0 1.31-.59 1.31-1.31 0-.72-.59-1.31-1.31-1.31ZM7 10.691c-.72 0-1.31.59-1.31 1.31 0 .72.59 1.31 1.31 1.31.72 0 1.31-.59 1.31-1.31 0-.72-.59-1.31-1.31-1.31ZM17 10.691c-.72 0-1.31.59-1.31 1.31 0 .72.59 1.31 1.31 1.31.72 0 1.31-.59 1.31-1.31 0-.72-.59-1.31-1.31-1.31Z" fill="currentColor"/>',
+  check: '<path d="M20.2 6.6a1 1 0 0 1 0 1.4l-9.6 9.6a1 1 0 0 1-1.4 0L4.2 12.6a1 1 0 1 1 1.4-1.4l4.3 4.3 8.9-8.9a1 1 0 0 1 1.4 0Z" fill="currentColor"/>',
   undo: '<path d="M7.81 2h8.37C19.83 2 22 4.17 22 7.81v8.37c0 3.64-2.17 5.81-5.81 5.81H7.81C4.17 22 2 19.83 2 16.19V7.81C2 4.17 4.17 2 7.81 2z" fill="currentColor" opacity=".4"/><path d="M12 18.58c-3.17 0-5.75-2.58-5.75-5.75 0-1.14.33-2.25.97-3.19.23-.34.7-.44 1.04-.21.34.23.44.7.21 1.04a4.26 4.26 0 003.54 6.61 4.26 4.26 0 004.25-4.25c0-2.24-1.74-4.08-3.94-4.24l.41.3c.33.24.41.71.16 1.05a.75.75 0 01-1.05.16L9.9 8.69a.769.769 0 01-.18-.18c-.01-.01-.02-.02-.03-.04a.917.917 0 01-.09-.23.942.942 0 01-.01-.29l.03-.12c.02-.07.06-.13.1-.2.02-.01.04-.03.06-.05l1.66-1.9c.27-.31.75-.34 1.06-.07.31.27.34.75.07 1.06l-.37.43a5.76 5.76 0 015.56 5.75c-.01 3.15-2.59 5.73-5.76 5.73z" fill="currentColor"/>'
 };
 function svg(name) {
@@ -787,7 +887,9 @@ const state = {
   paused: false,
   docked: false,
   scroll: 0,
-  modal: null
+  modal: null,
+  locatorIndex: null,
+  locatorTab: 'locator'
 };
 
 /* ---------------- fragments ---------------- */
@@ -811,15 +913,18 @@ function stripHTML() {
 }
 
 const NODES = [
-  { name: '登录', val: '立即登录', chips: [['可点击', true], ['Button', false]],
-    id: 'com.jobmate.uiprobe:id/login_btn', cls: 'android.widget.Button',
-    bounds: '[48,1180][342,1268]', click: '是', edit: '否', crop: '登录' },
-  { name: '请输入手机号', val: '—', chips: [['可输入', true], ['EditText', false]],
-    id: 'com.jobmate.uiprobe:id/phone_input', cls: 'android.widget.EditText',
-    bounds: '[48,980][342,1064]', click: '是', edit: '是', crop: '手机号' },
-  { name: '同意《用户协议》', val: '已勾选', chips: [['可点击', true], ['CheckBox', false]],
-    id: 'com.jobmate.uiprobe:id/agree_check', cls: 'android.widget.CheckBox',
-    bounds: '[48,1120][342,1160]', click: '是', edit: '否', crop: '☑ 协议' }
+  { name: '搜索商品', val: '运动鞋', chips: [['可点击', true], ['EditText', false]],
+    desc: '搜索商品', id: 'com.demo.shop:id/search', cls: 'android.widget.EditText',
+    bounds: '[24,312][360,388]', click: '是', edit: '是', crop: '搜索',
+    xpath: "//*[@resource-id='com.demo.shop:id/search']", xpathStable: true,
+    selector: 'new UiSelector().resourceId("com.demo.shop:id/search")', selectorStable: true,
+    ancestors: 'FrameLayout › LinearLayout › FrameLayout' },
+  { name: '加入购物车', val: '加入购物车', chips: [['可点击', true], ['Button', false]],
+    desc: '', id: '', cls: 'android.widget.Button',
+    bounds: '[236,538][360,598]', click: '是', edit: '否', crop: '购物车',
+    xpath: "//*[@content-desc='商品 A']//*[@text='加入购物车']", xpathStable: true,
+    selector: 'new UiSelector().text("加入购物车").instance(0)', selectorStable: false,
+    ancestors: 'FrameLayout › LinearLayout › RecyclerView' }
 ];
 
 function nodeCardsHTML() {
@@ -827,7 +932,10 @@ function nodeCardsHTML() {
     const chips = n.chips.map(c => '<span class="chip ' + (c[1] ? 'tint' : '') + '">' + c[0] + '</span>').join('');
     return '<div class="node" onclick="toastDemo(\'已复制定位信息\')">'
       + '<div class="node-top"><div class="crop"><span class="mini">' + n.crop + '</span></div>'
-      + '<div class="node-main"><div class="node-name">' + n.name + '</div>'
+      + '<div class="node-main"><div class="node-title-row">'
+      + '<div class="node-name">' + n.name + '</div>'
+      + '<button class="loc-trigger" aria-label="查看 ' + n.name + ' 的定位候选" '
+      + 'onclick="event.stopPropagation();openLocator(' + i + ')">定位' + svg('chevR') + '</button></div>'
       + '<div class="node-val">值：' + n.val + '</div>'
       + '<div class="chips">' + chips + '</div></div></div>'
       + '<div class="attrs">'
@@ -837,9 +945,192 @@ function nodeCardsHTML() {
       + '<div class="attr"><span class="k">可点击</span><span class="v">' + n.click + '</span></div>'
       + '<div class="attr"><span class="k">可输入</span><span class="v">' + n.edit + '</span></div>'
       + '</div>'
-      + '<div class="node-foot"><span>点按复制定位信息</span><span>' + (i + 1) + ' / 8</span></div>'
+      + '<div class="node-foot"><span>点按复制完整信息</span><span>' + (i + 1) + ' / ' + NODES.length + '</span></div>'
       + '</div>';
   }).join('');
+}
+
+function locEsc(value) {
+  return String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+function locatorStateHTML(stable) {
+  return '<span class="loc-state ' + (stable ? 'ok' : 'warn') + '">'
+    + '<i class="loc-state-dot"></i>' + (stable ? '最简 · 当前页唯一' : '最简 · 按位置，较脆弱') + '</span>';
+}
+
+function locatorAttrValue(node, field) {
+  const bool = value => value ? 'true' : 'false';
+  switch (field) {
+    case 'id': return node.id;
+    case 'text': return node.val;
+    case 'desc': return node.desc;
+    case 'cls': return node.cls;
+    case 'bounds': return node.bounds;
+    case 'clickable': return bool(node.click === '是');
+    case 'editable': return bool(node.edit === '是');
+    default: return '';
+  }
+}
+
+const LOCATOR_IMPORT = 'from appium.webdriver.common.appiumby import AppiumBy';
+
+function locPyString(value) {
+  return JSON.stringify(String(value));
+}
+
+function locatorPythonCode(node, kind) {
+  if (kind === 'xpath') return 'driver.find_element(AppiumBy.XPATH, ' + locPyString(node.xpath) + ')';
+  if (kind === 'id') return 'driver.find_element(AppiumBy.ID, ' + locPyString(node.id) + ')';
+  if (kind === 'desc') return 'driver.find_element(AppiumBy.ACCESSIBILITY_ID, ' + locPyString(node.desc) + ')';
+  if (kind === 'selector') return 'driver.find_element(AppiumBy.ANDROID_UIAUTOMATOR, ' + locPyString(node.selector) + ')';
+  return '';
+}
+
+function locatorAttrsHTML(node, index) {
+  const rows = [
+    ['资源 ID', 'id'], ['文本', 'text'], ['内容描述', 'desc'], ['类名', 'cls'],
+    ['Bounds', 'bounds'], ['可点击', 'clickable'], ['可输入', 'editable']
+  ];
+  return '<div class="loc-caption">点按任意一行复制原始值，写自定义定位或断言时直接使用。</div>'
+    + '<div class="loc-attr-list">'
+    + rows.map(row => {
+      const value = locatorAttrValue(node, row[1]);
+      return '<button class="loc-attr-item"' + (value ? '' : ' disabled')
+        + ' onclick="copyLocatorAttr(' + index + ',\'' + row[1] + '\',this)">'
+        + '<span class="loc-attr-k">' + row[0] + '</span>'
+        + '<span class="loc-attr-v">' + (value ? locEsc(value) : '无') + '</span>'
+        + '<span class="loc-attr-tail">' + svg('copy') + '</span>'
+        + '</button>';
+    }).join('')
+    + '</div>'
+    + '<div class="loc-note">空属性不可复制；可点击、可输入使用 Appium 常用的 true / false 写法。</div>';
+}
+
+function locatorPythonHTML(node, index) {
+  const snippets = [['XPath', 'xpath', 'primary']];
+  if (node.id) snippets.push(['resource-id', 'id', 'secondary']);
+  if (node.desc) snippets.push(['accessibility id', 'desc', 'secondary']);
+  snippets.push(['UiSelector', 'selector', 'secondary']);
+  return '<div class="loc-caption">Appium Python Client 2.x 写法。复制前请确认依赖已安装。</div>'
+    + '<section class="loc-candidate">'
+    + '<div class="loc-cand-head"><span class="loc-cand-type">前置导入</span></div>'
+    + '<code class="loc-code">' + locEsc(LOCATOR_IMPORT) + '</code>'
+    + '<button class="loc-copy secondary" onclick="copyLocatorPython(' + index + ',\'import\',this)">'
+    + svg('copy') + '<span>复制导入语句</span></button></section>'
+    + snippets.map(snippet => '<section class="loc-candidate">'
+      + '<div class="loc-cand-head"><span class="loc-cand-type">' + snippet[0] + '</span></div>'
+      + '<code class="loc-code">' + locEsc(locatorPythonCode(node, snippet[1])) + '</code>'
+      + '<button class="loc-copy ' + snippet[2] + '" onclick="copyLocatorPython(' + index + ',\'' + snippet[1] + '\',this)">'
+      + svg('copy') + '<span>复制 Python 代码</span></button></section>').join('')
+    + '<div class="loc-note">代码中的定位值来自当前快照；运行时仍需通过 Appium 的页面源验证。</div>';
+}
+
+function locatorTabBodyHTML(node, index) {
+  if (state.locatorTab === 'attrs') return locatorAttrsHTML(node, index);
+  if (state.locatorTab === 'python') return locatorPythonHTML(node, index);
+  return '<section class="loc-candidate">'
+    + '<div class="loc-cand-head"><span class="loc-cand-type">XPath</span>' + locatorStateHTML(node.xpathStable) + '</div>'
+    + '<code class="loc-code">' + locEsc(node.xpath) + '</code>'
+    + '<button class="loc-copy primary" onclick="copyLocatorMain(' + index + ',\'xpath\',this)">'
+    + svg('copy') + '<span>复制 XPath</span></button></section>'
+    + '<section class="loc-candidate">'
+    + '<div class="loc-cand-head"><span class="loc-cand-type">UiSelector</span>' + locatorStateHTML(node.selectorStable) + '</div>'
+    + '<code class="loc-code">' + locEsc(node.selector) + '</code>'
+    + '<button class="loc-copy secondary" onclick="copyLocatorMain(' + index + ',\'selector\',this)">'
+    + svg('copy') + '<span>复制 UiSelector</span></button></section>'
+    + '<div class="loc-note">“当前页唯一”只按当前无障碍树计算，最终请在 Appium 的页面源中验证。输入框当前值不用于生成候选。</div>';
+}
+
+function locatorLayerHTML() {
+  if (state.locatorIndex === null) return '';
+  const node = NODES[state.locatorIndex];
+  if (!node) return '';
+  const type = node.cls.split('.').pop();
+  return '<div class="loc-layer" onclick="closeLocator()">'
+    + '<div class="loc-scrim"></div>'
+    + '<section class="loc-sheet" role="dialog" aria-label="定位与代码" onclick="event.stopPropagation()">'
+    + '<div class="loc-grab"></div>'
+    + '<header class="loc-head"><div><div class="loc-title">定位与代码</div>'
+    + '<div class="loc-sub">' + locEsc(node.name) + ' · ' + locEsc(type) + '</div>'
+    + '<div class="loc-hier">层级：' + locEsc(node.ancestors) + '</div></div>'
+    + '<button class="loc-done" onclick="closeLocator()">完成</button></header>'
+    + '<div class="loc-nav"><button class="loc-navbtn" onclick="locatorStep(-1)">' + svg('chevL') + '<span>上一项</span></button>'
+    + '<span class="loc-count">' + (state.locatorIndex + 1) + ' / ' + NODES.length + '</span>'
+    + '<button class="loc-navbtn" onclick="locatorStep(1)"><span>下一项</span>' + svg('chevR') + '</button></div>'
+    + '<div class="loc-tabs" role="tablist" aria-label="定位辅助页签">'
+    + [['locator', '定位器'], ['attrs', '单属性'], ['python', 'Python']]
+      .map(tab => '<button role="tab" aria-selected="' + (state.locatorTab === tab[0]) + '" '
+        + 'class="' + (state.locatorTab === tab[0] ? 'on' : '') + '" onclick="switchLocatorTab(\'' + tab[0] + '\')">'
+        + tab[1] + '</button>').join('')
+    + '</div>'
+    + '<div class="loc-body">' + locatorTabBodyHTML(node, state.locatorIndex) + '</div>'
+    + '</section></div>';
+}
+
+function openLocator(index) {
+  state.modal = null;
+  state.locatorIndex = index;
+  render();
+}
+
+function closeLocator() {
+  state.locatorIndex = null;
+  render();
+}
+
+function locatorStep(delta) {
+  state.locatorIndex = (state.locatorIndex + delta + NODES.length) % NODES.length;
+  render();
+}
+
+function switchLocatorTab(tab) {
+  state.locatorTab = tab;
+  render();
+}
+
+function locatorFlashCopy(button, value, label) {
+  try { navigator.clipboard && navigator.clipboard.writeText(value); } catch (ignore) {}
+  const old = button.innerHTML;
+  button.innerHTML = svg('check') + '<span>已复制</span>';
+  button.classList.add('done');
+  button.disabled = true;
+  toastDemo('已复制 · ' + label);
+  setTimeout(() => {
+    button.innerHTML = old;
+    button.classList.remove('done');
+    button.disabled = false;
+  }, 1400);
+}
+
+function copyLocatorMain(index, field, button) {
+  const node = NODES[index];
+  if (!node) return;
+  const value = field === 'xpath' ? node.xpath : node.selector;
+  locatorFlashCopy(button, value, field === 'xpath' ? 'XPath' : 'UiSelector');
+}
+
+function copyLocatorAttr(index, field, row) {
+  const node = NODES[index];
+  if (!node) return;
+  const value = locatorAttrValue(node, field);
+  if (!value) return;
+  const labels = {
+    id: '资源 ID', text: '文本', desc: '内容描述', cls: '类名',
+    bounds: 'Bounds', clickable: '可点击', editable: '可输入'
+  };
+  try { navigator.clipboard && navigator.clipboard.writeText(value); } catch (ignore) {}
+  row.classList.add('copied');
+  toastDemo('已复制 · ' + labels[field]);
+  setTimeout(() => row.classList.remove('copied'), 1000);
+}
+
+function copyLocatorPython(index, kind, button) {
+  const node = NODES[index];
+  if (!node) return;
+  const value = kind === 'import' ? LOCATOR_IMPORT : locatorPythonCode(node, kind);
+  locatorFlashCopy(button, value, 'Python 代码');
 }
 
 function segHTML(active) {
@@ -881,12 +1172,12 @@ const PAGES = {
       + svg('probe') + ' 显示悬浮窗，开始探查</button>'
       + '<div class="group" style="margin-top:14px;padding:11px 14px;display:flex;align-items:center;gap:12px">'
       + '<div style="flex:1;min-width:0"><div class="cap" style="font-size:12px;line-height:16px;color:var(--label2)">当前应用</div>'
-      + '<div class="mono" style="font-size:15px;line-height:20px;margin-top:2px">com.jobmate.uiprobe</div></div>'
+      + '<div class="mono" style="font-size:15px;line-height:20px;margin-top:2px">com.demo.shop</div></div>'
       + '<button class="btn gray sm" onclick="toastDemo(\'已复制包名\')">' + svg('copy') + ' 复制</button></div>'
-      + '<div class="sec-row"><div class="sec-title">控件 <span class="muted">8 项</span></div>'
+      + '<div class="sec-row"><div class="sec-title">控件 <span class="muted">' + NODES.length + ' 项</span></div>'
       + '<button class="btn plain sm" onclick="toastDemo(\'已复制全部控件信息\')">复制全部</button></div>'
       + nodeCardsHTML()
-      + '<div class="foot center" style="margin-top:18px">点击控件复制定位信息 · 流程保存在本机，不联网</div>';
+      + '<div class="foot center" style="margin-top:18px">点卡片复制完整信息 · 点右上「定位」查看最简 XPath、属性和 Python 代码</div>';
   },
 
   flow() {
@@ -898,7 +1189,7 @@ const PAGES = {
       + '<div class="fc-meta">上次录制中断，已自动保存 3 步草稿</div>'
       + '<div class="fc-actions"><button class="btn primary sm" onclick="toastDemo(\'继续录制\')">继续录制</button>'
       + '<button class="btn gray sm" onclick="toastDemo(\'已丢弃草稿\')">丢弃</button></div></div>'
-      + flowCard('每日签到', '5 步 · 更新于 12-24 18:02')
+      + flowCard('每日签到', '6 步 · 更新于 12-24 18:02')
       + flowCard('批量打招呼', '3 步 · 更新于 12-23 09:15')
       + '<div class="foot center" style="margin-top:18px">流程保存在本机 · 长按卡片可重命名</div>';
   },
@@ -914,17 +1205,18 @@ const PAGES = {
     return '<div class="nav-row"><button class="nav-back" onclick="go(\'flow\')">' + svg('chevL') + '</button>'
       + '<div class="nav-title">每日签到</div>'
       + '<button class="btn primary sm" onclick="toastDemo(\'开始回放\')">' + svg('play') + ' 回放</button></div>'
-      + '<div class="detail-meta">5 步 · 点击步骤可修改定位与备注</div>'
+      + '<div class="detail-meta">6 步 · 点击步骤可修改定位与备注</div>'
       + '<div class="detail-actions">'
       + '<button class="btn gray sm" onclick="toastDemo(\'创建定时\')">' + svg('clock') + ' 定时</button>'
       + '<button class="btn gray sm" onclick="toastDemo(\'导出流程 JSON\')">' + svg('export') + ' 导出</button></div>'
-      + step(1, '点击「登录」', '点击 · 文本定位', 'name=登录 | value=立即登录 | id=login_btn | bounds=[48,1180][342,1268]')
-      + step(2, '输入手机号', '输入 · 文本定位', 'name=请输入手机号 | id=phone_input | class=EditText | bounds=[48,980][342,1064]',
+      + step(1, '启动目标应用', '启动应用', 'package=com.demo.shop')
+      + step(2, '点击「登录」', '点击 · 文本定位', 'name=登录 | value=立即登录 | id=login_btn | bounds=[48,1180][342,1268]')
+      + step(3, '输入手机号', '输入 · 文本定位', 'name=请输入手机号 | id=phone_input | class=EditText | bounds=[48,980][342,1064]',
         '<span class="step-note">' + svg('freeze') + ' 输入：138****0000（示例）</span>')
-      + step(3, '输入密码', '输入 · 描述定位', 'name=请输入密码 | id=password_input | class=EditText | bounds=[48,1074][342,1158]',
+      + step(4, '输入密码', '输入 · 描述定位', 'name=请输入密码 | id=password_input | class=EditText | bounds=[48,1074][342,1158]',
         '<span class="step-note">' + svg('freeze') + ' 输入变量 ${password} · 不保存明文</span>')
-      + step(4, '勾选同意协议', '点击 · 资源 ID 定位', 'name=同意《用户协议》 | id=agree_check | class=CheckBox | bounds=[48,1120][342,1160]')
-      + step(5, '返回上一页', '返回键', 'action=back')
+      + step(5, '勾选同意协议', '点击 · 资源 ID 定位', 'name=同意《用户协议》 | id=agree_check | class=CheckBox | bounds=[48,1120][342,1160]')
+      + step(6, '返回上一页', '返回键', 'action=back')
       + '<button class="btn dashed" onclick="toastDemo(\'添加步骤\')">' + svg('plus') + ' 添加步骤</button>'
       + '<div class="foot center" style="margin-top:18px">密码只记变量 · 步骤可排序，删除可撤销</div>';
   },
@@ -970,22 +1262,22 @@ const PAGES = {
 
   settings() {
     return '<div class="lt">设置</div>'
-      + '<div class="sub">版本 2.4.0 · 本地工具，不联网</div>'
+      + '<div class="sub">版本 2.5.0 · 本地工具，不联网</div>'
       + '<div class="group" style="margin-top:16px">'
-      + cell('doc', '版本信息', 'UI 辅助测试', 'v2.4.0', true, 'toastDemo(\'当前已是最新版本\')')
+      + cell('doc', '版本信息', 'UI 辅助测试', 'v2.5.0', true, 'toastDemo(\'当前已是最新版本\')')
       + cell('flow', '操作日志', '分优先级记录，可查找', '2 条错误', true, 'toastDemo(\'打开操作日志\')')
       + cell('palette', '主题与颜色', '跟随系统 · 雾蓝 · 气泡 90%', '', true, 'toastDemo(\'打开主题与颜色\')')
       + '</div>'
       + '<div class="sec-label">关于 UI 辅助测试</div>'
       + '<div class="group">'
-      + cell('clock', '更新日志', '', 'v2.4.0', true, 'toastDemo(\'打开更新日志\')')
+      + cell('clock', '更新日志', '', 'v2.5.0', true, 'toastDemo(\'打开更新日志\')')
       + cell('star', '给 UI 辅助测试点个 Star', '', '', true, 'toastDemo(\'正在打开 Gitee\')')
       + cell('shield', '开源协议', '本应用以 Apache-2.0 开源', 'Apache-2.0', true, 'go(\'license\')')
       + cell('doc', '开源许可', '本应用协议与 Iconsax 图标许可', '', true, 'go(\'license\')')
       + cell('user', '开发者', '', 'JunAn', false)
       + cell('git', 'Gitee 主页', 'gitee.com/lyh53', '', true, 'toastDemo(\'正在打开 Gitee 主页\')')
       + '</div>'
-      + '<div class="foot" style="margin:18px 16px 0">版本 v2.4.0 · 数据仅保存在本机</div>';
+      + '<div class="foot" style="margin:18px 16px 0">版本 v2.5.0 · 数据仅保存在本机</div>';
   },
 
   license() {
@@ -1061,9 +1353,9 @@ const TABS = [
   ['settings', '设置', 'settings']
 ];
 const CAPTIONS = {
-  'probe': '<b>探查页</b>：顶部全局无障碍横幅 → 统一标题「探查」和副题 → 状态条（无障碍未开启时不再重复显示）→ 主按钮 → 控件卡片。',
+  'probe': '<b>探查页</b>：顶部全局横幅 → 统一标题 → 控件卡片。卡片右上「定位」打开三页签抽屉；第二项展示只保留必要条件的祖先 XPath，层级仍完整显示。',
   'flow': '<b>流程页</b>：顶部横幅固定同一位置，标题收缩到 26/22；右上主按钮「开始录制」；流程卡更多按钮改为 40 方形浅底按钮。',
-  'flow-detail': '<b>流程详情</b>：返回按钮 + 标题 + 右上胶囊「回放」；步骤卡片显示定位详情，密码步骤用琥珀变量提示，底部虚线「添加步骤」。',
+  'flow-detail': '<b>流程详情</b>：第一步显示「启动目标应用」，回放会先拉起应用；后续步骤卡片显示定位详情，密码用变量提示。',
   'workflow': '<b>工作流</b>：标题、副题、分段和新建按钮顺序统一；横幅不再插在副题和卡片之间。',
   'schedule': '<b>定时任务</b>：同一分段控件的定时页，iOS 开关表示启用，卡片显示频率与下次执行时间。',
   'settings': '<b>设置页</b>：标题与副题统一为 26/22 和 14；横幅位置固定；其他分组能力保留。',
@@ -1110,6 +1402,7 @@ function render() {
   document.getElementById('statusbar').classList.toggle('ov', isOverlay);
   document.getElementById('caption').innerHTML = CAPTIONS[currentKey()] || '';
   document.getElementById('modal-root').innerHTML = modalHTML();
+  document.getElementById('locator-root').innerHTML = locatorLayerHTML();
   document.querySelectorAll('.page-btn').forEach(b => {
     b.classList.toggle('on', b.dataset.p === currentKey());
   });
@@ -1126,11 +1419,11 @@ function render() {
 
 /* ---------------- interactions ---------------- */
 function setTheme(t) { state.theme = t; render(); }
-function go(p) { state.page = p; state.scroll = 0; state.modal = null; render(); }
-function goOverlay(mod) { state.page = 'overlay'; state.overlayModule = mod; state.expanded = true; state.recording = false; state.paused = false; render(); }
+function go(p) { state.page = p; state.scroll = 0; state.modal = null; state.locatorIndex = null; render(); }
+function goOverlay(mod) { state.page = 'overlay'; state.overlayModule = mod; state.expanded = true; state.recording = false; state.paused = false; state.modal = null; state.locatorIndex = null; render(); }
 function toggleBanner() { state.banner = !state.banner; render(); }
 function setTitleStyle(style) { state.titleStyle = style; render(); }
-function openModal(name) { state.modal = name; render(); }
+function openModal(name) { state.locatorIndex = null; state.modal = name; render(); }
 function closeModal() { state.modal = null; render(); }
 function modalAction(fn, msg) { closeModal(); if (msg) toastDemo(msg); }
 
@@ -1163,7 +1456,7 @@ function modalHTML() {
        { label: '保存', cls: 'bold', onclick: "modalAction(null,'已重命名')" }]);
   }
   if (m === 'save') {
-    return alertBox('保存录制？', '已录制 5 步。放弃后本次录制不会保存。', '<div class="a-input">每日签到</div>',
+    return alertBox('保存录制？', '已录制 6 步。放弃后本次录制不会保存。', '<div class="a-input">每日签到</div>',
       [{ label: '继续录制', onclick: 'closeModal()' },
        { label: '保存', cls: 'bold', onclick: "modalAction(null,'已保存流程')" },
        { label: '放弃', cls: 'destructive', onclick: "modalAction(null,'已放弃本次录制')" }]);
@@ -1177,7 +1470,7 @@ function modalHTML() {
     return '<div class="sheet-scrim" onclick="closeModal()">'
       + '<div class="sheet-grab"></div>'
       + '<div class="sheet-group" onclick="event.stopPropagation()">'
-      + '<div class="sheet-hint"><b>更多操作</b><span>每日签到 · 5 步 · 更新于 12-24 18:02</span></div>'
+      + '<div class="sheet-hint"><b>更多操作</b><span>每日签到 · 6 步 · 更新于 12-24 18:02</span></div>'
       + sheetItem('play', '回放', "modalAction(null,'开始回放')")
       + sheetItem('clock', '设定时任务', "modalAction(null,'创建定时')")
       + sheetItem('doc', '重命名', "openModal('rename')")

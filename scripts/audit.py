@@ -324,6 +324,8 @@ RULES = [
     rule("易用性", "EU-13", "贴边收起不中断录制/回放/定时", "overlay",
          r"shouldDock\(System\.currentTimeMillis\(\)[\s\S]{0,300}promptActive\)"),
     rule("易用性", "EU-14", "提示显示中不自动收起面板", "overlay", r"promptActive = true"),
+    rule("易用性", "EU-16", "开始/停止录制后悬浮窗立即贴边收起", "overlay",
+         r"callback\.onStartRecording\(\)[\s\S]{0,300}dock\(\);[\s\S]{0,3000}callback\.onStopRecording\(\)[\s\S]{0,300}dock\(\);"),
 
     # ---------------- 性能 ----------------
     rule("性能", "PF-01", "节点遍历上限 600 / 深度 40", "service", r"MAX_NODES = 600[\s\S]{0,100}MAX_DEPTH = 40"),

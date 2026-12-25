@@ -153,7 +153,7 @@ final class SettingsPage {
         try {
             return a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName;
         } catch (Exception e) {
-            return "2.5.2";
+            return "2.5.3";
         }
     }
 

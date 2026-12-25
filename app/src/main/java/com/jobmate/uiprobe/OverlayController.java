@@ -627,7 +627,12 @@ final class OverlayController implements RecordingSession.Listener {
             stylePrimary(start);
             start.setOnClickListener(v -> {
                 callback.onStartRecording();
-                refresh();
+                // 录制真正开始后立即收起并贴边，避免面板遮住目标应用。
+                if (RecordingSession.isRecording()) {
+                    dock();
+                } else {
+                    refresh();
+                }
             });
             panelBody.addView(withTop(start, 12));
             return;
@@ -677,7 +682,12 @@ final class OverlayController implements RecordingSession.Listener {
         });
         Button stop = actionButton("停止", R.drawable.ic_stop, 14);
         styleDanger(stop);
-        stop.setOnClickListener(v -> callback.onStopRecording());
+        stop.setOnClickListener(v -> {
+            callback.onStopRecording();
+            if (!RecordingSession.isRecording()) {
+                dock();
+            }
+        });
         row.addView(pause, new LinearLayout.LayoutParams(0, dp(44), 1f));
         LinearLayout.LayoutParams stopParams = new LinearLayout.LayoutParams(0, dp(44), 1f);
         stopParams.setMarginStart(dp(8));

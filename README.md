@@ -6,7 +6,7 @@ Android 无障碍测试工具：悬浮球冻结探查当前页控件并生成 Ap
 
 ## 使用
 
-1. 安装 `UI辅助测试-v2.5.0.apk`。
+1. 安装 v2.5.0 APK（开发构建文件：`UiProbe-v2.5.0-debug.apk`；正式版见 Releases）。
 2. 打开应用，点「去开启」。
 3. 在系统「无障碍 → 已安装的服务」中开启「UI辅助测试」。
 4. 切到目标应用并停留约一秒，让工具采集控件和截图。
@@ -107,7 +107,7 @@ name=登录按钮 | value=登录 | desc=登录按钮 | id=com.demo:id/btn_login 
 
 ```
 app/src/main/java/com/jobmate/uiprobe/
-  MainActivity.java       生命周期/导航/状态、权限引导、定时与横幅、页面委托入口
+  MainActivity.java       生命周期/导航/状态、权限引导、全局无障碍横幅、定时、页面委托入口
   AppleDialog.java        24 圆角弹窗、分组操作表与输入框
   ProbePage.java          探查页：控件列表、状态条、复制、局部小图
   LocatorSheet.java       定位与代码抽屉：最简候选、层级、单属性、Python 三页签

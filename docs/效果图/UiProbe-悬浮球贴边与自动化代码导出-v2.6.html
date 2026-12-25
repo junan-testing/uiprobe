@@ -1,0 +1,569 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UiProbe v2.6 · 悬浮球贴边与自动化代码导出</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: #e7e8ec;
+    color: #1d1d1f;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text",
+      "Helvetica Neue", "Noto Sans CJK SC", Inter, Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .topbar {
+    position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 12px;
+    padding: 12px 24px; border-bottom: .5px solid rgba(0,0,0,.12);
+    background: rgba(255,255,255,.82);
+    -webkit-backdrop-filter: blur(22px) saturate(180%);
+    backdrop-filter: blur(22px) saturate(180%);
+  }
+  .topbar h1 { margin: 0; font-size: 17px; font-weight: 600; letter-spacing: -.01em; }
+  .topbar .tag {
+    padding: 3px 9px; border-radius: 999px; background: rgba(0,0,0,.06);
+    color: #6e6e73; font-size: 12px;
+  }
+  .topbar .spacer { flex: 1; }
+  .topbar a {
+    color: #0062ce; font-size: 13px; text-decoration: none; font-weight: 500;
+  }
+  .board { max-width: 1280px; margin: 0 auto; padding: 24px; }
+  .section { margin-bottom: 38px; }
+  .section > h2 {
+    margin: 0 0 6px; font-size: 22px; line-height: 1.25; letter-spacing: -.02em;
+  }
+  .section > p.lead {
+    margin: 0 0 20px; max-width: 980px; color: #5c5c61; line-height: 1.65;
+    font-size: 14px;
+  }
+  .showcase { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 26px; }
+  .frame-card { width: 413px; }
+  .frame-card.wide { width: 413px; }
+  .device {
+    width: 413px; height: 872px; padding: 10px; border-radius: 62px;
+    background: linear-gradient(160deg, #2c2c30, #17171a);
+    box-shadow: 0 30px 70px rgba(0,0,0,.24), inset 0 0 0 1.5px #3a3a40;
+  }
+  .phone {
+    --bg: #F4F6FB; --cell: #FFFFFF; --cell2: #EEF3FA; --label: #111827;
+    --label2: #5F6B7A; --label3: #A3ADBC; --sep: #E6EBF2; --tint: #0071EC;
+    --tint-soft: rgba(0,113,236,.13); --fill: #EEF3FA; --green: #34C759;
+    --red: #D92B21; --orange: #E08600; --shadow: 0 10px 30px rgba(17,24,39,.13);
+    position: relative; width: 393px; height: 852px; overflow: hidden;
+    border-radius: 52px; background: var(--bg); color: var(--label);
+  }
+  .muted { color: var(--label2); }
+  .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+  .statusbar {
+    position: absolute; z-index: 20; left: 0; right: 0; top: 0; height: 54px;
+    display: flex; align-items: flex-end; justify-content: space-between;
+    padding: 0 32px 8px; font-size: 15px; font-weight: 600; pointer-events: none;
+  }
+  .statusbar .right { display: flex; align-items: center; gap: 6px; }
+  .bars { display: flex; align-items: flex-end; gap: 2px; }
+  .bars i { width: 3px; background: currentColor; border-radius: 1px; }
+  .bars i:nth-child(1) { height: 4px; }
+  .bars i:nth-child(2) { height: 6px; }
+  .bars i:nth-child(3) { height: 8px; }
+  .bars i:nth-child(4) { height: 10px; }
+  .batt { width: 24px; height: 12px; border: 1.2px solid currentColor; border-radius: 3.5px; opacity: .85; }
+  .home {
+    position: absolute; z-index: 30; bottom: 8px; left: 50%; width: 134px; height: 5px;
+    border-radius: 3px; background: var(--label); opacity: .3; transform: translateX(-50%);
+  }
+  .fake-app {
+    position: absolute; inset: 0; background:
+      radial-gradient(120px 90px at 15% 8%, rgba(0,113,236,.10), transparent 70%),
+      linear-gradient(#f6f8fc, #eef2f8);
+  }
+  .fake-app .head {
+    position: absolute; left: 20px; right: 20px; top: 62px;
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .fake-app .brand { font-weight: 700; font-size: 18px; letter-spacing: -.02em; }
+  .fake-app .icon-btn {
+    width: 38px; height: 38px; border-radius: 50%; background: #fff;
+    box-shadow: 0 2px 12px rgba(17,24,39,.08);
+  }
+  .fake-app .hero {
+    position: absolute; left: 20px; right: 20px; top: 128px; height: 128px;
+    border-radius: 24px; background: linear-gradient(135deg, #dcecff, #f7fbff);
+    border: 1px solid rgba(0,113,236,.10);
+  }
+  .fake-app .hero:after {
+    content: "目标应用界面 · 演示元素"; position: absolute; left: 18px; top: 16px;
+    color: #52718d; font-size: 12px;
+  }
+  .fake-app .row {
+    position: absolute; left: 20px; right: 20px; height: 92px; border-radius: 18px;
+    background: rgba(255,255,255,.9); border: 1px solid rgba(17,24,39,.05);
+    box-shadow: 0 4px 14px rgba(17,24,39,.04);
+  }
+  .fake-app .row.r1 { top: 284px; }
+  .fake-app .row.r2 { top: 392px; }
+  .fake-app .row.r3 { top: 500px; }
+  .fake-app .row b { display: block; padding: 18px 18px 6px; font-size: 15px; }
+  .fake-app .row span { display: block; padding: 0 18px; color: #8390a1; font-size: 12px; }
+  .demo-note {
+    position: absolute; left: 22px; top: 112px; z-index: 3;
+    padding: 4px 9px; border-radius: 999px; background: rgba(17,24,39,.55);
+    color: #fff; font-size: 11px;
+  }
+  /* floating ball */
+  .ball {
+    position: absolute; z-index: 10; width: 58px; height: 58px;
+    border-radius: 50%; display: grid; place-items: center;
+  }
+  .ball .ring {
+    position: absolute; inset: 0; border-radius: 50%;
+    background: rgba(0,113,236,.18); box-shadow: 0 0 0 8px rgba(0,113,236,.05);
+  }
+  .ball .core {
+    position: relative; width: 46px; height: 46px; border-radius: 50%;
+    background: #0071ec; box-shadow: 0 8px 20px rgba(0,113,236,.35);
+  }
+  .ball .core:after {
+    content: ""; position: absolute; left: 13px; top: 13px; width: 16px; height: 16px;
+    border: 2px solid rgba(255,255,255,.95); border-radius: 50%;
+    box-shadow: 7px 7px 0 -4px rgba(255,255,255,.95);
+  }
+  .ball.recording .ring { background: rgba(217,43,33,.16); box-shadow: 0 0 0 8px rgba(217,43,33,.05); }
+  .ball.recording .core { background: #d92b21; box-shadow: 0 8px 20px rgba(217,43,33,.35); }
+  .ball.recording .core:after { border-radius: 3px; border: 0; width: 15px; height: 15px; left: 15px; top: 15px; background: #fff; box-shadow: none; }
+  .docked-right { right: -23px; top: 552px; }
+  .docked-left { left: -23px; top: 552px; }
+  .free-right { right: 12px; top: 552px; }
+  .ball-before {
+    position: absolute; z-index: 8; width: 58px; height: 58px; border-radius: 50%;
+    border: 1.5px dashed rgba(0,113,236,.55); background: rgba(0,113,236,.05);
+  }
+  .pin {
+    position: absolute; z-index: 15; padding: 5px 9px; border-radius: 999px;
+    background: rgba(17,24,39,.82); color: #fff; font-size: 11px; white-space: nowrap;
+    box-shadow: 0 4px 14px rgba(0,0,0,.18);
+  }
+  .pin.good { background: rgba(20,110,71,.92); }
+  /* panel */
+  .panel {
+    position: absolute; z-index: 12; width: 300px; border-radius: 24px;
+    background: #fff; border: 1px solid rgba(17,24,39,.08);
+    box-shadow: 0 18px 50px rgba(17,24,39,.24); overflow: hidden;
+  }
+  .panel .grabber { width: 36px; height: 4px; border-radius: 999px; background: #cbd5e1; margin: 7px auto 4px; }
+  .panel .tabs {
+    display: flex; margin: 7px 14px 0; padding: 3px; gap: 2px; border-radius: 12px; background: #eff3f9;
+  }
+  .panel .tabs span {
+    flex: 1; height: 30px; display: grid; place-items: center; border-radius: 9px;
+    color: #5f6b7a; font-size: 13px;
+  }
+  .panel .tabs span.on { background: #fff; color: #0071ec; font-weight: 600; box-shadow: 0 2px 6px rgba(17,24,39,.08); }
+  .panel .body { padding: 12px 14px 14px; }
+  .panel .section-title { font-size: 13px; font-weight: 600; color: #5f6b7a; margin: 0 0 7px; }
+  .panel .status {
+    border-radius: 14px; background: #f4f7fb; padding: 10px 12px; display: flex;
+    justify-content: space-between; align-items: center; font-size: 13px;
+  }
+  .panel .dot { color: #34c759; font-weight: 700; }
+  .panel .status b { color: #111827; }
+  .panel .btn {
+    height: 40px; border-radius: 14px; display: grid; place-items: center; margin-top: 10px;
+    background: #0071ec; color: #fff; font-size: 14px; font-weight: 600;
+  }
+  .panel .btn.gray { background: #eef3fa; color: #5f6b7a; }
+  .panel .mini {
+    display: flex; gap: 8px; margin-top: 8px;
+  }
+  .panel .mini .btn { flex: 1; margin-top: 0; height: 38px; font-size: 13px; }
+  .panel .timer { font: 700 26px/1.1 ui-monospace, Menlo, monospace; letter-spacing: -.03em; }
+  .panel .small { font-size: 12px; color: #8a96a6; line-height: 1.4; margin: 8px 0 0; }
+  /* flow detail / sheet */
+  .page-head {
+    position: absolute; left: 0; right: 0; top: 54px; padding: 0 16px;
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .back { color: #0062ce; font-size: 15px; font-weight: 500; }
+  .page-title { position: absolute; left: 50%; transform: translateX(-50%); font-size: 17px; font-weight: 600; }
+  .pill {
+    padding: 7px 12px; border-radius: 999px; background: #fff; color: #0062ce;
+    border: 1px solid #e1e8f2; font-size: 13px; font-weight: 600;
+  }
+  .flow-content { position: absolute; left: 16px; right: 16px; top: 118px; }
+  .flow-meta { color: #5f6b7a; font-size: 13px; margin-bottom: 12px; }
+  .step-card {
+    border-radius: 18px; background: #fff; border: 1px solid rgba(17,24,39,.06);
+    box-shadow: 0 3px 12px rgba(17,24,39,.05); padding: 14px; margin-bottom: 10px;
+  }
+  .step-card .num {
+    display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%;
+    background: #e8f2ff; color: #0071ec; font-size: 12px; font-weight: 700; margin-right: 6px;
+  }
+  .step-card .name { font-weight: 600; font-size: 14px; }
+  .step-card .locator { margin-top: 8px; color: #5f6b7a; font-size: 12px; }
+  .sheet-dim { position: absolute; inset: 0; background: rgba(17,24,39,.36); z-index: 5; }
+  .sheet {
+    position: absolute; z-index: 6; left: 0; right: 0; bottom: 0; padding: 14px 16px 26px;
+    border-radius: 26px 26px 0 0; background: #fff; box-shadow: 0 -20px 50px rgba(0,0,0,.18);
+  }
+  .sheet .handle { width: 36px; height: 4px; border-radius: 999px; background: #cbd5e1; margin: 0 auto 12px; }
+  .sheet h3 { margin: 0 0 2px; font-size: 19px; letter-spacing: -.02em; }
+  .sheet .sub { color: #5f6b7a; font-size: 13px; margin-bottom: 14px; }
+  .sheet .item {
+    display: flex; align-items: center; gap: 12px; padding: 13px 0;
+    border-top: 1px solid #eef2f7;
+  }
+  .sheet .item .ico {
+    width: 38px; height: 38px; border-radius: 12px; background: #e8f2ff;
+    color: #0071ec; display: grid; place-items: center; font-weight: 700; font-size: 13px;
+  }
+  .sheet .item .txt { flex: 1; }
+  .sheet .item .txt b { display: block; font-size: 14px; }
+  .sheet .item .txt span { display: block; color: #8a96a6; font-size: 12px; margin-top: 2px; }
+  .sheet .item .chev { color: #a3adbc; font-size: 20px; }
+  .sheet .cancel {
+    margin-top: 10px; padding: 12px; text-align: center; border-top: 1px solid #eef2f7;
+    color: #5f6b7a; font-size: 15px;
+  }
+  .badge {
+    display: inline-block; padding: 3px 7px; border-radius: 999px;
+    background: rgba(0,113,236,.10); color: #0062ce; font-size: 11px; font-weight: 600;
+    margin-left: 6px; vertical-align: 1px;
+  }
+  .badge.green { background: rgba(52,199,89,.12); color: #167a3c; }
+  .badge.orange { background: rgba(224,134,0,.12); color: #a45f00; }
+  /* export page */
+  .export-page { position: absolute; inset: 0; overflow: hidden; }
+  .export-scroll {
+    position: absolute; left: 16px; right: 16px; top: 116px; bottom: 84px;
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .export-head { position: absolute; left: 16px; right: 16px; top: 58px; display: flex; align-items: center; justify-content: space-between; }
+  .export-title { font-size: 18px; font-weight: 650; letter-spacing: -.02em; }
+  .export-sub { font-size: 12px; color: #7e8b9c; margin-top: 2px; }
+  .hero-card {
+    border-radius: 20px; background: linear-gradient(135deg, #0b78e3, #3c9bff); color: #fff;
+    padding: 14px 16px; box-shadow: 0 10px 24px rgba(0,113,236,.22);
+  }
+  .hero-card .small { font-size: 11px; opacity: .8; letter-spacing: .02em; }
+  .hero-card .row { display: flex; justify-content: space-between; align-items: flex-end; margin-top: 8px; }
+  .hero-card b { font-size: 17px; letter-spacing: -.02em; }
+  .hero-card .pkg { font: 12px/1.4 ui-monospace, Menlo, monospace; opacity: .92; margin-top: 4px; }
+  .hero-card .score { text-align: right; font-size: 12px; opacity: .95; }
+  .card {
+    background: #fff; border: 1px solid rgba(17,24,39,.06); border-radius: 18px;
+    box-shadow: 0 3px 12px rgba(17,24,39,.05); padding: 12px 14px;
+  }
+  .card h4 { margin: 0 0 8px; font-size: 13px; font-weight: 650; }
+  .card h4 .hint { float: right; color: #8a96a6; font-weight: 400; font-size: 11px; }
+  .tree { font: 11.5px/1.65 ui-monospace, Menlo, monospace; color: #3a495b; white-space: pre; }
+  .tree .add { color: #167a3c; }
+  .tree .edit { color: #a45f00; }
+  .tree .copy { color: #0062ce; float: right; font: 12px/1.2 -apple-system, sans-serif; }
+  .config-row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 5px 0; border-top: 1px solid #f0f3f8; }
+  .config-row:first-of-type { border-top: 0; padding-top: 0; }
+  .config-row .k { font: 11.5px/1.4 ui-monospace, Menlo, monospace; color: #0062ce; white-space: nowrap; }
+  .config-row .v { font: 11.5px/1.4 ui-monospace, Menlo, monospace; color: #2e3b4b; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .config-row .v em { color: #a45f00; font-style: normal; }
+  .cfg-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 7px; }
+  .cfg-foot .code { font: 11.5px/1.4 ui-monospace, Menlo, monospace; color: #2e3b4b; background: #f3f6fa; padding: 6px 8px; border-radius: 8px; }
+  .cfg-foot .link { color: #0071ec; font-size: 12px; }
+  .run-card code { display: block; font: 11px/1.5 ui-monospace, Menlo, monospace; color: #2e3b4b; background: #f3f6fa; border-radius: 10px; padding: 9px 10px; word-break: break-all; }
+  .note { font-size: 11px; line-height: 1.55; color: #7e8b9c; margin: 7px 0 0; }
+  .warn { background: rgba(224,134,0,.08); border-color: rgba(224,134,0,.18); }
+  .warn h4 { color: #8c5300; }
+  .warn p { margin: 0; color: #8c5300; font-size: 11.5px; line-height: 1.55; }
+  .export-actions {
+    position: absolute; z-index: 5; left: 16px; right: 16px; bottom: 23px; display: flex; gap: 8px;
+  }
+  .export-actions .btn {
+    height: 46px; border-radius: 15px; display: grid; place-items: center; font-size: 14px; font-weight: 650;
+  }
+  .export-actions .gray { flex: 1; background: #eaf0f8; color: #43546a; }
+  .export-actions .primary { flex: 1.3; background: #0071ec; color: #fff; box-shadow: 0 8px 18px rgba(0,113,236,.24); }
+  .caption {
+    margin-top: 12px; color: #55565c; font-size: 13px; line-height: 1.65; text-align: center;
+  }
+  .caption b { color: #1d1d1f; }
+  .notes {
+    margin: 20px 0 0; padding: 16px 18px; background: #fff; border-radius: 16px;
+    box-shadow: 0 1px 2px rgba(0,0,0,.06), 0 0 0 .5px rgba(0,0,0,.06);
+  }
+  .notes h3 { margin: 0 0 8px; font-size: 14px; }
+  .notes ol { margin: 0; padding-left: 20px; color: #4a4a4f; font-size: 13px; line-height: 1.8; }
+  .notes b { color: #1d1d1f; }
+  .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 16px; }
+  .option {
+    padding: 14px 16px; border-radius: 16px; background: rgba(255,255,255,.7);
+    border: 1px solid rgba(17,24,39,.06); color: #4a4a4f; font-size: 13px; line-height: 1.65;
+  }
+  .option b { color: #1d1d1f; display: block; margin-bottom: 4px; }
+  .option .rec { color: #0062ce; font-weight: 600; }
+  @media (max-width: 900px) {
+    .board { padding: 16px; }
+    .frame-card, .device { width: 360px; }
+    .device { height: 765px; padding: 9px; border-radius: 54px; }
+    .phone { width: 342px; height: 747px; border-radius: 46px; transform-origin: top left; transform: scale(1); }
+    .two-col { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <h1>UiProbe v2.6 设计稿</h1>
+  <span class="tag">悬浮球贴边 · 面板固定球位 · 自动化代码导出</span>
+  <span class="spacer"></span>
+  <a href="#overlay">悬浮球</a>
+  <a href="#export">导出</a>
+</header>
+<main class="board">
+  <section class="section" id="overlay">
+    <h2>01 · 悬浮球贴边与面板固定</h2>
+    <p class="lead">
+      目标：手动拖到屏幕边缘后进入吸附态并折叠面板；面板打开或关闭时，球的位置保持不变。
+      吸附态可以是左侧或右侧半隐藏，打开面板时不把球推回屏幕内。
+    </p>
+    <div class="showcase">
+      <div class="frame-card">
+        <div class="device"><div class="phone">
+          <div class="fake-app">
+            <div class="head"><div class="brand">目标应用</div><div class="icon-btn"></div></div>
+            <div class="hero"></div>
+            <div class="row r1"><b>演示列表项 01</b><span>目标应用的页面内容</span></div>
+            <div class="row r2"><b>演示列表项 02</b><span>面板关闭时球停留在自由位置</span></div>
+            <div class="row r3"><b>演示列表项 03</b><span>拖动球，不改变被压住的页面</span></div>
+          </div>
+          <div class="demo-note">演示元素 · 目标应用界面</div>
+          <div class="ball free-right"><span class="ring"></span><span class="core"></span></div>
+          <div class="statusbar"><span>9:41</span><span class="right"><span class="bars"><i></i><i></i><i></i><i></i></span><span class="batt"></span></span></div>
+          <div class="home"></div>
+        </div></div>
+        <div class="caption"><b>自由位置</b><br>球停在用户放下的位置；面板关闭。此时拖动球，球跟着移动。</div>
+      </div>
+      <div class="frame-card">
+        <div class="device"><div class="phone">
+          <div class="fake-app">
+            <div class="head"><div class="brand">目标应用</div><div class="icon-btn"></div></div>
+            <div class="hero"></div>
+            <div class="row r1"><b>演示列表项 01</b><span>目标应用的页面内容</span></div>
+            <div class="row r2"><b>演示列表项 02</b><span>吸附态：球半隐藏，面板折叠</span></div>
+            <div class="row r3"><b>演示列表项 03</b><span>再次点击球可以打开面板</span></div>
+          </div>
+          <div class="demo-note">演示元素 · 目标应用界面</div>
+          <div class="ball docked-right"><span class="ring"></span><span class="core"></span></div>
+          <div class="pin good" style="right:18px;top:500px">吸附态 · 面板折叠</div>
+          <div class="statusbar"><span>9:41</span><span class="right"><span class="bars"><i></i><i></i><i></i><i></i></span><span class="batt"></span></span></div>
+          <div class="home"></div>
+        </div></div>
+        <div class="caption"><b>拖到右边缘</b><br>球心接近左/右边缘时吸附：球贴边半隐藏，面板自动折叠。</div>
+      </div>
+      <div class="frame-card">
+        <div class="device"><div class="phone">
+          <div class="fake-app">
+            <div class="head"><div class="brand">目标应用</div><div class="icon-btn"></div></div>
+            <div class="hero"></div>
+            <div class="row r1"><b>演示列表项 01</b><span>目标应用的页面内容</span></div>
+            <div class="row r2"><b>演示列表项 02</b><span>面板打开时球保持原位</span></div>
+            <div class="row r3"><b>演示列表项 03</b><span>面板按空间选择上方或下方</span></div>
+          </div>
+          <div class="demo-note">演示元素 · 目标应用界面</div>
+          <div class="ball docked-left"><span class="ring"></span><span class="core"></span></div>
+          <div class="ball-before" style="left:-23px;top:552px"></div>
+          <div class="panel" style="left:20px;top:166px">
+            <div class="grabber"></div>
+            <div class="tabs"><span class="on">探查</span><span>录制</span></div>
+            <div class="body">
+              <div class="section-title">当前页</div>
+              <div class="status"><span class="dot">● 已就绪</span><b>36 个控件</b></div>
+              <div class="btn">冻结探查</div>
+              <div class="mini"><div class="btn gray">清除</div><div class="btn gray">查看详情</div></div>
+            </div>
+          </div>
+          <div class="pin" style="left:18px;top:640px">球坐标不变 · 仅展开面板</div>
+          <div class="statusbar"><span>9:41</span><span class="right"><span class="bars"><i></i><i></i><i></i><i></i></span><span class="batt"></span></span></div>
+          <div class="home"></div>
+        </div></div>
+        <div class="caption"><b>吸附态打开面板</b><br>球仍在左侧原坐标与半隐藏状态；面板独立定位，不再为了放下 300dp 面板把球推走。</div>
+      </div>
+    </div>
+    <div class="notes">
+      <h3>交互规则（建议）</h3>
+      <ol>
+        <li><b>拖动</b>：球跟随手指；松手时球心距左/右边缘 ≤ 16dp 进入吸附态，面板立即折叠；松手在中间区域则保留自由位置。</li>
+        <li><b>吸附态点击</b>：只切换面板显隐，球的 x/y 与半隐藏状态保持原样；面板优先在空间足够的一侧展开，左右镜像。</li>
+        <li><b>自由位置点击</b>：打开/关闭面板也不移动球；球与面板分层定位，面板避开球的占位。</li>
+        <li><b>录制</b>：开始/停止录制成功后立即收起面板；录制状态、步骤和已录数据不受影响（v2.5.3 已实现基础版，后续按本稿调整球位固定策略）。</li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="section" id="export">
+    <h2>02 · 导出自动化代码（Page Object）</h2>
+    <p class="lead">
+      保留现有「导出 JSON」；在流程详情新增「导出自动化代码」。生成 Appium Page Object、pytest 用例、
+      放置路径和 <span class="mono">config/environment.ini</span> 修改说明，集中在一个页面里。
+    </p>
+    <div class="showcase">
+      <div class="frame-card">
+        <div class="device"><div class="phone">
+          <div class="flow-content" style="opacity:.55">
+            <div class="flow-meta">3 步 · com.hpbr.bosszhipin · 点步骤可修改定位与备注</div>
+            <div class="step-card"><span class="num">1</span><span class="name">启动 com.hpbr.bosszhipin</span><div class="locator">启动应用 · com.hpbr.bosszhipin</div></div>
+            <div class="step-card"><span class="num">2</span><span class="name">等待同意打开 APP</span><div class="locator">等待 · 3000 ms</div></div>
+            <div class="step-card"><span class="num">3</span><span class="name">输入 医药软件</span><div class="locator">输入 · 资源 ID · com.hpbr.bosszhipin:id/et_search</div></div>
+          </div>
+          <div class="page-head" style="opacity:.7">
+            <span class="back">‹ 返回</span><span class="page-title">流程-1225-1916</span><span class="pill">导出</span>
+          </div>
+          <div class="sheet-dim"></div>
+          <div class="sheet">
+            <div class="handle"></div>
+            <h3>导出</h3>
+            <div class="sub">流程-1225-1916 · 3 步</div>
+            <div class="item">
+              <div class="ico">JSON</div>
+              <div class="txt"><b>导出 JSON 备份</b><span>保留现有格式，继续用于备份和迁移</span></div>
+              <div class="chev">›</div>
+            </div>
+            <div class="item">
+              <div class="ico">PO</div>
+              <div class="txt"><b>导出自动化代码<span class="badge">Page Object</span></b><span>生成页面对象、pytest 用例、路径与配置说明</span></div>
+              <div class="chev">›</div>
+            </div>
+            <div class="cancel">取消</div>
+          </div>
+          <div class="statusbar"><span>9:41</span><span class="right"><span class="bars"><i></i><i></i><i></i><i></i></span><span class="batt"></span></span></div>
+          <div class="home"></div>
+        </div></div>
+        <div class="caption"><b>入口：保留 JSON，新增代码导出</b><br>流程详情的「导出」先打开操作表，避免在窄顶栏塞两个按钮；JSON 仍是第一项。</div>
+      </div>
+      <div class="frame-card">
+        <div class="device"><div class="phone">
+          <div class="export-page">
+            <div class="export-head">
+              <div><div class="back">‹ 返回</div></div>
+              <div style="text-align:center"><div class="export-title">导出自动化代码</div><div class="export-sub">Page Object · appium-po-framework</div></div>
+              <div style="width:38px"></div>
+            </div>
+            <div class="export-scroll">
+              <div class="hero-card">
+                <div class="small">流程</div>
+                <div class="row"><b>流程-1225-1916</b><div class="score">3 步 · 已生成 3<br>待补全 0</div></div>
+                <div class="pkg">APP_PACKAGE = com.hpbr.bosszhipin</div>
+              </div>
+              <div class="card">
+                <h4>文件放到这里 <span class="hint">复制路径</span></h4>
+                <div class="tree">appium-po-framework/
+├─ pages/
+│  └─ <span class="add">flow_1225_1916_page.py</span>   <span class="add">新文件</span>
+├─ testcases/
+│  └─ <span class="add">test_flow_1225_1916.py</span>   <span class="add">新文件</span>
+└─ config/
+   └─ <span class="edit">environment.ini</span>    <span class="edit">修改配置</span></div>
+                <div class="note">pages/ 放页面对象，testcases/ 放设备用例；环境配置在 config/environment.ini 里改，不用改 pages/__init__.py。</div>
+              </div>
+              <div class="card">
+                <h4>需要改的配置 <span class="hint">复制片段</span></h4>
+                <div class="config-row"><span class="k">APP_PACKAGE</span><span class="v">com.hpbr.bosszhipin</span></div>
+                <div class="config-row"><span class="k">APP_ACTIVITY</span><span class="v">.MainActivity <em>待确认</em></span></div>
+                <div class="config-row"><span class="k">APP</span><span class="v"><em>FULL_RESET=true 时填 APK 路径</em></span></div>
+                <div class="config-row"><span class="k">DEVICE_NAME / UDID</span><span class="v"><em>按本机填写</em></span></div>
+                <div class="config-row"><span class="k">NO_RESET / FULL_RESET</span><span class="v">false / true</span></div>
+                <div class="cfg-foot"><span class="code">FULL_RESET=true + APP 留空会清掉旧包</span><span class="link">查看说明</span></div>
+              </div>
+              <div class="card run-card">
+                <h4>运行</h4>
+                <code>python -m pytest testcases/test_flow_1225_1916.py --run-device</code>
+                <p class="note">当前框架的 <span class="mono">run.py device</span> 默认只跑 test_session.py；导出用例用上面的 pytest 命令运行。</p>
+              </div>
+              <div class="card warn">
+                <h4>导出提示</h4>
+                <p>点击/输入按 BasePage 生成；长按、返回键等待补辅助方法。遇到没有稳定定位或未支持的步骤，会在页内列出“待补全”，不会混进可运行代码。</p>
+              </div>
+            </div>
+            <div class="export-actions">
+              <div class="btn gray">复制全部</div>
+              <div class="btn primary">分享导出包</div>
+            </div>
+            <div class="statusbar"><span>9:41</span><span class="right"><span class="bars"><i></i><i></i><i></i><i></i></span><span class="batt"></span></span></div>
+            <div class="home"></div>
+          </div>
+        </div></div>
+        <div class="caption"><b>导出说明页</b><br>一次显示目标路径、配置改动、运行命令和待补全警告；底部可直接复制或分享导出包。</div>
+      </div>
+      <div class="frame-card">
+        <div class="device"><div class="phone">
+          <div class="export-page">
+            <div class="export-head">
+              <div><div class="back">‹ 返回</div></div>
+              <div style="text-align:center"><div class="export-title">导出自动化代码</div><div class="export-sub">代码预览</div></div>
+              <div style="width:38px"></div>
+            </div>
+            <div class="export-scroll">
+              <div class="card">
+                <h4>pages/flow_1225_1916_page.py <span class="hint">复制</span></h4>
+                <pre style="margin:0;white-space:pre-wrap;font:11px/1.55 ui-monospace,Menlo,monospace;color:#2e3b4b;background:#f3f6fa;border-radius:10px;padding:10px;overflow:hidden">from core.base_page import BasePage
+
+class Flow12251916Page(BasePage):
+    SEARCH = (AppiumBy.ID,
+              "com.hpbr.bosszhipin:id/et_search")
+
+    @allure.step("输入 医药软件")
+    def enter_keyword(self, value: str) -> None:
+        self.type_text(self.SEARCH, value,
+                       hide_keyboard=True)</pre>
+              </div>
+              <div class="card">
+                <h4>testcases/test_flow_1225_1916.py <span class="hint">复制</span></h4>
+                <pre style="margin:0;white-space:pre-wrap;font:11px/1.55 ui-monospace,Menlo,monospace;color:#2e3b4b;background:#f3f6fa;border-radius:10px;padding:10px;overflow:hidden">pytestmark = [pytest.mark.device]
+
+def test_flow(driver_handler, page_timeout):
+    Flow12251916Page(
+        driver_handler, timeout=page_timeout
+    ).enter_keyword("医药软件")</pre>
+              </div>
+              <div class="card warn">
+                <h4>使用前确认</h4>
+                <p>启动步骤由 Appium 会话的 APP_PACKAGE / APP_ACTIVITY 拉起，生成代码不再重复启动。输入值作为参数传入，避免写死在页面对象里。</p>
+              </div>
+            </div>
+            <div class="export-actions">
+              <div class="btn gray">复制页面对象</div>
+              <div class="btn primary">复制用例</div>
+            </div>
+            <div class="statusbar"><span>9:41</span><span class="right"><span class="bars"><i></i><i></i><i></i><i></i></span><span class="batt"></span></span></div>
+            <div class="home"></div>
+          </div>
+        </div></div>
+        <div class="caption"><b>代码预览</b><br>代码页展示生成结果；页面对象不写断言，业务用例在 testcases 里调用。</div>
+      </div>
+    </div>
+    <div class="two-col">
+      <div class="option"><b>入口方案 A <span class="rec">推荐</span></b>保留顶栏「导出」按钮，先弹操作表：<br>1. 导出 JSON 备份<br>2. 导出自动化代码</div>
+      <div class="option"><b>入口方案 B</b>在流程详情顶栏并列新增「代码」按钮，少一步；代价是顶栏更拥挤，旧 JSON 入口位置也会变化。</div>
+    </div>
+    <div class="notes">
+      <h3>导出范围草案</h3>
+      <ol>
+        <li><b>保留</b>：现有 JSON 导出、定位抽屉的 Python 单条代码、旧流程回放。</li>
+        <li><b>生成</b>：<span class="mono">pages/&lt;flow&gt;_page.py</span>、<span class="mono">testcases/test_&lt;flow&gt;.py</span>、配置与路径说明；可另附一个导出包说明文件。</li>
+        <li><b>映射</b>：点击 → <span class="mono">BasePage.click</span>；输入 → <span class="mono">type_text</span>；滑动 → <span class="mono">swipe</span>；等待/启动按框架会话约定处理；断言放到测试用例层。</li>
+        <li><b>待补全</b>：长按、返回键、未支持动作、无稳定定位的步骤会被单独列出，避免生成看似完整但运行失败的代码。</li>
+      </ol>
+    </div>
+  </section>
+</main>
+<script>
+  document.querySelectorAll('a[href^="#"]').forEach(function (link) {
+    link.addEventListener('click', function (event) {
+      var target = document.querySelector(link.getAttribute('href'));
+      if (!target) return;
+      event.preventDefault();
+      target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  });
+</script>
+</body>
+</html>

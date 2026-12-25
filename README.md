@@ -2,11 +2,11 @@
 
 [Gitee 仓库](https://gitee.com/lyh53/appium-ui-probe)
 
-Android 无障碍测试工具：悬浮球冻结探查当前页控件并生成 Appium 定位信息；录制全部动作生成可编辑流程；多流程引用组合成工作流；回放与定时自动执行。
+Android 无障碍 UI 辅助测试工具：控件探查与多候选定位、流程录制回放、工作流和定时任务、Appium 自动化代码导出。
 
 ## 使用
 
-1. 安装 v2.7.0 APK（开发构建文件：`UiProbe-v2.7.0-debug.apk`；正式版见 Releases）。
+1. 从 Releases 下载并安装 v2.7.0 APK（文件：`UiProbe-v2.7.0-debug.apk`）。
 2. 打开应用，点「去开启」。
 3. 在系统「无障碍 → 已安装的服务」中开启「UI辅助测试」。
 4. 切到目标应用并停留约一秒，让工具采集控件和截图。

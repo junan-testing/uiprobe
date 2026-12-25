@@ -90,8 +90,8 @@ final class FlowPage {
         page.setOrientation(LinearLayout.VERTICAL);
 
         LinearLayout header = a.ui.row();
-        TextView title = a.ui.text("流程", 34, R.color.ui_text, a.WEIGHT_BOLD);
-        title.setLetterSpacing(-0.02f);
+        TextView title = a.ui.text("流程", 22, R.color.ui_text, a.WEIGHT_MEDIUM);
+        title.setLetterSpacing(-0.01f);
         header.addView(title, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         Button recordButton = smallPill(RecordingSession.isRecording() ? "录制中…" : "开始录制",
@@ -101,9 +101,8 @@ final class FlowPage {
         page.addView(header);
 
         TextView subtitle = a.ui.text("悬浮窗录制全部动作，生成可编辑的流程步骤",
-                15, R.color.ui_secondary, a.WEIGHT_REGULAR);
+                14, R.color.ui_secondary, a.WEIGHT_REGULAR);
         page.addView(a.ui.withTop(subtitle, 6));
-        a.mountBanner(page);
 
         Flow draft = RecordingSession.isRecording() ? null : FlowStore.loadDraft(a);
         if (draft != null) {
@@ -225,7 +224,7 @@ final class FlowPage {
         String[] labels = {"回放", "设定时任务", "重命名", "复制", "导出 JSON", "删除"};
         int[] icons = {R.drawable.ic_play, R.drawable.ic_clock, R.drawable.ic_edit,
                 R.drawable.ic_copy, R.drawable.ic_share, R.drawable.ic_clear};
-        a.showActionSheet(flow.name, labels, icons, 5, which -> {
+        a.showMoreMenu(flow.name, labels, icons, 5, which -> {
             switch (which) {
                 case 0:
                     a.startReplay(flow.name, a.enabledSteps(flow));
@@ -588,7 +587,7 @@ final class FlowPage {
         for (int i = 0; i < iconArray.length; i++) {
             iconArray[i] = icons.get(i);
         }
-        AppleDialog.sheet(a, step.name, null, labelArray, iconArray,
+        a.showMoreMenu(step.name, labelArray, iconArray,
                 labelArray.length - 1, which -> {
                     String label = labelArray[which];
                     switch (label) {
@@ -674,7 +673,7 @@ final class FlowPage {
         content.addView(a.ui.text("组件名称", 13, R.color.ui_secondary, a.WEIGHT_MEDIUM));
         EditText nameInput = a.editText(step.name);
         LinearLayout.LayoutParams nameParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, a.ui.dp(40));
+                ViewGroup.LayoutParams.MATCH_PARENT, a.ui.dp(48));
         nameParams.topMargin = a.ui.dp(4);
         content.addView(nameInput, nameParams);
 
@@ -721,7 +720,7 @@ final class FlowPage {
                 a.WEIGHT_MEDIUM), 12));
         EditText valueInput = a.editText(step.locatorValue);
         LinearLayout.LayoutParams valueParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, a.ui.dp(40));
+                ViewGroup.LayoutParams.MATCH_PARENT, a.ui.dp(48));
         valueParams.topMargin = a.ui.dp(4);
         content.addView(valueInput, valueParams);
 

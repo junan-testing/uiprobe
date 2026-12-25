@@ -2,8 +2,8 @@
 <resources>
     <string name="app_name">UI辅助测试</string>
     <string name="service_label">UI辅助测试</string>
-    <string name="screen_title">UI 辅助测试</string>
-    <string name="screen_subtitle">探查控件、录制操作流程，供 Appium 定位与自动化使用</string>
+    <string name="screen_title">探查</string>
+    <string name="screen_subtitle">读取当前页控件，生成可复制的定位候选</string>
     <string name="service_off">无障碍服务未开启</string>
     <string name="service_on">无障碍服务已开启</string>
     <string name="open_accessibility">去开启</string>
@@ -23,6 +23,6 @@
     <string name="value_line">值：%1$s</string>
     <string name="value_empty">—</string>
     <string name="id_empty">无 id</string>
-    <string name="footer">点击控件复制定位信息 · 流程保存在本机，不联网</string>
+    <string name="footer">点卡片复制完整信息 · 点右上「定位」查看 XPath、属性和 Python</string>
     <string name="accessibility_description">读取当前应用可见控件并生成局部截图；悬浮窗冻结探查当前页；录制点击、长按、滑动、输入与返回动作生成流程（密码不记明文）；回放与定时执行流程时会按定位自动点击、输入与滑动。数据仅保存在本机，不联网上传。</string>
 </resources>

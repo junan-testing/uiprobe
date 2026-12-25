@@ -90,8 +90,8 @@ final class WorkflowPage {
         LinearLayout page = new LinearLayout(a);
         page.setOrientation(LinearLayout.VERTICAL);
         LinearLayout header = a.ui.row();
-        TextView title = a.ui.text("工作流", 34, R.color.ui_text, a.WEIGHT_BOLD);
-        title.setLetterSpacing(-0.02f);
+        TextView title = a.ui.text("工作流", 22, R.color.ui_text, a.WEIGHT_MEDIUM);
+        title.setLetterSpacing(-0.01f);
         header.addView(title, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         Button create = a.flowPage.smallPill("新建", true, R.drawable.ic_plus);
@@ -115,8 +115,7 @@ final class WorkflowPage {
         page.addView(header);
         page.addView(a.ui.withTop(segmentBar(), 14));
         page.addView(a.ui.withTop(a.ui.text("把多个流程按顺序引用组合成一个大工作流，"
-                + "修改源流程会自动同步", 15, R.color.ui_secondary, a.WEIGHT_REGULAR), 8));
-        a.mountBanner(page);
+                + "修改源流程会自动同步", 14, R.color.ui_secondary, a.WEIGHT_REGULAR), 8));
 
         if (a.workflows.isEmpty()) {
             LinearLayout empty = a.ui.card();
@@ -189,7 +188,7 @@ final class WorkflowPage {
         String[] labels = {"回放", "设定时任务", "重命名", "删除"};
         int[] icons = {R.drawable.ic_play, R.drawable.ic_clock,
                 R.drawable.ic_edit, R.drawable.ic_clear};
-        a.showActionSheet(workflow.name, labels, icons, 3, which -> {
+        a.showMoreMenu(workflow.name, labels, icons, 3, which -> {
             switch (which) {
                 case 0:
                     replayWorkflow(workflow);
@@ -348,7 +347,7 @@ final class WorkflowPage {
                     ? new int[]{R.drawable.ic_clear}
                     : new int[]{R.drawable.ic_open, R.drawable.ic_undo,
                     R.drawable.ic_skip, R.drawable.ic_clear};
-            a.showActionSheet(name, labels, icons, labels.length - 1, which -> {
+            a.showMoreMenu(name, labels, icons, labels.length - 1, which -> {
                 String label = labels[which];
                 switch (label) {
                     case "打开流程":

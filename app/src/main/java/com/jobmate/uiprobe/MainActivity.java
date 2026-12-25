@@ -15,7 +15,6 @@ import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.ViewParent;
 import android.view.Window;
 import android.view.animation.AccelerateDecelerateInterpolator;
 import android.widget.ArrayAdapter;
@@ -39,8 +38,8 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * 主界面（v2.4.0 Apple HIG 重设计）：大标题页面 + 悬浮玻璃胶囊标签栏 +
- * 标题下单行无障碍提醒；生命周期、权限引导、录制保存、回放与定时逻辑保持不变。
+ * 主界面（v2.5.0）：应用壳顶部全局无障碍提示条 + 22 主标题页面 +
+ * 悬浮玻璃胶囊标签栏；生命周期、权限引导、录制保存、回放与定时逻辑保持不变。
  */
 public final class MainActivity extends Activity {
     static final String EXTRA_OPEN_FLOWS = "open_flows";
@@ -157,9 +156,7 @@ public final class MainActivity extends Activity {
         checkPendingPermission();
         maybeShowSaveRecordingDialog();
         updateA11yBanner(pendingA11y);
-        if (currentTab == TAB_PROBE) {
-            probePage.onShown();
-        } else if (currentTab == TAB_FLOW) {
+        if (currentTab == TAB_FLOW) {
             flowPage.rebuildFlowView();
         } else if (currentTab == TAB_WORKFLOW) {
             workflowPage.rebuildWorkflowView();
@@ -203,8 +200,20 @@ public final class MainActivity extends Activity {
         stopBannerBreath();
         a11yHalo = null;
         a11yBannerIcon = null;
+        // v2.5：无障碍提示条放到应用壳顶部，所有页面共用同一位置。
+        LinearLayout shell = new LinearLayout(this);
+        shell.setOrientation(LinearLayout.VERTICAL);
+        shell.setBackgroundColor(palette.bg);
+        a11yBanner = buildA11yBanner();
+        LinearLayout.LayoutParams bannerParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        bannerParams.setMargins(ui.dp(16), ui.dp(8), ui.dp(16), 0);
+        shell.addView(a11yBanner, bannerParams);
+
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(palette.bg);
+        shell.addView(root, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         contentFrame = new FrameLayout(this);
         root.addView(contentFrame, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -240,9 +249,8 @@ public final class MainActivity extends Activity {
         probeView = probePage.buildProbeContent();
         contentFrame.addView(probeView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        a11yBanner = buildA11yBanner();
         styleTabs();
-        return root;
+        return shell;
     }
 
     /**
@@ -345,7 +353,6 @@ public final class MainActivity extends Activity {
             contentFrame.addView(probeView, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             probePage.updateServiceStatus();
-            probePage.onShown();
             probePage.render(UiSnapshot.state());
         }
         styleTabs();
@@ -434,16 +441,24 @@ public final class MainActivity extends Activity {
                 index -> onPick.accept(index));
     }
 
-    /** 可见的「…」菜单按钮（32dp 热区 44dp）。 */
+    /** 卡片右上「更多操作」：统一标题 + 当前条目名作副标题。 */
+    void showMoreMenu(String itemName, String[] labels, int[] icons,
+                      int dangerIndex, java.util.function.IntConsumer onPick) {
+        AppleDialog.sheet(this, "更多操作", itemName, labels, icons, dangerIndex,
+                index -> onPick.accept(index));
+    }
+
+    /** 可见的「…」菜单按钮：40dp 浅底圆角块，替代透明小点。 */
     ImageView moreButton(String description, View.OnClickListener listener) {
         ImageView button = new ImageView(this);
         button.setImageResource(R.drawable.ic_more);
         button.setColorFilter(palette.secondary);
         button.setContentDescription(description);
-        button.setPadding(ui.dp(6), ui.dp(6), ui.dp(6), ui.dp(6));
-        button.setBackground(ui.pressable(0x00000000, 999, 0x14));
+        button.setPadding(ui.dp(10), ui.dp(10), ui.dp(10), ui.dp(10));
+        button.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        button.setBackground(ui.pressable(palette.fill, 12, 0xA6));
         button.setOnClickListener(listener);
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(ui.dp(44), ui.dp(44));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(ui.dp(40), ui.dp(40));
         params.gravity = Gravity.CENTER_VERTICAL;
         button.setLayoutParams(params);
         return button;
@@ -464,7 +479,7 @@ public final class MainActivity extends Activity {
         LinearLayout custom = new LinearLayout(this);
         custom.setOrientation(LinearLayout.VERTICAL);
         custom.addView(input, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ui.dp(40)));
+                ViewGroup.LayoutParams.MATCH_PARENT, ui.dp(48)));
         AppleDialog.alert(this, "保存流程",
                 "录了 " + pending.steps.size() + " 步，给这个流程起个名字", custom,
                 new String[]{"继续录制", "保存", "放弃"},
@@ -537,7 +552,7 @@ public final class MainActivity extends Activity {
                 }
                 inputs.put(name, input);
                 content.addView(ui.withTop(input, 4), new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ui.dp(40)));
+                        ViewGroup.LayoutParams.MATCH_PARENT, ui.dp(48)));
             }
             AppleDialog.alert(this, "回放「" + title + "」",
                     "回放需要输入以下变量，只用于本次回放、不保存", content,
@@ -584,11 +599,10 @@ public final class MainActivity extends Activity {
     View buildScheduleList() {
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
-        page.addView(ui.text("工作流", 34, R.color.ui_text, WEIGHT_BOLD));
+        page.addView(ui.text("工作流", 22, R.color.ui_text, WEIGHT_MEDIUM));
         page.addView(ui.withTop(workflowPage.segmentBar(), 14));
         page.addView(ui.withTop(ui.text("到点自动执行流程或工作流，失败会在悬浮窗提示重试",
-                15, R.color.ui_secondary, WEIGHT_REGULAR), 8));
-        mountBanner(page);
+                14, R.color.ui_secondary, WEIGHT_REGULAR), 8));
 
         if (!ScheduleManager.canExact(this)) {
             LinearLayout banner = ui.card();
@@ -675,7 +689,7 @@ public final class MainActivity extends Activity {
         titleRow.addView(moreButton("定时任务「" + task.targetName + "」的更多操作", v -> {
             String[] labels = {"立即执行一次", "删除"};
             int[] icons = {R.drawable.ic_play, R.drawable.ic_clear};
-            showActionSheet(task.targetName, labels, icons, 1, which -> {
+            showMoreMenu(task.targetName, labels, icons, 1, which -> {
                 if (which == 0) {
                     runScheduleNow(task);
                 } else {
@@ -930,21 +944,6 @@ public final class MainActivity extends Activity {
         }
     }
 
-    /** 把单行无障碍提醒挂到当前页面大标题/副标题下方（随页面切换移动）。 */
-    void mountBanner(LinearLayout container) {
-        if (a11yBanner == null || container == null) {
-            return;
-        }
-        ViewParent parent = a11yBanner.getParent();
-        if (parent instanceof ViewGroup) {
-            ((ViewGroup) parent).removeView(a11yBanner);
-        }
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        params.topMargin = ui.dp(14);
-        container.addView(a11yBanner, params);
-    }
-
     /** 横幅随无障碍状态显隐；状态变化时给提示并记日志。 */
     void updateA11yBanner(boolean alreadyToasted) {
         if (a11yBanner == null) {
@@ -958,6 +957,7 @@ public final class MainActivity extends Activity {
         } else {
             stopBannerBreath();
         }
+        probePage.rebuildStatusCards();
         if (lastA11yEnabled != null && !lastA11yEnabled && enabled) {
             OpLog.info(this, "无障碍权限已开启");
             if (!alreadyToasted) {
@@ -972,7 +972,18 @@ public final class MainActivity extends Activity {
     // ---------- 文案：更新日志 / 开源许可 ----------
 
     static final String CHANGELOG_TEXT =
-            "v2.4.1（2026-12-25）\n"
+            "v2.5.0（2026-12-25）\n"
+            + "· 页面体系重构：无障碍提醒固定到应用壳顶部、各页不再重复挂载；"
+            + "主页面标题收紧为 22 Medium，统一 16dp 页面边距和 14dp 副题；"
+            + "无障碍未开启时状态条不再重复显示\n"
+            + "· 弹窗与更多操作重做：24 圆角左对齐 Alert、48 高圆角按钮；"
+            + "操作表改为标题 + 条目名、左对齐图标分组列表，危险项独立分组；"
+            + "更多按钮改为 40dp 方形浅底\n"
+            + "· 定位与代码抽屉：控件卡右上「定位」打开最简 XPath / UiSelector、"
+            + "完整祖先层级、单属性复制和 Python 代码三页签；支持上一项/下一项及复制反馈\n"
+            + "· 回放启动修复：新录制重置前台包并记录启动应用步骤；"
+            + "Android 11+ 清单增加 MAIN + LAUNCHER 查询，回放可发现目标应用\n\n"
+            + "v2.4.1（2026-12-25）\n"
             + "· 修复点击「开始录制」或展开录制悬浮面板时闪崩、"
             + "系统提示「无障碍服务出现故障」：全部 34 个 Iconsax Bulk 图标的矢量路径"
             + "按 Android 解析规则规范化，弧线参数与 0/1 标记逐个空格分隔\n"
@@ -1035,6 +1046,8 @@ public final class MainActivity extends Activity {
                 LinearLayout wrapper = new LinearLayout(MainActivity.this);
                 wrapper.setOrientation(LinearLayout.VERTICAL);
                 wrapper.setPadding(ui.dp(16), 0, ui.dp(16), ui.dp(12));
+                // 卡片内新增「定位」按钮后，仍让 ListView 接收整行点击复制。
+                wrapper.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
 
                 LinearLayout card = new LinearLayout(MainActivity.this);
                 card.setOrientation(LinearLayout.VERTICAL);
@@ -1067,7 +1080,27 @@ public final class MainActivity extends Activity {
                 title.setLetterSpacing(-0.01f);
                 title.setMaxLines(2);
                 title.setEllipsize(TextUtils.TruncateAt.END);
-                main.addView(title);
+                LinearLayout titleRow = new LinearLayout(MainActivity.this);
+                titleRow.setOrientation(LinearLayout.HORIZONTAL);
+                titleRow.setGravity(Gravity.TOP);
+                titleRow.addView(title, new LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                Button locatorButton = ui.makeButton();
+                locatorButton.setText("定位");
+                locatorButton.setTextSize(13);
+                locatorButton.setMinWidth(0);
+                locatorButton.setMinimumWidth(0);
+                locatorButton.setMinHeight(ui.dp(44));
+                locatorButton.setMinimumHeight(ui.dp(44));
+                locatorButton.setPadding(ui.dp(10), 0, ui.dp(10), 0);
+                locatorButton.setTextColor(palette.accentText);
+                locatorButton.setTypeface(MEDIUM_TYPEFACE);
+                locatorButton.setBackground(ui.pressable(palette.tonal, 12, 0xB3));
+                LinearLayout.LayoutParams locatorParams = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ui.dp(44));
+                locatorParams.setMarginStart(ui.dp(8));
+                titleRow.addView(locatorButton, locatorParams);
+                main.addView(titleRow);
                 TextView value = ui.text("", 15, R.color.ui_secondary, WEIGHT_REGULAR);
                 value.setMaxLines(2);
                 value.setEllipsize(TextUtils.TruncateAt.END);
@@ -1116,7 +1149,7 @@ public final class MainActivity extends Activity {
                 LinearLayout foot = new LinearLayout(MainActivity.this);
                 foot.setOrientation(LinearLayout.HORIZONTAL);
                 foot.setPadding(0, ui.dp(7), 0, 0);
-                TextView footHint = ui.text("点按复制定位信息", 12, R.color.ui_tertiary,
+                TextView footHint = ui.text("点按复制完整信息", 12, R.color.ui_tertiary,
                         WEIGHT_REGULAR);
                 foot.addView(footHint, new LinearLayout.LayoutParams(
                         0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -1125,7 +1158,8 @@ public final class MainActivity extends Activity {
                 card.addView(foot);
 
                 holder = new RowHolder(cropBox, crop, title, value, chipClick, chipEdit,
-                        chipClass, idVal, clsVal, boundsVal, clickVal, editVal, footIndex);
+                        chipClass, idVal, clsVal, boundsVal, clickVal, editVal,
+                        footIndex, locatorButton);
                 wrapper.setTag(holder);
                 convertView = wrapper;
             } else {
@@ -1164,6 +1198,8 @@ public final class MainActivity extends Activity {
             holder.clickVal.setText(node.clickable ? "是" : "否");
             holder.editVal.setText(node.editable ? "是" : "否");
             holder.footIndex.setText((position + 1) + " / " + rows.size());
+            holder.locatorButton.setContentDescription("查看 " + title + " 的定位候选");
+            holder.locatorButton.setOnClickListener(v -> openLocatorSheet(position));
             return convertView;
         }
 
@@ -1203,6 +1239,13 @@ public final class MainActivity extends Activity {
         }
     }
 
+    void openLocatorSheet(int position) {
+        if (position < 0 || position >= rows.size()) {
+            return;
+        }
+        new LocatorSheet(this, new ArrayList<>(rows), position).show();
+    }
+
     private static final class RowHolder {
         final FrameLayout cropBox;
         final NodeCropView crop;
@@ -1217,11 +1260,13 @@ public final class MainActivity extends Activity {
         final TextView clickVal;
         final TextView editVal;
         final TextView footIndex;
+        final Button locatorButton;
 
         RowHolder(FrameLayout cropBox, NodeCropView crop, TextView title, TextView value,
                   TextView chipClick, TextView chipEdit, TextView chipClass,
                   TextView idVal, TextView clsVal, TextView boundsVal,
-                  TextView clickVal, TextView editVal, TextView footIndex) {
+                  TextView clickVal, TextView editVal, TextView footIndex,
+                  Button locatorButton) {
             this.cropBox = cropBox;
             this.crop = crop;
             this.title = title;
@@ -1235,6 +1280,7 @@ public final class MainActivity extends Activity {
             this.clickVal = clickVal;
             this.editVal = editVal;
             this.footIndex = footIndex;
+            this.locatorButton = locatorButton;
         }
     }
 }

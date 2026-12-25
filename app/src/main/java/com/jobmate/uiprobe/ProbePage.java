@@ -29,7 +29,7 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * 探查页（v2.4.0 Apple HIG）：34 大标题 + 标题下单行无障碍提醒 + 状态条 +
+ * 探查页（v2.5）：22 页面标题 + 全局无障碍提示 + 状态条 +
  * 全宽胶囊主按钮 + 当前应用卡片 + 控件高卡片列表；标题与控件同处一条滚动，
  * 直接下滑即可连续查看全部控件与属性（名称 / 值 / 资源 ID / 类名 / 位置 / 可点击 / 可输入）。
  */
@@ -48,18 +48,15 @@ final class ProbePage {
         header.setBackgroundColor(c(R.color.ui_bg));
         header.setPadding(a.ui.dp(16), a.ui.dp(12), a.ui.dp(16), a.ui.dp(4));
 
-        TextView title = a.ui.text(a.getString(R.string.screen_title), 34,
-                R.color.ui_text, a.WEIGHT_BOLD);
-        title.setLetterSpacing(-0.02f);
+        TextView title = a.ui.text(a.getString(R.string.screen_title), 22,
+                R.color.ui_text, a.WEIGHT_MEDIUM);
+        title.setLetterSpacing(-0.01f);
         header.addView(title);
 
-        TextView subtitle = a.ui.text(a.getString(R.string.screen_subtitle), 15,
+        TextView subtitle = a.ui.text(a.getString(R.string.screen_subtitle), 14,
                 R.color.ui_secondary, a.WEIGHT_REGULAR);
         subtitle.setLineSpacing(0, 1.15f);
         header.addView(a.ui.withTop(subtitle, 6));
-
-        // 无障碍提醒：大标题下方单行浅琥珀，不再是大块高饱和卡片
-        a.mountBanner(header);
 
         // 紧凑三列状态条（无障碍 / 悬浮窗 / 后台运行），点未就绪直接开通
         a.statusCards = new LinearLayout(a);
@@ -133,7 +130,7 @@ final class ProbePage {
         // 控件小节标题
         LinearLayout namesHeader = a.ui.row();
         namesHeader.setPadding(0, 0, 0, a.ui.dp(2));
-        namesHeader.addView(a.ui.text(a.getString(R.string.names_title), 20,
+        namesHeader.addView(a.ui.text(a.getString(R.string.names_title), 18,
                 R.color.ui_text, a.WEIGHT_BOLD));
         a.countView = a.ui.text("", 15, R.color.ui_secondary, a.WEIGHT_REGULAR);
         LinearLayout.LayoutParams countParams = new LinearLayout.LayoutParams(
@@ -202,13 +199,6 @@ final class ProbePage {
         return listView;
     }
 
-    /** 页面重新显示时把共享的无障碍提醒挂回本页标题下方。 */
-    void onShown() {
-        if (header != null) {
-            a.mountBanner(header);
-        }
-    }
-
     /** 资源色映射到当前主题调色板。 */
     int c(int colorRes) {
         return a.palette == null ? a.getColor(colorRes) : a.palette.color(colorRes);
@@ -269,7 +259,7 @@ final class ProbePage {
         rebuildStatusCards();
     }
 
-    /** 三列状态条：无障碍 / 悬浮窗 / 后台运行，点未就绪直接开通。 */
+    /** 状态条：无障碍未开启时由全局横幅提示，这里不再重复；其他权限仍可点。 */
     void rebuildStatusCards() {
         if (a.statusCards == null) {
             return;
@@ -279,10 +269,12 @@ final class ProbePage {
         boolean accessibility = isServiceEnabled();
         boolean overlay = OverlayController.canDrawOverlays(a);
         boolean battery = isIgnoringBatteryOptimizations();
-        a.statusCards.addView(statusCard("无障碍", accessibility,
-                () -> a.ensureAccessibility(() -> a.ui.toast("无障碍已开启"))),
-                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        a.statusCards.addView(statusDivider());
+        if (!AppSettings.bannerVisible(accessibility)) {
+            a.statusCards.addView(statusCard("无障碍", accessibility,
+                    () -> a.ensureAccessibility(() -> a.ui.toast("无障碍已开启"))),
+                    new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            a.statusCards.addView(statusDivider());
+        }
         a.statusCards.addView(statusCard("悬浮窗", overlay,
                 () -> a.ensureOverlay(() -> a.ui.toast("悬浮窗已允许"))),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));

@@ -29,7 +29,7 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * 设置页（v2.4.0，《海投助手设计规范》v2.17.0）：34 大标题 + 分组内嵌列表（14 卡片、
+ * 设置页（v2.5）：22 页面标题 + 分组内嵌列表（14 卡片、
  * 52+ 行高、17/13 排版、19dp 图标）、日志页（搜索 + 分段 + 计数 + 危险清空确认）、
  * 主题页（明暗分段、6 套预设、气泡不透明度、恢复默认）、开源许可页（Apache-2.0 +
  * Iconsax Free 许可 + 隐私）与离线协议全文页。
@@ -153,19 +153,18 @@ final class SettingsPage {
         try {
             return a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName;
         } catch (Exception e) {
-            return "2.4.0";
+            return "2.5.0";
         }
     }
 
     View buildSettingsHome() {
         LinearLayout content = new LinearLayout(a);
-        TextView title = a.ui.text("设置", 34, R.color.ui_text, a.WEIGHT_BOLD);
-        title.setLetterSpacing(-0.02f);
+        TextView title = a.ui.text("设置", 22, R.color.ui_text, a.WEIGHT_MEDIUM);
+        title.setLetterSpacing(-0.01f);
         content.addView(title);
         content.addView(a.ui.withTop(a.ui.text(
-                "v" + appVersion() + " · 本地工具，不联网", 15,
+                "v" + appVersion() + " · 本地工具，不联网", 14,
                 R.color.ui_secondary, a.WEIGHT_REGULAR), 6));
-        a.mountBanner(content);
 
         LinearLayout group = a.ui.group();
         List<OpLog.Entry> logs = OpLog.readAll(a);

@@ -1,4 +1,4 @@
-# UI辅助测试（UiProbe）v2.4.1
+# UI辅助测试（UiProbe）v2.5.0
 
 [Gitee 仓库](https://gitee.com/lyh53/appium-ui-probe)
 
@@ -6,12 +6,21 @@ Android 无障碍测试工具：悬浮球冻结探查当前页控件并生成 Ap
 
 ## 使用
 
-1. 安装 `UI辅助测试-v1.2.0.apk`。
+1. 安装 `UI辅助测试-v2.5.0.apk`。
 2. 打开应用，点「去开启」。
 3. 在系统「无障碍 → 已安装的服务」中开启「UI辅助测试」。
 4. 切到目标应用并停留约一秒，让工具采集控件和截图。
 5. 回到「UI辅助测试」，查看包名和控件列表；每行上方是该控件的局部小图。
 6. 点某一行会复制该控件的完整定位信息，点「复制全部」会复制全部控件信息。
+
+## 页面体系重构 / 定位抽屉 / 回放修复（v2.5.0）
+
+1. 无障碍提醒改为应用壳顶部全局提示条，所有页面位置一致；各页面不再重复挂载，开启无障碍后自动隐藏。
+2. 主页面标题收紧为 22 Medium，副题 14；统一页面左右 16 边距、12 卡片间距和无障碍状态显示，不再出现横幅与状态条重复提示。
+3. 弹窗改为 24 圆角、左对齐标题、48 高圆角按钮；操作表改为「更多操作 + 条目名」标题、左对齐图标分组列表，危险项独立分组，取消独立居中；更多按钮改为 40 方形浅底。
+4. 每条控件卡右上新增「定位」：底部抽屉包含最简 XPath / UiSelector、完整祖先层级、单属性复制和 Python 代码三个页签；支持上一项/下一项、记住最近页签和复制反馈。
+5. XPath / UiSelector 优先保留最少必要条件，条件数相同时按 resource-id › content-desc › text › class 选择；层级始终完整显示，不因简化而丢失。
+6. 回放「启动应用」修复：开始新录制时重新初始化前台包状态，首次进入目标应用必记启动步骤；清单声明 `MAIN + LAUNCHER` 包可见性查询，Android 11+ 可发现目标应用启动入口。
 
 ## 流程录制（v2.0.0 第一期）
 
@@ -88,7 +97,7 @@ name=登录按钮 | value=登录 | desc=登录按钮 | id=com.demo:id/btn_login 
 
 按 Apple 设计规范重构，配色和排版 token 对齐求职助手的 apple-design-skill 实现：
 
-- 背景 `#F4F6FB`，白色 16dp 圆角分组卡片，大标题 30sp，正文 14–15sp。
+- 背景 `#F4F6FB`，白色 14dp 圆角卡片，主页面标题 22sp Medium，正文 14–15sp；无障碍提示固定在应用壳顶部，所有页面共用。
 - 主按钮 `#0071EC` 白字，次按钮浅蓝底蓝字；按钮高度 44dp，带按压缩放反馈。
 - 列表行有轻微圆角局部图、内缩分隔线、名称/值/id 三层信息。
 - 跟随系统深浅色模式，深色使用 `#0B0E14` 背景、`#171B24` 卡片和 `#0A84FF` 强调色。
@@ -99,7 +108,13 @@ name=登录按钮 | value=登录 | desc=登录按钮 | id=com.demo:id/btn_login 
 ```
 app/src/main/java/com/jobmate/uiprobe/
   MainActivity.java       生命周期/导航/状态、权限引导、定时与横幅、页面委托入口
+  AppleDialog.java        24 圆角弹窗、分组操作表与输入框
   ProbePage.java          探查页：控件列表、状态条、复制、局部小图
+  LocatorSheet.java       定位与代码抽屉：最简候选、层级、单属性、Python 三页签
+  LocatorPython.java      Appium Python 代码片段与字符串转义（可单测）
+  LocatorBuilder.java     无障碍树上的最简 XPath / UiSelector 生成（可单测）
+  ProbeTree.java          定位生成用的完整节点树与后代计数（可单测）
+  UiLocator.java          XPath、UiSelector、祖先链与稳定性标记
   FlowPage.java           流程列表/详情/步骤编辑/菜单/导出/撤销
   WorkflowPage.java       工作流引用、排序、回放与分段
   SettingsPage.java       设置首页/日志/主题/关于子页
@@ -116,6 +131,7 @@ app/src/main/java/com/jobmate/uiprobe/
   FreezeState.java        探查冻结状态（可单测）
   Feedback.java           全局操作反馈（toast）统一入口
   RecordingSession.java   录制会话状态与草稿自动保存
+  RecordingForeground.java 录制前台包状态与启动步骤判定（可单测）
   RecorderLogic.java      输入合并、滚动合并、重复点击去重（可单测）
   Flow.java / FlowStep.java  流程与步骤模型、排序与撤销（可单测）
   FlowJson.java           流程 JSON 序列化（无第三方库，可单测）
@@ -165,6 +181,7 @@ bash scripts/preflight.sh
 - 无障碍树由目标应用决定，部分自绘控件可能没有名称或资源 ID。
 - Android 11 以下的系统不提供无障碍截图接口，只能查看控件列表。
 - 受保护页面（FLAG_SECURE）无法截图；快速切换页面时，截图和控件可能晚一拍。
+- XPath / UiSelector 的“当前页唯一”只基于当前无障碍树，需在 Appium 页面源和真机再次验证；最简候选不等于跨页面稳定。
 - 本版未做真机验证；录制事件识别、悬浮窗交互需真机确认。
 
 ## 文档
@@ -173,11 +190,13 @@ bash scripts/preflight.sh
 - [测试报告](docs/测试报告.md)
 - [测试规范（六类）](docs/测试规范.md)
 - [页面效果图](docs/效果图/UiProbe-页面效果图.html)
+- [v2.5 页面体系重构效果图](docs/效果图/UiProbe-页面体系重构-v2.5.html)
 - [更新日志](CHANGELOG.md)
 - [贡献与开发流程](CONTRIBUTING.md)
 
 ## 版本
 
+- v2.5.0（2026-12-25）：全局页面框架与弹窗/菜单重做、定位与代码抽屉、最简 XPath/UiSelector、单属性/Python 辅助、回放启动应用修复。
 - v2.1.0（2026-12-24）：呼吸悬浮球双模块、探查冻结/清除、回放、定时任务、工作流引用组合、录制命名保存、可见菜单与情境化引导。
 - v2.0.0（2026-12-24）：悬浮窗录制全部动作、流程库与定位编辑、拖拽排序、草稿恢复。
 - v1.2.0（2026-12-22）：移除整屏预览；每行显示局部截图；按 Apple 风格重做界面并支持深色模式。

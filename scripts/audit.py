@@ -201,7 +201,8 @@ RULES = [
     rule("UI", "UI-07", "按钮圆角 14（IosButton，非全胶囊）", "settings",
          r"btnRadius = 14[\s\S]{0,1500}btnRadius = 14"),
     rule("UI", "UI-08", "主按钮高度约 50dp", "java", r"dp\(50\)"),
-    rule("UI", "UI-09", "大标题字号 34", "java", r", 34, R\.color\.ui_text"),
+    rule("UI", "UI-09", "主页面标题字号 22 中等", "java",
+         r", 22, R\.color\.ui_text, (?:a\.)?WEIGHT_MEDIUM"),
     rule("UI", "UI-10", "无障碍横幅警告图标呼吸动画（周期 2.8s）", "main",
          r"a11yBreath = ValueAnimator\.ofFloat[\s\S]{0,300}setDuration\(2800\)"),
     rule("UI", "UI-11", "悬浮球 46dp + 状态色光晕", "overlay", r"haloDrawable\(accent\(\)\)[\s\S]{0,400}dp\(46\)"),
@@ -214,6 +215,12 @@ RULES = [
          r'fillAlpha="\.4"', mode="mincount", count=34),
     rule("UI", "UI-16", "图标不混用 emoji 或位图", "java", r"[\U0001F300-\U0001FAFF]", mode="absent"),
     rule("UI", "UI-17", "浅/深两套颜色资源齐备", "res", r"ui_bg"),
+    rule("UI", "UI-18", "无障碍提示条固定在应用壳，所有页面共用", "main",
+         r"shell\.addView\(a11yBanner"),
+    rule("UI", "UI-19", "页面不再重复挂载无障碍提示条", "java",
+         r"mountBanner", mode="absent"),
+    rule("UI", "UI-20", "卡片更多按钮改为 40dp 浅底方块", "main",
+         r"new LinearLayout\.LayoutParams\(ui\.dp\(40\), ui\.dp\(40\)\)"),
 
     # ---------------- 功能 / 需求映射 ----------------
     rule("功能", "FN-01", "五种定位模式常量齐备", "java",
@@ -259,6 +266,8 @@ RULES = [
          r"class LocatorBuilder[\s\S]{0,4000}xpathStable"),
     rule("功能", "FN-29", "开始新录制时重置前台包，避免漏录启动应用步骤", "service",
          r"recordingForeground\.reset\(packageOf\("),
+    rule("功能", "FN-30", "定位抽屉含最简候选、单属性与 Python 三页签", "java",
+         r"class LocatorSheet[\s\S]{0,22000}LocatorPython\.uiSelector"),
     rule("易用性", "EU-15", "步骤排序/删除有撤销栈", "java", r"class History"),
     rule("性能", "PF-15", "局部小图从共享截图绘制（文档约束）", "docs", r"共享的整屏截图"),
 

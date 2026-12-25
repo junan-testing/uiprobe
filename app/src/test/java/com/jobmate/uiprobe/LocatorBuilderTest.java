@@ -28,7 +28,7 @@ public class LocatorBuilderTest {
     }
 
     @Test
-    public void repeatedIdUsesTextToNarrowTheMatch() {
+    public void uniqueTextIsPreferredOverRepeatedIdCombination() {
         ProbeTree tree = new ProbeTree();
         ProbeTree.Node root = add(tree, null, 0,
                 "android.widget.FrameLayout", "", "", "", false);
@@ -40,9 +40,29 @@ public class LocatorBuilderTest {
         UiLocator locator = build(tree, save);
 
         assertNotNull(locator);
-        assertEquals("//*[@resource-id='com.demo:id/action' and @text='保存']",
+        assertEquals("//*[@text='保存']", locator.xpath);
+        assertEquals("new UiSelector().text(\"保存\")", locator.uiSelector);
+        assertTrue(locator.xpathStable);
+    }
+
+    @Test
+    public void combinationIsUsedOnlyWhenNoSingleAttributeIsUnique() {
+        ProbeTree tree = new ProbeTree();
+        ProbeTree.Node root = add(tree, null, 0,
+                "android.widget.FrameLayout", "", "", "", false);
+        ProbeTree.Node save = add(tree, root, 0,
+                "android.widget.Button", "com.demo:id/btn", "保存", "", false);
+        add(tree, root, 1,
+                "android.widget.Button", "com.demo:id/btn", "取消", "", false);
+        add(tree, root, 2,
+                "android.widget.Button", "com.demo:id/other", "保存", "", false);
+
+        UiLocator locator = build(tree, save);
+
+        assertNotNull(locator);
+        assertEquals("//*[@resource-id='com.demo:id/btn' and @text='保存']",
                 locator.xpath);
-        assertEquals("new UiSelector().resourceId(\"com.demo:id/action\").text(\"保存\")",
+        assertEquals("new UiSelector().resourceId(\"com.demo:id/btn\").text(\"保存\")",
                 locator.uiSelector);
         assertTrue(locator.xpathStable);
     }
@@ -65,8 +85,7 @@ public class LocatorBuilderTest {
 
         assertNotNull(locator);
         assertEquals(
-                "//*[@resource-id='com.demo:id/row' and @content-desc='订单 A']"
-                        + "//*[@text='编辑']",
+                "//*[@content-desc='订单 A']//*[@text='编辑']",
                 locator.xpath
         );
         assertTrue(locator.xpathStable);
@@ -129,6 +148,26 @@ public class LocatorBuilderTest {
         assertEquals("//*[@content-desc=concat('it', \"'\", 's \"ok\"')]",
                 locator.xpath);
         assertTrue(locator.uiSelector.contains("it's"));
+    }
+
+    @Test
+    public void ancestorPathKeepsTheWholeChain() {
+        ProbeTree tree = new ProbeTree();
+        ProbeTree.Node current = add(tree, null, 0,
+                "android.widget.FrameLayout", "", "", "", false);
+        for (int i = 0; i < 8; i++) {
+            current = add(tree, current, i,
+                    "android.view.View", "", "", "", false);
+        }
+        ProbeTree.Node target = add(tree, current, 0,
+                "android.widget.Button", "", "登录", "", false);
+
+        UiLocator locator = build(tree, target);
+
+        assertNotNull(locator);
+        assertEquals(9, locator.ancestorPath.split(" > ", -1).length);
+        assertTrue(locator.ancestorPath.startsWith("FrameLayout > View"));
+        assertTrue(locator.ancestorPath.endsWith("View"));
     }
 
     private static ProbeTree.Node add(

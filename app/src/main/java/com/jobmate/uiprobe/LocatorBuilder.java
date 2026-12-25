@@ -40,7 +40,7 @@ final class LocatorBuilder {
         }
         Cond base = base(target);
         List<Cond> choices = choices(target);
-        Cond unique = firstUnique(choices);
+        Cond unique = bestUnique(choices);
 
         String xpath = "";
         boolean xpathStable = false;
@@ -122,20 +122,38 @@ final class LocatorBuilder {
         return mask == 0 ? null : new Cond(node, mask);
     }
 
-    private Cond firstUnique(List<Cond> choices) {
+    private Cond bestUnique(List<Cond> choices) {
+        Cond best = null;
+        int bestRank = Integer.MAX_VALUE;
         for (Cond condition : choices) {
             if (count(condition) == 1) {
-                return condition;
+                int rank = rank(condition.mask);
+                if (rank < bestRank) {
+                    best = condition;
+                    bestRank = rank;
+                }
             }
         }
-        return null;
+        return best;
+    }
+
+    /**
+     * 最简优先：先比条件数量，再比字段优先级。
+     * ID > content-desc > text > class，避免为了少几个字符改用更脆弱的字段。
+     */
+    private static int rank(int mask) {
+        return (Integer.bitCount(mask) << 4)
+                + ((mask & ID) == 0 ? 8 : 0)
+                + ((mask & DESC) == 0 ? 4 : 0)
+                + ((mask & TEXT) == 0 ? 2 : 0)
+                + ((mask & CLASS) == 0 ? 1 : 0);
     }
 
     private Cond uniqueFor(ProbeTree.Node node) {
         if (uniqueCache.containsKey(node)) {
             return uniqueCache.get(node);
         }
-        Cond result = firstUnique(choices(node));
+        Cond result = bestUnique(choices(node));
         uniqueCache.put(node, result);
         return result;
     }
@@ -157,13 +175,22 @@ final class LocatorBuilder {
                     );
                 }
             }
+            Cond bestChoice = null;
+            int bestRank = Integer.MAX_VALUE;
             for (Cond choice : targetChoices) {
                 if (countDescendants(parent, choice) == 1) {
-                    return new Anchored(
-                            "//*[" + predicate(anchor) + "]//*[" + predicate(choice) + "]",
-                            true
-                    );
+                    int rank = rank(choice.mask);
+                    if (rank < bestRank) {
+                        bestChoice = choice;
+                        bestRank = rank;
+                    }
                 }
+            }
+            if (bestChoice != null) {
+                return new Anchored(
+                        "//*[" + predicate(anchor) + "]//*[" + predicate(bestChoice) + "]",
+                        true
+                );
             }
         }
         return fallback;
@@ -285,9 +312,6 @@ final class LocatorBuilder {
             if (!simple.isEmpty()) {
                 names.add(0, simple);
             }
-        }
-        if (names.size() > 6) {
-            return "… > " + String.join(" > ", names.subList(names.size() - 6, names.size()));
         }
         return String.join(" > ", names);
     }

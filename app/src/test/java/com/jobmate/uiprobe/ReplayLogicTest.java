@@ -170,6 +170,26 @@ public class ReplayLogicTest {
         assertFalse(RecorderLogic.isUnusableClick(click));
     }
 
+    @Test
+    public void iconClickWithoutAccessibilityNodeSurvivesUnlessItIsScrollNoise() {
+        FlowStep search = flowStep(FlowStep.ACTION_CLICK, "com.hpbr.bosszhipin");
+        assertTrue(RecorderLogic.isUnusableClick(search));
+        assertFalse(RecorderLogic.shouldDropClick(search, 1800, 0));
+        assertTrue(RecorderLogic.shouldDropClick(search, 2008, 2000));
+        assertFalse(RecorderLogic.shouldDropClick(search, 3001, 2000));
+    }
+
+    @Test
+    public void percentFallbackTurnsAnUnlabeledClickIntoCoordinateStep() {
+        FlowStep click = flowStep(FlowStep.ACTION_CLICK, "com.hpbr.bosszhipin");
+        assertTrue(RecorderLogic.applyPercentBounds(click, 92f, 8.9f, 1080, 2400, 30));
+        assertTrue(click.hasBounds());
+        assertEquals(994, (click.left + click.right) / 2);
+        assertEquals(214, (click.top + click.bottom) / 2);
+        assertFalse(RecorderLogic.isUnusableClick(click));
+        assertFalse(RecorderLogic.applyPercentBounds(click, 101f, 8.9f, 1080, 2400, 30));
+    }
+
     private static FlowStep flowStep(String action, String packageName) {
         FlowStep step = new FlowStep();
         step.action = action;

@@ -7,6 +7,7 @@ import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -26,6 +27,7 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.Switch;
 import android.widget.TextView;
+import android.window.OnBackInvokedDispatcher;
 
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -92,7 +94,7 @@ public final class MainActivity extends Activity {
     AppSettings settings;
     AppSettings.Palette palette;
     Boolean lastA11yEnabled;
-    int settingsSubpage; // 0 设置首页 1 日志 2 主题 3 更新日志 4 开源许可 5 Apache 全文
+    int settingsSubpage; // 0 首页 1 日志 2 主题 3 更新日志 4 开源许可 5 Apache 全文 6 关于
     int logLevelFilter = -1;
     String logKeyword = "";
     int currentTab = TAB_PROBE;
@@ -120,6 +122,14 @@ public final class MainActivity extends Activity {
         palette = settings.palette(this);
         configureWindow();
         setContentView(buildContent());
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    OnBackInvokedDispatcher.PRIORITY_DEFAULT, () -> {
+                        if (!navigateBack()) {
+                            finishAfterTransition();
+                        }
+                    });
+        }
         handleIntent(getIntent());
     }
 
@@ -163,6 +173,28 @@ public final class MainActivity extends Activity {
         } else if (currentTab == TAB_SETTINGS) {
             settingsPage.rebuildSettingsView();
         }
+    }
+
+    /** 系统返回键与页面左上角返回保持同一层级，不再把人困在子页面。 */
+    @Override
+    @SuppressWarnings("deprecation")
+    public void onBackPressed() {
+        if (!navigateBack()) {
+            super.onBackPressed();
+        }
+    }
+
+    private boolean navigateBack() {
+        if (currentTab == TAB_FLOW && flowPage.handleBack()) {
+            return true;
+        }
+        if (currentTab == TAB_WORKFLOW && workflowPage.handleBack()) {
+            return true;
+        }
+        if (currentTab == TAB_SETTINGS && settingsPage.handleBack()) {
+            return true;
+        }
+        return false;
     }
 
     @Override
@@ -972,7 +1004,11 @@ public final class MainActivity extends Activity {
     // ---------- 文案：更新日志 / 开源许可 ----------
 
     static final String CHANGELOG_TEXT =
-            "v2.6.0（2026-12-25）\n"
+            "v2.6.1（2026-12-25）\n"
+            + "· 系统返回键逐级返回流程详情、自动化代码页、工作流详情和设置子页，并兼容 Android 13+ 返回手势\n"
+            + "· 修复录制 BOSS 纯图标搜索入口时点击步骤被静默丢弃；点击编辑支持屏幕百分比坐标兜底，添加步骤新增「点击（坐标）」\n"
+            + "· 坐标点击导出为按屏幕比例计算的 mobile: clickGesture\n\n"
+            + "v2.6.0（2026-12-25）\n"
             + "· 新增「导出自动化代码」：保留 JSON 导出，生成 Page Object、pytest、配置与文件路径说明\n"
             + "· 面板独立窗口：打开面板不移动悬浮球；手动拖到边缘吸附并折叠；回放期间不自动贴边\n"
             + "· 探查控件名单行省略；定位抽屉移除文本内容/组件类型；设置页关于页重组与边距修正\n"

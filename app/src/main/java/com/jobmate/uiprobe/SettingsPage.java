@@ -70,6 +70,32 @@ final class SettingsPage {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
     }
 
+    /** 系统返回键：设置各级子页按左上角返回的同一层级后退。 */
+    boolean handleBack() {
+        if (a.settingsSubpage == 0) {
+            return false;
+        }
+        a.settingsSubpage = backTarget(a.settingsSubpage);
+        rebuildSettingsView();
+        return true;
+    }
+
+    static int backTarget(int subpage) {
+        switch (subpage) {
+            case 3:
+            case 4:
+                return 6;
+            case 5:
+                return 4;
+            case 6:
+                return 0;
+            case 1:
+            case 2:
+            default:
+                return 0;
+        }
+    }
+
     ScrollView settingsScroll(LinearLayout content) {
         ScrollView scroll = new ScrollView(a);
         scroll.setBackgroundColor(a.palette.bg);
@@ -155,7 +181,7 @@ final class SettingsPage {
         try {
             return a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName;
         } catch (Exception e) {
-            return "2.6.0";
+            return "2.6.1";
         }
     }
 

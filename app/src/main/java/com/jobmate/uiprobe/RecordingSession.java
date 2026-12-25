@@ -21,6 +21,8 @@ final class RecordingSession {
     private static long startedAtElapsed;
     private static long pausedAccumMs;
     private static long pauseStartedElapsed;
+    /** 最近一次滚动无障碍事件的时间（含 0px 伪滚动），用于过滤紧随其后的空点击。 */
+    private static long lastScrollEventAt;
     private static Listener listener;
     /** 录制结束待命名保存的流程（v2.1.0 反馈 6）。 */
     private static Flow pendingFlow;
@@ -86,6 +88,7 @@ final class RecordingSession {
             recording = true;
             paused = false;
             pausedAccumMs = 0;
+            lastScrollEventAt = 0L;
             startedAtElapsed = SystemClock.elapsedRealtime();
             if (resumeDraft != null) {
                 draft = resumeDraft;
@@ -131,6 +134,7 @@ final class RecordingSession {
             context = appContext;
             recording = false;
             paused = false;
+            lastScrollEventAt = 0L;
             draft = null;
         }
         if (context != null) {
@@ -153,6 +157,7 @@ final class RecordingSession {
             context = appContext;
             recording = false;
             paused = false;
+            lastScrollEventAt = 0L;
             draft = null;
             pendingFlow = result;
         }
@@ -204,13 +209,20 @@ final class RecordingSession {
     }
 
     /** 无障碍服务喂入一步；合并规则在 RecorderLogic。 */
+    static void noteScrollEvent() {
+        synchronized (LOCK) {
+            lastScrollEventAt = System.currentTimeMillis();
+        }
+    }
+
     static void recordStep(FlowStep step) {
         Context context;
         synchronized (LOCK) {
             if (!recording || paused || draft == null) {
                 return;
             }
-            if (RecorderLogic.isUnusableClick(step)) {
+            if (RecorderLogic.shouldDropClick(
+                    step, System.currentTimeMillis(), lastScrollEventAt)) {
                 return;
             }
             if (step.id.isEmpty()) {

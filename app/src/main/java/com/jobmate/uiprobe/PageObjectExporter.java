@@ -68,6 +68,10 @@ final class PageObjectExporter {
     }
 
     static Bundle export(Flow flow, String appActivity) {
+        return export(flow, appActivity, 0, 0);
+    }
+
+    static Bundle export(Flow flow, String appActivity, int screenWidth, int screenHeight) {
         String slug = slug(flow);
         String className = className(slug);
         String pageFileName = slug + "_page.py";
@@ -171,6 +175,37 @@ final class PageObjectExporter {
 
             String[] locator = locatorOf(step, flow.targetPackage);
             if (locator == null) {
+                if (FlowStep.ACTION_CLICK.equals(action) && step.hasBounds()) {
+                    int cx = (step.left + step.right) / 2;
+                    int cy = (step.top + step.bottom) / 2;
+                    String method = "tap_" + number;
+                    String body;
+                    if (screenWidth > 0 && screenHeight > 0) {
+                        double rx = cx / (double) screenWidth;
+                        double ry = cy / (double) screenHeight;
+                        body = "        size = self.driver.get_window_size()\n"
+                                + "        x = int(size[\"width\"] * "
+                                + String.format(Locale.US, "%.6f", rx) + ")\n"
+                                + "        y = int(size[\"height\"] * "
+                                + String.format(Locale.US, "%.6f", ry) + ")\n";
+                        warnings.add("第 " + number + " 步「" + displayName(step)
+                                + "」使用坐标兜底；换分辨率或横竖屏后需复核比例");
+                    } else {
+                        body = "        x, y = " + cx + ", " + cy + "\n";
+                        warnings.add("第 " + number + " 步「" + displayName(step)
+                                + "」使用录制设备像素坐标，换设备需调整");
+                    }
+                    methods.add("    @allure.step(" + LocatorPython.pythonString(
+                                    stepTitle(step)) + ")\n"
+                            + "    def " + method + "(self) -> \"" + className + "\":\n"
+                            + body
+                            + "        self.driver.execute_script("
+                            + LocatorPython.pythonString("mobile: clickGesture")
+                            + ", {\"x\": x, \"y\": y})\n"
+                            + "        return self");
+                    testLines.add("    page." + method + "()");
+                    continue;
+                }
                 warnings.add("第 " + number + " 步「" + displayName(step)
                         + "」没有可用的稳定定位");
                 testLines.add("    # 第 " + number + " 步缺少稳定定位，待补全");
@@ -378,6 +413,9 @@ final class PageObjectExporter {
                 rest = rest.substring(1);
             }
             if (!rest.isEmpty()) {
+                if (rest.startsWith("（") || rest.startsWith("(")) {
+                    return label + rest;
+                }
                 return label + "：" + rest;
             }
         }

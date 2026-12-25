@@ -488,6 +488,7 @@ public final class UiProbeService extends AccessibilityService {
                 RecordingSession.recordStep(stepFromEvent(event, FlowStep.ACTION_LONG_CLICK));
                 break;
             case AccessibilityEvent.TYPE_VIEW_SCROLLED: {
+                RecordingSession.noteScrollEvent();
                 FlowStep step = stepFromEvent(event, FlowStep.ACTION_SCROLL);
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                     if (event.getScrollDeltaX() == 0 && event.getScrollDeltaY() == 0) {

@@ -47,6 +47,16 @@ final class WorkflowPage {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
     }
 
+    /** 系统返回键从工作流详情回到工作流列表。 */
+    boolean handleBack() {
+        if (a.openWorkflow != null) {
+            a.openWorkflow = null;
+            rebuildWorkflowView();
+            return true;
+        }
+        return false;
+    }
+
     void saveWorkflows() {
         FlowStore.saveWorkflows(a, a.workflows);
     }

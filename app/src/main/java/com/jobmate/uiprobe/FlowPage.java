@@ -11,6 +11,7 @@ import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.util.DisplayMetrics;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
@@ -21,6 +22,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 import java.util.ArrayList;
+import java.util.Locale;
 import java.util.UUID;
 
 /**
@@ -403,8 +405,10 @@ final class FlowPage {
     }
 
     View buildCodeExportPage(Flow flow) {
+        DisplayMetrics metrics = a.getResources().getDisplayMetrics();
         PageObjectExporter.Bundle bundle = PageObjectExporter.export(
-                flow, resolveAppActivity(flow.targetPackage));
+                flow, resolveAppActivity(flow.targetPackage),
+                metrics.widthPixels, metrics.heightPixels);
         LinearLayout page = new LinearLayout(a);
         page.setOrientation(LinearLayout.VERTICAL);
 
@@ -905,13 +909,33 @@ final class FlowPage {
         valueParams.topMargin = a.ui.dp(4);
         content.addView(valueInput, valueParams);
 
+        boolean clickLike = FlowStep.ACTION_CLICK.equals(step.action)
+                || FlowStep.ACTION_LONG_CLICK.equals(step.action);
+        final EditText xInput;
+        final EditText yInput;
+        if (clickLike) {
+            String[] seed = coordinateSeed(flow, step);
+            xInput = coordinateInput(seed[0], "X 0–100", "坐标兜底 X 百分比");
+            yInput = coordinateInput(seed[1], "Y 0–100", "坐标兜底 Y 百分比");
+            content.addView(a.ui.withTop(a.ui.text("坐标兜底（可选，%）", 13,
+                    R.color.ui_secondary, a.WEIGHT_MEDIUM), 12));
+            content.addView(a.ui.withTop(coordinateRow(xInput, yInput), 6));
+            content.addView(a.ui.withTop(a.ui.text(
+                    "没有无障碍定位的图标可填坐标兜底；BOSS 搜索入口可先试 92 / 8.9。",
+                    12, R.color.ui_tertiary, a.WEIGHT_REGULAR), 8));
+        } else {
+            xInput = null;
+            yInput = null;
+        }
+
         if (!FlowStep.LOC_NONE.equals(step.defaultLocatorMode)) {
             content.addView(a.ui.withTop(a.ui.text("默认：" + FlowStep.locatorModeLabel(
                             step.defaultLocatorMode) + " · " + step.defaultLocatorValue,
                     12, R.color.ui_tertiary, a.WEIGHT_REGULAR), 8));
         }
         if (step.needsLocator) {
-            content.addView(a.ui.withTop(a.ui.text("这一步录制时未识别到组件，请补定位方式与内容。",
+            content.addView(a.ui.withTop(a.ui.text(
+                    "这一步录制时未识别到组件，请补定位方式、内容或坐标兜底。",
                     12, R.color.ui_secondary, a.WEIGHT_REGULAR), 8));
         }
 
@@ -928,25 +952,59 @@ final class FlowPage {
                     }
                     step.locatorMode = selectedMode[0];
                     step.locatorValue = valueInput.getText().toString().trim();
-                    step.needsLocator = step.locatorValue.isEmpty();
+                    boolean coordinateSaved = false;
+                    if (xInput != null) {
+                        String xs = xInput.getText().toString().trim();
+                        String ys = yInput.getText().toString().trim();
+                        if (!xs.isEmpty() || !ys.isEmpty()) {
+                            float[] percents = parsePercents(xInput, yInput);
+                            if (percents == null) {
+                                return;
+                            }
+                            DisplayMetrics metrics = a.getResources().getDisplayMetrics();
+                            if (!RecorderLogic.applyPercentBounds(step, percents[0], percents[1],
+                                    metrics.widthPixels, metrics.heightPixels, a.ui.dp(10))) {
+                                a.ui.toast("坐标需在 0–100 之间");
+                                return;
+                            }
+                            coordinateSaved = true;
+                            if (step.note.isEmpty()) {
+                                step.note = "坐标兜底：X=" + formatPercent(percents[0])
+                                        + "% · Y=" + formatPercent(percents[1]) + "%";
+                            }
+                            if (step.name.endsWith("（需补定位）")) {
+                                step.name = step.name.replace("（需补定位）", "（坐标兜底）");
+                            }
+                        }
+                    }
+                    step.needsLocator = step.locatorValue.isEmpty() && !step.hasBounds();
                     flow.touch();
                     saveFlows();
-                    a.ui.toast(step.needsLocator ? "定位内容为空，这一步仍需补定位"
-                            : "已保存定位：" + FlowStep.locatorModeLabel(step.locatorMode)
-                            + " · " + step.locatorValue);
+                    if (coordinateSaved && step.locatorValue.isEmpty()) {
+                        a.ui.toast("已保存坐标兜底，回放将按屏幕坐标点击");
+                    } else {
+                        a.ui.toast(step.needsLocator ? "定位内容为空，这一步仍需补定位"
+                                : "已保存定位：" + FlowStep.locatorModeLabel(step.locatorMode)
+                                + " · " + step.locatorValue);
+                    }
                     rebuildFlowView();
                 });
     }
 
     void showAddStepDialog(Flow flow) {
-        String[] labels = {"启动应用", "等待", "滑动", "返回", "输入", "断言", "截图"};
+        String[] labels = {"启动应用", "等待", "滑动", "返回", "输入", "断言", "截图",
+                "点击（坐标）"};
         String[] actions = {FlowStep.ACTION_LAUNCH, FlowStep.ACTION_WAIT, FlowStep.ACTION_SWIPE,
                 FlowStep.ACTION_BACK, FlowStep.ACTION_INPUT, FlowStep.ACTION_ASSERT,
-                FlowStep.ACTION_SCREENSHOT};
+                FlowStep.ACTION_SCREENSHOT, FlowStep.ACTION_CLICK};
         int[] icons = {R.drawable.ic_open, R.drawable.ic_clock, R.drawable.ic_retry,
                 R.drawable.ic_back, R.drawable.ic_edit, R.drawable.ic_check,
-                R.drawable.ic_share};
+                R.drawable.ic_share, R.drawable.ic_edit};
         AppleDialog.sheet(a, "添加步骤", null, labels, icons, -1, which -> {
+            if (FlowStep.ACTION_CLICK.equals(actions[which])) {
+                showAddCoordinateClickDialog(flow);
+                return;
+            }
             FlowStep step = new FlowStep();
             step.id = UUID.randomUUID().toString();
             step.action = actions[which];
@@ -983,6 +1041,124 @@ final class FlowPage {
         });
     }
 
+    /**
+     * 为没有无障碍源码节点的图标控件补一个坐标点击步骤。
+     * 坐标按屏幕宽高百分比填写，例如 BOSS 职位页右上角搜索入口约为 X=92%、Y=8.9%。
+     */
+    void showAddCoordinateClickDialog(Flow flow) {
+        String[] seed = coordinateSeed(flow, null);
+        LinearLayout content = new LinearLayout(a);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.addView(a.ui.text("坐标按屏幕宽高百分比填写，左上角为 0,0。",
+                13, R.color.ui_secondary, a.WEIGHT_REGULAR));
+        final EditText xInput = coordinateInput(seed[0], "X 0–100", "坐标兜底 X 百分比");
+        final EditText yInput = coordinateInput(seed[1], "Y 0–100", "坐标兜底 Y 百分比");
+        content.addView(a.ui.withTop(coordinateRow(xInput, yInput), 10));
+        content.addView(a.ui.withTop(a.ui.text(
+                "BOSS 职位页右上角搜索图标可先试 92 / 8.9，实际以当前屏幕为准。",
+                12, R.color.ui_tertiary, a.WEIGHT_REGULAR), 8));
+        AppleDialog.alert(a, "点击（坐标）", null, content,
+                new String[]{"取消", "添加"},
+                new int[]{AppleDialog.BTN_NORMAL, AppleDialog.BTN_BOLD},
+                index -> {
+                    if (index != 1) {
+                        return;
+                    }
+                    float[] percents = parsePercents(xInput, yInput);
+                    if (percents == null) {
+                        return;
+                    }
+                    DisplayMetrics metrics = a.getResources().getDisplayMetrics();
+                    FlowStep step = new FlowStep();
+                    if (!RecorderLogic.applyPercentBounds(step, percents[0], percents[1],
+                            metrics.widthPixels, metrics.heightPixels, a.ui.dp(10))) {
+                        a.ui.toast("坐标需在 0–100 之间");
+                        return;
+                    }
+                    step.id = UUID.randomUUID().toString();
+                    step.action = FlowStep.ACTION_CLICK;
+                    step.name = "点击（坐标）";
+                    step.needsLocator = false;
+                    step.note = "坐标兜底：X=" + formatPercent(percents[0])
+                            + "% · Y=" + formatPercent(percents[1]) + "%";
+                    step.createdAt = System.currentTimeMillis();
+                    a.history.push(flow.steps);
+                    flow.steps.add(step);
+                    flow.touch();
+                    saveFlows();
+                    rebuildFlowView();
+                    a.ui.toast("已添加坐标点击，可拖动调整顺序");
+                    showUndoBar("已添加坐标点击", () -> {
+                        if (a.history.undoInto(flow)) {
+                            saveFlows();
+                        }
+                        a.ui.toast("已撤销添加");
+                        rebuildFlowView();
+                    });
+                });
+    }
+
+    private EditText coordinateInput(String initial, String hint, String description) {
+        EditText input = a.editText(initial);
+        input.setHint(hint);
+        input.setContentDescription(description);
+        input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER
+                | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        return input;
+    }
+
+    private LinearLayout coordinateRow(EditText xInput, EditText yInput) {
+        LinearLayout row = a.ui.row();
+        row.addView(xInput, new LinearLayout.LayoutParams(
+                0, a.ui.dp(48), 1f));
+        LinearLayout.LayoutParams yParams = new LinearLayout.LayoutParams(
+                0, a.ui.dp(48), 1f);
+        yParams.setMarginStart(a.ui.dp(8));
+        row.addView(yInput, yParams);
+        return row;
+    }
+
+    private float[] parsePercents(EditText xInput, EditText yInput) {
+        String xs = xInput.getText().toString().trim();
+        String ys = yInput.getText().toString().trim();
+        if (xs.isEmpty() || ys.isEmpty()) {
+            a.ui.toast("请同时填写 X 和 Y 百分比");
+            return null;
+        }
+        try {
+            float x = Float.parseFloat(xs);
+            float y = Float.parseFloat(ys);
+            if (!Float.isFinite(x) || !Float.isFinite(y)
+                    || x < 0f || x > 100f || y < 0f || y > 100f) {
+                a.ui.toast("坐标需在 0–100 之间");
+                return null;
+            }
+            return new float[]{x, y};
+        } catch (NumberFormatException e) {
+            a.ui.toast("坐标格式不正确");
+            return null;
+        }
+    }
+
+    /** 已有 bounds 时反算百分比；BOSS 无 bounds 的缺定位点击给一个可修改的起点。 */
+    private String[] coordinateSeed(Flow flow, FlowStep step) {
+        DisplayMetrics metrics = a.getResources().getDisplayMetrics();
+        if (step != null && step.hasBounds()
+                && metrics.widthPixels > 0 && metrics.heightPixels > 0) {
+            float x = (step.left + step.right) / 2f * 100f / metrics.widthPixels;
+            float y = (step.top + step.bottom) / 2f * 100f / metrics.heightPixels;
+            return new String[]{formatPercent(x), formatPercent(y)};
+        }
+        if (flow != null && "com.hpbr.bosszhipin".equals(flow.targetPackage)) {
+            return new String[]{"92", "8.9"};
+        }
+        return new String[]{"", ""};
+    }
+
+    private static String formatPercent(float value) {
+        return String.format(Locale.US, "%.1f", value);
+    }
+
     void exportFlow(Flow flow) {
         String json = FlowJson.flowToJson(flow);
         Intent share = new Intent(Intent.ACTION_SEND);
@@ -1008,6 +1184,21 @@ final class FlowPage {
                         openCodeExport(flow);
                     }
                 });
+    }
+
+    /** 供系统返回键使用：先退导出页，再退流程详情。 */
+    boolean handleBack() {
+        if (codeExportOpen) {
+            codeExportOpen = false;
+            rebuildFlowView();
+            return true;
+        }
+        if (a.openFlow != null) {
+            a.openFlow = null;
+            rebuildFlowView();
+            return true;
+        }
+        return false;
     }
 
     void openCodeExport(Flow flow) {

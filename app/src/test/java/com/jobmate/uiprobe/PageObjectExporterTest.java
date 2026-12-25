@@ -89,4 +89,28 @@ public class PageObjectExporterTest {
         assertTrue(PageObjectExporter.className("flow_1225_1916")
                 .equals("Flow12251916Page"));
     }
+
+    @Test
+    public void coordinateFallbackExportsAsScreenRatioTap() {
+        Flow flow = new Flow();
+        flow.name = "Boss直聘";
+        flow.targetPackage = "com.hpbr.bosszhipin";
+        FlowStep click = new FlowStep();
+        click.action = FlowStep.ACTION_CLICK;
+        click.name = "点击（坐标兜底）";
+        click.left = 964;
+        click.top = 184;
+        click.right = 1024;
+        click.bottom = 244;
+        flow.steps.add(click);
+
+        PageObjectExporter.Bundle bundle =
+                PageObjectExporter.export(flow, ".MainActivity", 1080, 2400);
+
+        assertTrue(bundle.pageCode.contains("self.driver.get_window_size()"));
+        assertTrue(bundle.pageCode.contains("0.920370"));
+        assertTrue(bundle.pageCode.contains("0.089167"));
+        assertTrue(bundle.pageCode.contains("\"mobile: clickGesture\""));
+        assertTrue(bundle.warnings.get(0).contains("坐标兜底"));
+    }
 }

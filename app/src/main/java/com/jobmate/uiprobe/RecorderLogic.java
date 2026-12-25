@@ -81,6 +81,43 @@ final class RecorderLogic {
         return noLocator && !step.hasBounds();
     }
 
+    /**
+     * 录制时只丢弃滚动结束后紧随其后的空点击伪影。
+     * 其他无定位点击（例如 BOSS 右上角只有图标的搜索）必须保留，
+     * 让用户可以在流程里补坐标兜底，而不是悄悄丢失整步。
+     */
+    static boolean shouldDropClick(FlowStep step, long nowMs, long lastScrollEventAt) {
+        if (!isUnusableClick(step)) {
+            return false;
+        }
+        return lastScrollEventAt > 0
+                && nowMs - lastScrollEventAt <= SCROLL_MERGE_MS;
+    }
+
+    /**
+     * 图标-only 控件（例如 BOSS 职位页右上角搜索）可能不给无障碍源码节点。
+     * 用悬浮窗外触摸下来的真实坐标补一个可回放的坐标 bounds，保证点击步骤不被过滤。
+     */
+    /** 把屏幕百分比坐标转换为点击 bounds；输入不合法时返回 false。 */
+    static boolean applyPercentBounds(FlowStep step, float xPercent, float yPercent,
+                                      int screenWidth, int screenHeight, int halfPx) {
+        if (step == null || !Float.isFinite(xPercent) || !Float.isFinite(yPercent)
+                || xPercent < 0f || xPercent > 100f
+                || yPercent < 0f || yPercent > 100f) {
+            return false;
+        }
+        int width = Math.max(1, screenWidth);
+        int height = Math.max(1, screenHeight);
+        int x = Math.round(width * xPercent / 100f);
+        int y = Math.round(height * yPercent / 100f);
+        int half = Math.max(1, halfPx);
+        step.left = Math.max(0, Math.min(width - 1, x - half));
+        step.top = Math.max(0, Math.min(height - 1, y - half));
+        step.right = Math.min(width, Math.max(step.left + 1, x + half));
+        step.bottom = Math.min(height, Math.max(step.top + 1, y + half));
+        return true;
+    }
+
     /** 滚动说明形如「向下滑动约 600px」，合并时累加像素数。 */
     static String mergeScrollNote(String previous, String next) {
         int prevPx = extractPixels(previous);

@@ -291,6 +291,8 @@ RULES = [
          r"class PageObjectExporter[\s\S]{0,3000}testCode[\s\S]{0,3000}configSnippet"),
     rule("功能", "FN-34", "流程详情保留 JSON 并新增自动化代码入口", "flow_page",
          r"showExportOptions[\s\S]{0,700}导出 JSON 备份[\s\S]{0,700}导出自动化代码"),
+    rule("功能", "FN-35", "无定位图标点击除滚动伪影外不静默丢失", "java",
+         r"RecorderLogic\.shouldDropClick\("),
     rule("易用性", "EU-15", "步骤排序/删除有撤销栈", "java", r"class History"),
     rule("性能", "PF-15", "局部小图从共享截图绘制（文档约束）", "docs", r"共享的整屏截图"),
 
@@ -343,6 +345,8 @@ RULES = [
     rule("易用性", "EU-14", "提示显示中不自动收起面板", "overlay", r"promptActive = true"),
     rule("易用性", "EU-16", "开始/停止录制后悬浮窗立即贴边收起", "overlay",
          r"callback\.onStartRecording\(\)[\s\S]{0,300}dock\(\);[\s\S]{0,3000}callback\.onStopRecording\(\)[\s\S]{0,300}dock\(\);"),
+    rule("易用性", "EU-17", "系统返回键逐级返回流程/工作流/设置子页", "main",
+         r"onBackPressed\(\)[\s\S]{0,500}flowPage\.handleBack\(\)[\s\S]{0,300}workflowPage\.handleBack\(\)[\s\S]{0,300}settingsPage\.handleBack\(\)"),
 
     # ---------------- 性能 ----------------
     rule("性能", "PF-01", "节点遍历上限 600 / 深度 40", "service", r"MAX_NODES = 600[\s\S]{0,100}MAX_DEPTH = 40"),

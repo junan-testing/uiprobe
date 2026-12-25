@@ -445,6 +445,13 @@ RULES = [
     rule("功能", "FN-45", "使用说明提供循环绘制的步骤动画", "java",
          r"(?s)(?=.*GuideAnimationView)(?=.*ValueAnimator\.INFINITE)"
          r"(?=.*MODE_PERMISSION)(?=.*MODE_EXPORT)"),
+
+    # ---------------- v2.12 文件夹 zip 导出 ----------------
+    rule("UI", "UI-36", "文件夹更多操作包含导出与查看导出文件", "flow_page",
+         r'"导出", "查看导出文件", "重命名", "删除"'),
+    rule("功能", "FN-46", "批量导出生成 zip 并按扩展名设置 MIME", "java",
+         r"(?s)(?=.*saveZip\()(?=.*ZipOutputStream)(?=.*text/x-python)"
+         r"(?=.*application/zip)"),
 ]
 
 CATS = ["UI", "功能", "兼容性", "易用性", "性能", "安全"]

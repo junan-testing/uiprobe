@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>UI探针 v2.12 · 文件夹 zip 导出</title>
+  <style>
+    :root { --bg:#f4f6fb; --card:#fff; --fill:#eef3fa; --ink:#111827; --sub:#5f6b7a;
+      --line:#e6ebf2; --accent:#0071ec; --accent-soft:#e8f3ff; --shadow:0 18px 46px rgba(17,24,39,.14); }
+    * { box-sizing:border-box; }
+    body { margin:0; padding:32px 20px 52px; background:var(--bg); color:var(--ink);
+      font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Noto Sans CJK SC",sans-serif; }
+    header { max-width:1100px; margin:0 auto 22px; }
+    h1 { margin:0 0 8px; font-size:24px; letter-spacing:-.02em; }
+    .lead { margin:0; color:var(--sub); font-size:14px; line-height:1.7; }
+    .stage { max-width:1100px; margin:0 auto; display:flex; gap:26px; flex-wrap:wrap; justify-content:center; }
+    .item { width:336px; }
+    .caption { margin:0 4px 9px; font-size:14px; font-weight:650; }
+    .caption small { color:var(--sub); font-weight:400; }
+    .phone { width:336px; height:700px; border-radius:34px; overflow:hidden; background:var(--bg);
+      border:1px solid var(--line); box-shadow:var(--shadow); padding:16px 14px 26px; position:relative; }
+    .status { height:30px; display:flex; justify-content:space-between; align-items:center;
+      color:#98a4b3; font-size:11px; padding:0 8px; margin-bottom:5px; }
+    h2 { margin:4px 4px 3px; font-size:22px; font-weight:600; }
+    .sub { margin:0 4px 12px; color:var(--sub); font-size:13px; }
+    .row { display:flex; align-items:center; gap:10px; }
+    .btn { border-radius:999px; padding:11px 15px; background:var(--accent); color:#fff;
+      font-size:13px; font-weight:650; white-space:nowrap; }
+    .btn.soft { background:var(--fill); color:var(--ink); }
+    .card { background:var(--card); border-radius:16px; padding:14px; margin-top:11px; }
+    .flow-title { font-size:16px; font-weight:650; }
+    .meta { color:var(--sub); font-size:12px; margin-top:4px; }
+    .actions { display:flex; gap:8px; margin-top:12px; }
+    .actions .btn { flex:1; text-align:center; }
+    .menu { position:absolute; right:12px; top:122px; width:224px; padding:8px; border-radius:18px;
+      background:var(--card); box-shadow:0 16px 40px rgba(0,0,0,.18); border:1px solid var(--line); }
+    .menu-title { padding:8px 10px 9px; border-bottom:1px solid var(--line); }
+    .menu-title b { display:block; font-size:14px; }
+    .menu-title small { color:var(--sub); font-size:11px; }
+    .menu-item { display:flex; align-items:center; gap:10px; padding:12px 10px; font-size:14px; border-bottom:1px solid var(--line); }
+    .menu-item:last-child { border-bottom:0; color:#e5484d; }
+    .menu-item .ico { width:28px; height:28px; border-radius:9px; display:grid; place-items:center;
+      background:var(--fill); color:var(--accent); font-size:13px; }
+    .zip-card { background:var(--card); border-radius:18px; padding:18px; margin:18px 2px 0; }
+    .zip-name { display:flex; align-items:center; gap:12px; }
+    .zip-icon { width:48px; height:48px; border-radius:13px; display:grid; place-items:center;
+      background:var(--accent-soft); color:var(--accent); font-weight:800; font-size:13px; }
+    .zip-name b { display:block; font-size:16px; }
+    .zip-name small { color:var(--sub); font-size:11px; }
+    .tree { margin:14px 0 0; padding:14px; background:var(--fill); border-radius:13px;
+      color:var(--sub); font:12px/1.75 ui-monospace,SFMono-Regular,Menlo,monospace; white-space:pre; }
+    .note { margin-top:12px; padding:11px 13px; border-radius:12px; background:var(--accent-soft);
+      color:var(--accent); font-size:12px; line-height:1.55; }
+    .foot { color:#98a4b3; font-size:11px; text-align:center; margin-top:16px; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>UI探针 v2.12 · 文件夹导出改为 zip</h1>
+    <p class="lead">文件夹页与「更多操作」都能直接导出；导出文件是单个 .zip，内部保留 pages/、testcases/ 和 README.md 的正确目录结构。</p>
+  </header>
+  <main class="stage">
+    <section class="item">
+      <p class="caption">文件夹页 <small>（导出 / 查看导出文件）</small></p>
+      <div class="phone">
+        <div class="status"><span>9:41</span><span>5G · 100%</span></div>
+        <h2>登录模块</h2>
+        <p class="sub">3 个流程</p>
+        <div class="row">
+          <span class="btn">⇩ 导出</span>
+          <span class="btn soft">查看导出文件</span>
+        </div>
+        <div class="card"><div class="flow-title">登录流程</div><div class="meta">7 步 · com.example.app</div></div>
+        <div class="card"><div class="flow-title">验证码流程</div><div class="meta">5 步 · com.example.app</div></div>
+        <div class="menu">
+          <div class="menu-title"><b>更多操作</b><small>登录模块</small></div>
+          <div class="menu-item"><span class="ico">⇩</span>导出</div>
+          <div class="menu-item"><span class="ico">▣</span>查看导出文件</div>
+          <div class="menu-item"><span class="ico">✎</span>重命名</div>
+          <div class="menu-item"><span class="ico">×</span>删除</div>
+        </div>
+        <div class="foot" style="position:absolute;left:0;right:0;bottom:24px">更多操作也提供导出与查看导出文件</div>
+      </div>
+    </section>
+
+    <section class="item">
+      <p class="caption">导出结果 <small>（一个 zip，格式正确）</small></p>
+      <div class="phone" style="height:700px">
+        <div class="status"><span>9:41</span><span>5G · 100%</span></div>
+        <h2 style="font-size:19px">导出文件</h2>
+        <p class="sub">Download/UiProbe</p>
+        <div class="zip-card">
+          <div class="zip-name">
+            <div class="zip-icon">ZIP</div>
+            <div><b>login_module.zip</b><small>3 条流程 · 6 个 .py + README.md</small></div>
+          </div>
+          <div class="tree">pages/
+  login_flow_page.py
+  captcha_flow_page.py
+  ...
+testcases/
+  test_login_flow.py
+  test_captcha_flow.py
+  ...
+README.md</div>
+          <div class="note">压缩包内文件扩展名保持 .py / .md；系统按扩展名设置 MIME，.py 不再被标成 TXT。解压后把 pages/、testcases/ 放入 Appium 工程。</div>
+        </div>
+        <p class="foot">旧版本留下的未压缩目录不会删除；新导出只生成 zip。</p>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

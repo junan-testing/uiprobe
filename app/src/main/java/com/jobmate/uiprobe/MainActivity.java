@@ -1097,7 +1097,11 @@ public final class MainActivity extends Activity {
     // ---------- 文案：更新日志 / 开源许可 ----------
 
     static final String CHANGELOG_TEXT =
-            "v2.11.0（2026-12-26）\n"
+            "v2.12.0（2026-12-26）\n"
+            + "· 文件夹批量导出改为 zip 压缩包，保留 pages/、testcases/、README.md 结构\n"
+            + "· 导出文件按扩展名设置 MIME，.py / .md / .zip 不再显示为 TXT\n"
+            + "· 文件夹更多操作新增「导出」「查看导出文件」；导出目录快捷打开 Download/UiProbe\n\n"
+            + "v2.11.0（2026-12-26）\n"
             + "· 应用改名「UI探针」，仓库名同步为 uiprobe\n"
             + "· 设置新增「使用说明」：权限、探查、录制、编辑、文件夹、回放、导出均有循环动画示例\n"
             + "· 设置新增「数据与隐私」：说明本机数据、权限用途、密码处理、导出与删除方式\n\n"

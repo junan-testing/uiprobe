@@ -3,6 +3,13 @@
 本文件只记录用户可感知的版本变化。版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)，
 发布标签使用 annotated tag（如 `v2.7.0`）。
 
+## v2.12.0 - 2026-12-26
+
+- 文件夹批量导出改为单个 `.zip` 压缩包，内部保留 `pages/`、`testcases/`、`README.md` 正确目录结构。
+- 下载文件按扩展名写入 MIME：`.py`、`.md`、`.zip`、`.json` 不再被标记为普通文本；单条流程仍直接下载两个 `.py`。
+- 文件夹更多操作新增「查看导出文件」，导出动作统一为「导出」；导出目录快捷入口打开 Download/UiProbe。
+- 使用说明、README 和隐私说明同步更新导出方式。
+
 ## v2.11.0 - 2026-12-26
 
 - 应用更名为「UI探针」，Gitee 仓库更名为 `uiprobe`，版本说明与 README 同步。

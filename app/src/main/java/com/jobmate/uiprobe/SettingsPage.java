@@ -192,7 +192,7 @@ final class SettingsPage {
         try {
             return a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName;
         } catch (Exception e) {
-            return "2.11.0";
+            return "2.12.0";
         }
     }
 
@@ -936,7 +936,7 @@ final class SettingsPage {
                 "悬浮球展开 → 回放 → 点击选择一条流程 → 点「开始回放」。也可以在流程卡片上直接点回放。回放结束会在面板顶部显示结果；需要中途停止时用面板上的停止按钮。",
                 "操作路径：悬浮球 → 回放 → 选流程 → 开始回放");
         addGuideCard(content, "07", "导出自动化代码", GuideAnimationView.MODE_EXPORT,
-                "流程详情里点「导出自动化代码」，再点「下载全部」下载页面对象和 pytest 两个 .py 文件；文件夹里点「批量导出」，生成多个流程代码和 README 说明，再用「查看导出文件」打开目录。",
+                "流程详情里点「导出自动化代码」，再点「下载全部」下载页面对象和 pytest 两个 .py 文件；文件夹里点「导出」，生成包含多个流程代码和 README 说明的 zip 压缩包，再用「查看导出文件」打开目录。",
                 "操作路径：流程详情 / 文件夹 → 导出");
 
         LinearLayout tail = a.ui.card();

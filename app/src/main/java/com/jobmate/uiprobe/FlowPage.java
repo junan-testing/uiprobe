@@ -313,10 +313,10 @@ final class FlowPage {
                 countFolderFlows(folder.id) + " 个流程", 14, R.color.ui_secondary,
                 a.WEIGHT_REGULAR), 4));
 
-        Button batch = smallPill("批量导出", true, R.drawable.ic_download);
+        Button batch = smallPill("导出", true, R.drawable.ic_download);
         batch.setOnClickListener(v -> exportFolder(folder));
         Button openExport = smallPill("查看导出文件", false, R.drawable.ic_folder);
-        openExport.setContentDescription("打开批量导出文件所在文件夹");
+        openExport.setContentDescription("打开导出文件所在文件夹");
         openExport.setOnClickListener(v -> openFolderExport(folder));
         LinearLayout actions = a.ui.row();
         actions.addView(batch);
@@ -501,12 +501,15 @@ final class FlowPage {
     }
 
     void showFolderMenu(FlowFolder folder) {
-        String[] labels = {"批量导出", "重命名", "删除"};
-        int[] icons = {R.drawable.ic_download, R.drawable.ic_edit, R.drawable.ic_clear};
-        a.showMoreMenu(folder.name, labels, icons, 2, which -> {
+        String[] labels = {"导出", "查看导出文件", "重命名", "删除"};
+        int[] icons = {R.drawable.ic_download, R.drawable.ic_folder,
+                R.drawable.ic_edit, R.drawable.ic_clear};
+        a.showMoreMenu(folder.name, labels, icons, 3, which -> {
             if (which == 0) {
                 exportFolder(folder);
             } else if (which == 1) {
+                openFolderExport(folder);
+            } else if (which == 2) {
                 a.promptText("重命名文件夹", folder.name, value -> {
                     String name = value == null ? "" : value.trim();
                     if (name.isEmpty()) {
@@ -870,19 +873,21 @@ final class FlowPage {
             }
         }
         if (contents.isEmpty()) {
-            a.ui.toast("这个文件夹还没有流程，无法批量导出");
+            a.ui.toast("这个文件夹还没有流程，先放入流程再导出");
             return;
         }
         DisplayMetrics metrics = a.getResources().getDisplayMetrics();
         LinkedHashMap<String, String> files = new LinkedHashMap<>();
         Set<String> usedSlugs = new HashSet<>();
+        String zipName = EnglishName.slug(folder.name, folder.id) + ".zip";
         StringBuilder guide = new StringBuilder();
-        guide.append("# 批量导出说明\n\n")
+        guide.append("# 文件夹导出说明\n\n")
                 .append("- 文件夹：").append(folder.name).append("\n")
                 .append("- 流程数量：").append(contents.size()).append("\n")
-                .append("- 导出形式：未压缩，直接生成 `pages/`、`testcases/` 和本说明文档\n")
-                .append("- 导出位置：`Download/UiProbe/").append(EnglishName.slug(folder.name, folder.id))
-                .append("/`（Android 10 及以上；Android 9 及以下保存到应用专属下载目录，路径见导出提示）\n\n")
+                .append("- 导出形式：单个 zip 压缩包，内部包含 `pages/`、`testcases/` 和本说明文档\n")
+                .append("- 压缩包名：").append(zipName).append("\n")
+                .append("- 导出位置：`Download/UiProbe/").append(zipName)
+                .append("`（Android 10 及以上；Android 9 及以下保存到应用专属下载目录，路径见导出提示）\n\n")
                 .append("## 流程与文件对应\n\n")
                 .append("| 原流程名 | 页面对象 | 用例文件 | 类名 | 目标应用 |\n")
                 .append("| --- | --- | --- | --- | --- |\n");
@@ -922,31 +927,27 @@ final class FlowPage {
             }
         }
         guide.append("\n## 需要改的配置\n\n")
-                .append("1. 将 `pages/` 和 `testcases/` 复制到 appium-po-framework 项目对应目录。\n")
+                .append("1. 解压后，将 `pages/` 和 `testcases/` 复制到 appium-po-framework 项目对应目录。\n")
                 .append("2. 在 `config/environment.ini` 中设置设备、App 包名、Activity 和等待时间。\n")
                 .append("3. 本批流程使用的配置片段见下方；同一应用只需保留一份配置。\n\n")
                 .append("## 每个文件的说明\n")
                 .append(detail);
         files.put("README.md", guide.toString());
 
-        String saved = CodeDownloader.saveFiles(a, exportRoot(folder), files);
+        String saved = CodeDownloader.saveZip(a, "UiProbe", zipName, files);
         if (saved == null) {
-            a.ui.toastLong("批量导出失败，请检查存储空间后重试");
+            a.ui.toastLong("导出失败，请检查存储空间后重试");
             return;
         }
         int pyCount = contents.size() * 2;
-        a.ui.toastLong("已批量导出 " + contents.size() + " 条流程、" + pyCount
-                + " 个 Python 文件 + README.md 到 " + saved + "（未压缩）");
-        OpLog.info(a, "批量导出文件夹「" + folder.name + "」" + contents.size() + " 条流程");
-    }
-
-    String exportRoot(FlowFolder folder) {
-        return "UiProbe/" + EnglishName.slug(folder.name, folder.id);
+        a.ui.toastLong("已导出 " + contents.size() + " 条流程（" + pyCount
+                + " 个 .py + README.md）到压缩包 " + saved);
+        OpLog.info(a, "导出文件夹「" + folder.name + "」压缩包 " + zipName);
     }
 
     void openFolderExport(FlowFolder folder) {
-        if (!CodeDownloader.openExportDirectory(a, exportRoot(folder))) {
-            a.ui.toastLong("还没有找到导出文件，请先点「批量导出」，或到文件管理器的 Download/UiProbe 查看");
+        if (!CodeDownloader.openExportDirectory(a, "UiProbe")) {
+            a.ui.toastLong("还没有找到导出文件，请先点「导出」，或到文件管理器的 Download/UiProbe 查看");
         }
     }
 

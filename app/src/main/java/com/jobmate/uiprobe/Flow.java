@@ -8,6 +8,7 @@ final class Flow {
     String id = "";
     String name = "";
     String targetPackage = "";
+    String folderId = "";
     long createdAt;
     long updatedAt;
     final ArrayList<FlowStep> steps = new ArrayList<>();
@@ -17,6 +18,7 @@ final class Flow {
         f.id = id;
         f.name = name;
         f.targetPackage = targetPackage;
+        f.folderId = folderId;
         f.createdAt = createdAt;
         f.updatedAt = updatedAt;
         for (FlowStep step : steps) {

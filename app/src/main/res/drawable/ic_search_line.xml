@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Iconsax 风格的透明线性放大镜：内部透明、1.8dp 描边，用于日志搜索框。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24"
+    android:tint="#111827">
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#111827"
+        android:strokeWidth="1.8"
+        android:strokeLineCap="round"
+        android:pathData="M 11.2 18.4 a 7.2 7.2 0 1 0 0 -14.4 a 7.2 7.2 0 0 0 0 14.4 Z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#111827"
+        android:strokeWidth="1.8"
+        android:strokeLineCap="round"
+        android:pathData="M 16.5 16.5 L 20.4 20.4" />
+</vector>

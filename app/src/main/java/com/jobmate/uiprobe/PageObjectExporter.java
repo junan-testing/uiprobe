@@ -72,7 +72,12 @@ final class PageObjectExporter {
     }
 
     static Bundle export(Flow flow, String appActivity, int screenWidth, int screenHeight) {
-        String slug = slug(flow);
+        return exportWithSlug(flow, appActivity, screenWidth, screenHeight, null);
+    }
+
+    static Bundle exportWithSlug(Flow flow, String appActivity, int screenWidth,
+                                 int screenHeight, String forcedSlug) {
+        String slug = forcedSlug == null || forcedSlug.isEmpty() ? slug(flow) : forcedSlug;
         String className = className(slug);
         String pageFileName = slug + "_page.py";
         String testFileName = "test_" + slug + ".py";
@@ -408,20 +413,8 @@ final class PageObjectExporter {
     /** flow-1225-1916 / 登录流程 → 可用于 Python 文件名的唯一小写后缀。 */
     static String slug(Flow flow) {
         String name = flow == null || flow.name == null ? "" : flow.name;
-        String raw = name.toLowerCase(Locale.ROOT)
-                .replaceAll("[^a-z0-9]+", "_")
-                .replaceAll("^_+|_+$", "");
-        if (raw.isEmpty()) {
-            String id = flow == null || flow.id == null ? "flow" : flow.id;
-            raw = "flow_" + id.replaceAll("[^a-z0-9]", "");
-            if (raw.length() > 13) {
-                raw = raw.substring(0, 13);
-            }
-        }
-        if (Character.isDigit(raw.charAt(0))) {
-            raw = "flow_" + raw;
-        }
-        return raw;
+        String id = flow == null || flow.id == null ? "" : flow.id;
+        return EnglishName.slug(name, id);
     }
 
     static String className(String slug) {

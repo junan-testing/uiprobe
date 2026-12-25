@@ -96,6 +96,14 @@ public class AppSettingsOpLogTest {
     }
 
     @Test
+    public void logLevelLabelsAreEnglish() {
+        assertEquals("ERROR", OpLog.levelLabel(OpLog.ERROR));
+        assertEquals("WARN", OpLog.levelLabel(OpLog.WARN));
+        assertEquals("INFO", OpLog.levelLabel(OpLog.INFO));
+        assertEquals("DEBUG", OpLog.levelLabel(OpLog.DEBUG));
+    }
+
+    @Test
     public void logTrimKeepsNewest() {
         List<OpLog.Entry> entries = new ArrayList<>();
         for (int i = 0; i < OpLog.MAX_ENTRIES + 50; i++) {

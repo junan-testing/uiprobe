@@ -284,6 +284,10 @@ final class SettingsPage {
 
     /** 子页面 SubNav：44 高，左侧 44dp 返回触控区，17sp SemiBold 标题居中。 */
     View subpageHeader(String title, int backTo) {
+        return subpageHeader(title, backTo, null);
+    }
+
+    View subpageHeader(String title, int backTo, View action) {
         FrameLayout header = new FrameLayout(a);
         header.setMinimumHeight(a.ui.dp(44));
         header.setLayoutParams(new LinearLayout.LayoutParams(
@@ -309,6 +313,12 @@ final class SettingsPage {
                 ViewGroup.LayoutParams.MATCH_PARENT, a.ui.dp(44), Gravity.CENTER);
         titleParams.setMargins(a.ui.dp(48), 0, a.ui.dp(48), 0);
         header.addView(titleView, titleParams);
+        if (action != null) {
+            FrameLayout.LayoutParams actionParams = new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, a.ui.dp(44),
+                    Gravity.END | Gravity.CENTER_VERTICAL);
+            header.addView(action, actionParams);
+        }
         return header;
     }
 
@@ -316,14 +326,31 @@ final class SettingsPage {
 
     View buildLogPage() {
         LinearLayout content = new LinearLayout(a);
-        content.addView(subpageHeader("操作日志", 0));
+        Button clear = a.ui.makeButton();
+        clear.setText("清空");
+        clear.setTextSize(13);
+        clear.setMinHeight(a.ui.dp(36));
+        clear.setMinimumHeight(a.ui.dp(36));
+        clear.setMinWidth(a.ui.dp(56));
+        clear.setMinimumWidth(a.ui.dp(56));
+        clear.setPadding(a.ui.dp(10), 0, a.ui.dp(10), 0);
+        a.ui.styleDanger(clear);
+        clear.setContentDescription("清空日志");
+        clear.setOnClickListener(v -> AppleDialog.confirm(a, "清空操作日志？",
+                "清空后无法恢复，流程与设置不受影响。", "取消", "清空", true, () -> {
+                    OpLog.clear(a);
+                    OpLog.info(a, "操作日志已清空");
+                    a.ui.toast("日志已清空");
+                    rebuildSettingsView();
+                }));
+        content.addView(subpageHeader("操作日志", 0, clear));
 
         LinearLayout searchBox = a.ui.row();
         searchBox.setMinimumHeight(a.ui.dp(44));
         searchBox.setBackground(a.ui.outlined(a.palette.inputBg, 12, a.palette.separator));
         searchBox.setPadding(a.ui.dp(12), 0, a.ui.dp(8), 0);
         ImageView searchIcon = new ImageView(a);
-        searchIcon.setImageResource(R.drawable.ic_search);
+        searchIcon.setImageResource(R.drawable.ic_search_line);
         searchIcon.setColorFilter(a.palette.secondary);
         searchBox.addView(searchIcon, new LinearLayout.LayoutParams(a.ui.dp(18), a.ui.dp(18)));
         EditText search = new EditText(a);
@@ -355,8 +382,8 @@ final class SettingsPage {
         searchBox.addView(clearSearch, new LinearLayout.LayoutParams(a.ui.dp(36), a.ui.dp(36)));
         content.addView(a.ui.withTop(searchBox, 12));
 
-        String[] labels = {"全部", "错误", "警告", "信息"};
-        int[] levels = {-1, OpLog.ERROR, OpLog.WARN, OpLog.INFO};
+        String[] labels = {"ALL", "ERROR", "WARN", "INFO", "DEBUG"};
+        int[] levels = {-1, OpLog.ERROR, OpLog.WARN, OpLog.INFO, OpLog.DEBUG};
         LinearLayout segment = new LinearLayout(a);
         segment.setOrientation(LinearLayout.HORIZONTAL);
         segment.setBackground(a.ui.round(a.palette.fill, 12));
@@ -365,6 +392,10 @@ final class SettingsPage {
             final int level = levels[i];
             Button button = a.ui.makeButton();
             button.setText(labels[i]);
+            button.setTextSize(12);
+            button.setPadding(a.ui.dp(4), 0, a.ui.dp(4), 0);
+            button.setMinWidth(0);
+            button.setMinimumWidth(0);
             a.ui.styleSegment(button, a.logLevelFilter == level);
             button.setOnClickListener(v -> {
                 if (a.logLevelFilter != level) {
@@ -473,20 +504,6 @@ final class SettingsPage {
             }
         });
 
-        Button clear = a.ui.makeButton();
-        clear.setText("清空日志");
-        a.ui.styleDanger(clear);
-        LinearLayout.LayoutParams clearParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, a.ui.dp(50));
-        clearParams.topMargin = a.ui.dp(14);
-        clear.setOnClickListener(v -> AppleDialog.confirm(a, "清空操作日志？",
-                "清空后无法恢复，流程与设置不受影响。", "取消", "清空", true, () -> {
-                    OpLog.clear(a);
-                    OpLog.info(a, "操作日志已清空");
-                    a.ui.toast("日志已清空");
-                    rebuildSettingsView();
-                }));
-        content.addView(clear, clearParams);
         return settingsScroll(content);
     }
 

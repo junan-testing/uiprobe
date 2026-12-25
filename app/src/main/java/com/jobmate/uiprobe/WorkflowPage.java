@@ -73,7 +73,7 @@ final class WorkflowPage {
         tabs.setBackground(a.ui.round(a.probePage.c(R.color.ui_fill), 12));
         tabs.setPadding(a.ui.dp(3), a.ui.dp(3), a.ui.dp(3), a.ui.dp(3));
         Button workflowTab = a.ui.makeButton();
-        workflowTab.setText("工作流");
+        workflowTab.setText("编排");
         workflowTab.setTextSize(13);
         workflowTab.setMinHeight(a.ui.dp(38));
         workflowTab.setMinimumHeight(a.ui.dp(38));
@@ -105,12 +105,12 @@ final class WorkflowPage {
         LinearLayout page = new LinearLayout(a);
         page.setOrientation(LinearLayout.VERTICAL);
         LinearLayout header = a.ui.row();
-        TextView title = a.ui.text("工作流", 22, R.color.ui_text, a.WEIGHT_MEDIUM);
+        TextView title = a.ui.text("编排", 22, R.color.ui_text, a.WEIGHT_MEDIUM);
         title.setLetterSpacing(-0.01f);
         header.addView(title, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         Button create = a.flowPage.smallPill("新建", true, R.drawable.ic_plus);
-        create.setOnClickListener(v -> a.promptText("工作流名称", "工作流", value -> {
+        create.setOnClickListener(v -> a.promptText("编排名称", "编排", value -> {
             if (value.isEmpty()) {
                 a.ui.toast("名称不能为空");
                 return;
@@ -123,18 +123,18 @@ final class WorkflowPage {
             a.workflows.add(0, workflow);
             saveWorkflows();
             a.openWorkflow = workflow;
-            a.ui.toast("已创建工作流「" + value + "」，添加要引用的流程吧");
+            a.ui.toast("已创建编排「" + value + "」，添加要引用的流程吧");
             rebuildWorkflowView();
         }));
         header.addView(create);
         page.addView(header);
         page.addView(a.ui.withTop(segmentBar(), 14));
-        page.addView(a.ui.withTop(a.ui.text("把多个流程按顺序引用组合成一个大工作流，"
+        page.addView(a.ui.withTop(a.ui.text("把多个流程按顺序引用组合成业务编排，"
                 + "修改源流程会自动同步", 14, R.color.ui_secondary, a.WEIGHT_REGULAR), 8));
 
         if (a.workflows.isEmpty()) {
             LinearLayout empty = a.ui.card();
-            TextView emptyText = a.ui.text("还没有工作流\n点「新建」，再把同步、海投等流程"
+            TextView emptyText = a.ui.text("还没有编排\n点「新建」，再把同步、海投等流程"
                     + "按顺序加进来，就能一键回放或定时执行。",
                     14, R.color.ui_secondary, a.WEIGHT_REGULAR);
             emptyText.setGravity(Gravity.CENTER);
@@ -163,7 +163,7 @@ final class WorkflowPage {
             main.addView(a.ui.withTop(metaView, 2));
             titleRow.addView(main, new LinearLayout.LayoutParams(
                     0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            titleRow.addView(a.moreButton("工作流「" + workflow.name + "」的更多操作",
+            titleRow.addView(a.moreButton("编排「" + workflow.name + "」的更多操作",
                     v -> showWorkflowMenu(workflow)));
             item.addView(titleRow);
 
@@ -212,7 +212,7 @@ final class WorkflowPage {
                     a.showScheduleDialog(ScheduleTask.TARGET_WORKFLOW, workflow.id, workflow.name);
                     break;
                 case 2:
-                    a.promptText("重命名工作流", workflow.name, value -> {
+                    a.promptText("重命名编排", workflow.name, value -> {
                         if (!value.isEmpty()) {
                             workflow.name = value;
                             workflow.touch();
@@ -223,7 +223,7 @@ final class WorkflowPage {
                     });
                     break;
                 default:
-                    AppleDialog.confirm(a, "删除工作流？",
+                    AppleDialog.confirm(a, "删除编排？",
                             "「" + workflow.name + "」将被删除，引用的流程本身不受影响。删除后 5 秒内可撤销。",
                             "取消", "删除", true, () -> {
                                 int index = a.workflows.indexOf(workflow);
@@ -233,11 +233,11 @@ final class WorkflowPage {
                                 }
                                 saveWorkflows();
                                 rebuildWorkflowView();
-                                a.flowPage.showUndoBar("已删除工作流「" + workflow.name + "」", () -> {
+                                a.flowPage.showUndoBar("已删除编排「" + workflow.name + "」", () -> {
                                     a.workflows.add(Math.max(0,
                                             Math.min(index, a.workflows.size())), workflow);
                                     saveWorkflows();
-                                    a.ui.toast("已恢复工作流「" + workflow.name + "」");
+                                    a.ui.toast("已恢复编排「" + workflow.name + "」");
                                     rebuildWorkflowView();
                                 });
                             });
@@ -261,7 +261,7 @@ final class WorkflowPage {
         back.setImageResource(R.drawable.ic_back);
         back.setColorFilter(a.palette.accent);
         back.setPadding(a.ui.dp(8), a.ui.dp(8), a.ui.dp(8), a.ui.dp(8));
-        back.setContentDescription("返回工作流列表");
+        back.setContentDescription("返回编排列表");
         back.setOnClickListener(v -> {
             a.openWorkflow = null;
             rebuildWorkflowView();

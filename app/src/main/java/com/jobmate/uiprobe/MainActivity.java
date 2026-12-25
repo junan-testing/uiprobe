@@ -289,7 +289,7 @@ public final class MainActivity extends Activity {
         tabBar.setElevation(ui.dp(14));
         probeTabButton = tabButton("探查", TAB_PROBE);
         flowTabButton = tabButton("流程", TAB_FLOW);
-        workflowTabButton = tabButton("工作流", TAB_WORKFLOW);
+        workflowTabButton = tabButton("编排", TAB_WORKFLOW);
         settingsTabButton = tabButton("设置", TAB_SETTINGS);
         tabBar.addView(probeTabButton);
         tabBar.addView(flowTabButton);
@@ -563,6 +563,46 @@ public final class MainActivity extends Activity {
         custom.setOrientation(LinearLayout.VERTICAL);
         custom.addView(input, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ui.dp(48)));
+        final ArrayList<FlowFolder> saveFolders =
+                new ArrayList<>(FlowStore.loadFolders(this));
+        final String[] saveFolderId = {pending.folderId == null ? "" : pending.folderId};
+        String initialFolderName = "流程页面";
+        boolean pendingFolderFound = saveFolderId[0].isEmpty();
+        for (FlowFolder folder : saveFolders) {
+            if (folder.id.equals(saveFolderId[0])) {
+                initialFolderName = folder.name;
+                pendingFolderFound = true;
+                break;
+            }
+        }
+        if (!pendingFolderFound) {
+            saveFolderId[0] = "";
+        }
+        Button location = ui.makeButton();
+        location.setTextSize(14);
+        location.setText("保存到：" + initialFolderName);
+        location.setContentDescription("选择流程保存位置");
+        ui.styleGray(location, palette.accentText);
+        location.setMinHeight(ui.dp(44));
+        location.setMinimumHeight(ui.dp(44));
+        location.setOnClickListener(v -> {
+            String[] labels = new String[saveFolders.size() + 1];
+            int[] icons = new int[labels.length];
+            labels[0] = "流程页面";
+            icons[0] = R.drawable.ic_folder;
+            for (int i = 0; i < saveFolders.size(); i++) {
+                labels[i + 1] = saveFolders.get(i).name;
+                icons[i + 1] = R.drawable.ic_folder;
+            }
+            AppleDialog.sheet(this, "保存位置", null, labels, icons, -1, which -> {
+                saveFolderId[0] = which == 0 ? "" : saveFolders.get(which - 1).id;
+                location.setText("保存到：" + labels[which]);
+            });
+        });
+        LinearLayout.LayoutParams locationParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ui.dp(44));
+        locationParams.topMargin = ui.dp(10);
+        custom.addView(location, locationParams);
         AppleDialog.alert(this, "保存流程",
                 "录了 " + pending.steps.size() + " 步，给这个流程起个名字", custom,
                 new String[]{"继续录制", "保存", "放弃"},
@@ -577,6 +617,7 @@ public final class MainActivity extends Activity {
                     } else if (index == 1) {
                         String name = input.getText().toString().trim();
                         pending.name = name.isEmpty() ? defaultName : name;
+                        pending.folderId = saveFolderId[0];
                         pending.touch();
                         flows.clear();
                         flows.addAll(FlowStore.loadFlows(this));
@@ -584,6 +625,7 @@ public final class MainActivity extends Activity {
                         flowPage.saveFlows();
                         RecordingSession.clearPending(this);
                         openFlow = pending;
+                        flowPage.openFolderId = pending.folderId;
                         OpLog.info(this, "录制保存为流程「" + pending.name + "」");
                         ui.toast("已保存流程「" + pending.name + "」");
                         showTab(TAB_FLOW);
@@ -682,9 +724,9 @@ public final class MainActivity extends Activity {
     View buildScheduleList() {
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
-        page.addView(ui.text("工作流", 22, R.color.ui_text, WEIGHT_MEDIUM));
+        page.addView(ui.text("编排", 22, R.color.ui_text, WEIGHT_MEDIUM));
         page.addView(ui.withTop(workflowPage.segmentBar(), 14));
-        page.addView(ui.withTop(ui.text("到点自动执行流程或工作流，失败会在悬浮窗提示重试",
+        page.addView(ui.withTop(ui.text("到点自动执行流程或编排，失败会在悬浮窗提示重试",
                 14, R.color.ui_secondary, WEIGHT_REGULAR), 8));
 
         if (!ScheduleManager.canExact(this)) {
@@ -729,7 +771,7 @@ public final class MainActivity extends Activity {
         java.util.List<ScheduleTask> tasks = FlowStore.loadSchedules(this);
         if (tasks.isEmpty()) {
             LinearLayout empty = ui.card();
-            TextView emptyText = ui.text("还没有定时任务\n到流程或工作流详情点「定时」，"
+            TextView emptyText = ui.text("还没有定时任务\n到流程或编排详情点「定时」，"
                     + "选一次性、每天或间隔重复，到时自动执行。",
                     14, R.color.ui_secondary, WEIGHT_REGULAR);
             emptyText.setGravity(Gravity.CENTER);
@@ -777,7 +819,7 @@ public final class MainActivity extends Activity {
                     runScheduleNow(task);
                 } else {
                     AppleDialog.confirm(this, "删除定时任务？",
-                            "「" + task.targetName + "」的定时将被删除，流程/工作流本身不受影响。",
+                            "「" + task.targetName + "」的定时将被删除，流程/编排本身不受影响。",
                             "取消", "删除", true, () -> {
                                 ScheduleManager.cancel(this, task.id);
                                 tasks.remove(task);
@@ -1061,7 +1103,7 @@ public final class MainActivity extends Activity {
             + "· 换机型或横竖屏变化时，坐标兜底检测方向不一致并提示校准\n"
             + "· Page Object 导出多候选链、锚点/窗口比例兜底和校验等待\n\n"
             + "v2.6.1（2026-12-25）\n"
-            + "· 系统返回键逐级返回流程详情、自动化代码页、工作流详情和设置子页，并兼容 Android 13+ 返回手势\n"
+            + "· 系统返回键逐级返回流程详情、自动化代码页、编排详情和设置子页，并兼容 Android 13+ 返回手势\n"
             + "· 修复录制 BOSS 纯图标搜索入口时点击步骤被静默丢弃；点击编辑支持屏幕百分比坐标兜底，添加步骤新增「点击（坐标）」\n"
             + "· 坐标点击导出为按屏幕比例计算的 mobile: clickGesture\n\n"
             + "v2.6.0（2026-12-25）\n"
@@ -1123,7 +1165,7 @@ public final class MainActivity extends Activity {
             + "v2.2.0（2026-12-24）\n"
             + "· 无障碍未开启时顶部横幅；设置页；主题与气泡不透明度\n\n"
             + "v2.1.0（2026-12-24）\n"
-            + "· 呼吸悬浮球双模块、冻结探查、回放、定时任务、工作流引用组合\n\n"
+            + "· 呼吸悬浮球双模块、冻结探查、回放、定时任务、编排引用组合\n\n"
             + "v2.0.0（2026-12-24）\n"
             + "· 悬浮窗录制全部动作、流程库、五种定位编辑、草稿恢复\n\n"
             + "v1.2.0\n"

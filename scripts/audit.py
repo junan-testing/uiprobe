@@ -402,6 +402,19 @@ RULES = [
          r"getLaunchIntentForPackage"),
     rule("安全", "SC-15", "截图与节点以 screenKey 校验一致性（防错位）", "java",
          r"isCurrentKey\(key\)[\s\S]{0,20000}publishScreenshot"),
+
+    # ---------------- v2.9 文件夹 / 下载 / 回放模块 ----------------
+    rule("UI", "UI-29", "文件夹区块固定在流程卡片上方", "flow_page",
+         r"folderHead[\s\S]*buildFlowCard\(flow, !folders\.isEmpty\(\)\)"),
+    rule("UI", "UI-30", "操作日志清空按钮在头部且使用透明线性搜索图标", "settings_page",
+         r"subpageHeader\(\"操作日志\", 0, clear\)[\s\S]*ic_search_line"),
+    rule("功能", "FN-39", "流程文件夹增删改查与拖拽归档", "flow_page",
+         r"(?s)(?=.*handleFolderDrag)(?=.*void createFolder\(\))(?=.*void showFolderMenu\()"),
+    rule("功能", "FN-40", "代码下载与文件夹批量导出均调用下载器且不打包", "flow_page",
+         r"(?s)(?=.*下载全部)(?=.*CodeDownloader\.saveFiles)(?=.*void exportFolder\()"),
+    rule("功能", "FN-41", "悬浮窗回放模块有选择列表与开始回放回调", "overlay",
+         r"(?s)(?=.*segmentButton\(\"回放\")(?=.*buildReplayListBody)"
+         r"(?=.*onStartReplay\(selectedReplayFlowId\))(?=.*showNotice)"),
 ]
 
 CATS = ["UI", "功能", "兼容性", "易用性", "性能", "安全"]

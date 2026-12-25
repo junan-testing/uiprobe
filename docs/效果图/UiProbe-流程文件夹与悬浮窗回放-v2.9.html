@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>UiProbe v2.9 · 文件夹 / 导出 / 悬浮窗回放</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --bg: #f5f6f8;
+      --page: #ffffff;
+      --card: #ffffff;
+      --fill: #f1f3f6;
+      --ink: #111827;
+      --secondary: #6b7280;
+      --tertiary: #9ca3af;
+      --separator: #e5e7eb;
+      --accent: #0a84ff;
+      --accent-soft: #e8f3ff;
+      --danger: #ff3b30;
+      --shadow: 0 18px 44px rgba(17, 24, 39, .12);
+      --glass: rgba(255, 255, 255, .92);
+    }
+    body.dark {
+      color-scheme: dark;
+      --bg: #0e1014;
+      --page: #171a20;
+      --card: #1f232b;
+      --fill: #2a2f38;
+      --ink: #f3f4f6;
+      --secondary: #a6adbb;
+      --tertiary: #7c8595;
+      --separator: #343a46;
+      --accent: #5aa7ff;
+      --accent-soft: #17324d;
+      --danger: #ff6961;
+      --shadow: 0 18px 44px rgba(0, 0, 0, .35);
+      --glass: rgba(27, 32, 41, .94);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 34px 22px 52px;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC",
+        "Noto Sans CJK SC", sans-serif;
+      transition: background .2s, color .2s;
+    }
+    header { max-width: 1440px; margin: 0 auto 24px; }
+    h1 { margin: 0 0 8px; font-size: 24px; letter-spacing: -.02em; }
+    .sub { margin: 0; color: var(--secondary); font-size: 14px; line-height: 1.7; }
+    .theme {
+      position: fixed; right: 22px; top: 22px; z-index: 2;
+      border: 1px solid var(--separator); border-radius: 999px;
+      padding: 9px 15px; background: var(--card); color: var(--ink);
+      font: inherit; font-size: 13px; cursor: pointer;
+    }
+    .stage {
+      max-width: 1480px; margin: 0 auto; display: flex; flex-wrap: wrap;
+      justify-content: center; gap: 26px;
+    }
+    .screen-wrap { width: 348px; }
+    .caption { margin: 0 4px 10px; font-size: 14px; font-weight: 650; }
+    .caption small { color: var(--secondary); font-weight: 400; }
+    .phone {
+      width: 348px; height: 720px; overflow: hidden; border-radius: 36px;
+      background: var(--page); box-shadow: var(--shadow); border: 1px solid var(--separator);
+      position: relative;
+    }
+    .phone::before {
+      content: ""; position: absolute; z-index: 4; top: 10px; left: 50%;
+      width: 94px; height: 24px; transform: translateX(-50%);
+      border-radius: 20px; background: var(--bg); border: 1px solid var(--separator);
+    }
+    .status { height: 40px; display: flex; align-items: center; justify-content: space-between;
+      padding: 0 22px; color: var(--secondary); font-size: 11px; }
+    .screen { padding: 2px 16px 100px; height: 680px; overflow: auto; }
+    .row { display: flex; align-items: center; gap: 10px; }
+    .grow { flex: 1; min-width: 0; }
+    .title { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -.02em; }
+    .subtitle { margin: 6px 0 0; color: var(--secondary); font-size: 13px; line-height: 1.5; }
+    .pill { border: 0; border-radius: 999px; padding: 10px 16px; background: var(--accent); color: #fff;
+      font: inherit; font-size: 13px; font-weight: 650; white-space: nowrap; }
+    .pill.soft { background: var(--fill); color: var(--ink); }
+    .section { margin-top: 20px; display: flex; align-items: center; gap: 10px; }
+    .section h2 { margin: 0; font-size: 17px; }
+    .muted { color: var(--secondary); font-size: 13px; line-height: 1.55; }
+    .card { margin-top: 10px; border-radius: 18px; background: var(--card); border: 1px solid var(--separator);
+      padding: 12px; display: flex; align-items: center; gap: 10px; }
+    .folder-icon { width: 34px; height: 34px; border-radius: 12px; background: var(--accent-soft);
+      display: grid; place-items: center; color: var(--accent); font-size: 18px; }
+    .flow-title { font-size: 16px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .meta { margin-top: 3px; color: var(--secondary); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .dots { color: var(--secondary); letter-spacing: 1px; padding: 8px; border-radius: 12px; background: var(--fill); }
+    .drag { color: var(--tertiary); font-size: 17px; padding: 7px 9px; border-radius: 12px; background: var(--fill); }
+    .actions { margin-top: 10px; display: flex; gap: 8px; }
+    .actions span { flex: 1; text-align: center; padding: 10px; border-radius: 12px; background: var(--fill);
+      font-size: 13px; font-weight: 600; }
+    .hint { text-align: center; margin-top: 15px; color: var(--tertiary); font-size: 11px; }
+    .note { margin-top: 12px; padding: 12px; border-radius: 14px; background: var(--accent-soft); color: var(--accent);
+      font-size: 12px; line-height: 1.55; }
+    .back { padding: 8px; margin-left: -8px; color: var(--accent); font-size: 22px; }
+    .empty { margin-top: 14px; padding: 18px 12px; border-radius: 18px; border: 1px dashed var(--separator);
+      color: var(--secondary); font-size: 13px; text-align: center; line-height: 1.6; }
+    .overlay { border-radius: 26px; padding: 14px; background: var(--glass); box-shadow: var(--shadow);
+      border: 1px solid var(--separator); margin: 16px 8px 0; }
+    .grabber { width: 38px; height: 6px; margin: 0 auto 12px; border-radius: 99px; background: var(--separator); }
+    .seg { display: flex; gap: 2px; padding: 3px; border-radius: 12px; background: var(--fill); }
+    .seg span { flex: 1; text-align: center; padding: 9px 0; border-radius: 10px; font-size: 13px; color: var(--secondary); }
+    .seg .on { background: var(--card); color: var(--ink); font-weight: 650; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+    .notice { margin-top: 10px; padding: 8px 10px; border-radius: 10px; background: var(--accent-soft); color: var(--accent);
+      font-size: 12px; font-weight: 600; }
+    .pick { margin-top: 8px; border-radius: 12px; background: var(--fill); padding: 11px; }
+    .pick.on { background: var(--accent-soft); }
+    .pick-title { font-size: 14px; font-weight: 650; }
+    .pick .meta { margin-top: 3px; }
+    .fake-tabs { position: absolute; bottom: 0; left: 0; right: 0; height: 68px; background: var(--glass);
+      border-top: 1px solid var(--separator); display: flex; align-items: center; justify-content: space-around;
+      color: var(--secondary); font-size: 11px; padding-bottom: 10px; }
+    .fake-tabs .active { color: var(--accent); font-weight: 700; }
+    .logs .card { align-items: flex-start; }
+    .log-level { width: 52px; flex: 0 0 52px; font-size: 11px; font-weight: 700; color: var(--danger); }
+    .log-level.info { color: var(--accent); }
+    .search { margin-top: 12px; display: flex; gap: 8px; align-items: center; padding: 10px 12px;
+      border-radius: 12px; background: var(--fill); color: var(--tertiary); }
+    .clear { margin-left: auto; color: var(--danger); font-size: 13px; font-weight: 650; }
+    .levels { margin-top: 10px; display: flex; gap: 2px; padding: 3px; border-radius: 12px; background: var(--fill); }
+    .levels span { flex: 1; text-align: center; padding: 9px 0; border-radius: 10px; color: var(--secondary); font-size: 11px; }
+    .levels .on { background: var(--card); color: var(--ink); font-weight: 700; }
+    @media (max-width: 760px) { .screen-wrap, .phone { width: 330px; } .phone { height: 690px; } .screen { height: 650px; } }
+  </style>
+</head>
+<body>
+  <button class="theme" onclick="document.body.classList.toggle('dark')">切换浅色 / 深色</button>
+  <header>
+    <h1>v2.9 流程文件夹、代码下载与悬浮窗回放</h1>
+    <p class="sub">定稿预览：文件夹固定置顶、文件夹批量导出、录制保存位置、英文代码命名、悬浮窗回放选择与日志调整。</p>
+  </header>
+  <main class="stage">
+    <section class="screen-wrap">
+      <p class="caption">流程页 · 文件夹始终在最上方 <small>（A 版）</small></p>
+      <div class="phone">
+        <div class="status"><span>9:41</span><span>5G · 100%</span></div>
+        <div class="screen">
+          <div class="row"><div class="grow"><h1 class="title">流程</h1><p class="subtitle">悬浮窗录制全部动作，生成可编辑的流程步骤</p></div><button class="pill">开始录制</button></div>
+          <div class="section"><h2>文件夹</h2><button class="pill soft">＋ 新建文件夹</button></div>
+          <div class="card"><div class="folder-icon">▰</div><div class="grow"><div class="flow-title">登录模块</div><div class="meta">3 个流程 · 点击查看</div></div><div class="dots">···</div></div>
+          <div class="card"><div class="folder-icon">▰</div><div class="grow"><div class="flow-title">搜索与筛选</div><div class="meta">2 个流程 · 点击查看</div></div><div class="dots">···</div></div>
+          <div class="section"><h2>流程</h2></div>
+          <div class="card"><div class="grow"><div class="flow-title">同步流程</div><div class="meta">8 步 · com.jobmate.app · 今天 09:32</div><div class="actions"><span>▶ 回放</span><span>◷ 定时</span></div></div><div class="drag">⠿</div></div>
+          <div class="note">长按右侧拖拽手柄，可把流程拖到上方文件夹；也可在流程「更多操作」中选择「移动到文件夹」。</div>
+          <div class="hint">流程保存在本机 · 文件夹可与流程一起批量导出</div>
+        </div>
+        <div class="fake-tabs"><span class="active">流程</span><span>编排</span><span>探查</span><span>设置</span></div>
+      </div>
+    </section>
+
+    <section class="screen-wrap">
+      <p class="caption">文件夹详情 · 批量导出 <small>（说明文档随文件一起下载）</small></p>
+      <div class="phone">
+        <div class="status"><span>9:41</span><span>5G · 100%</span></div>
+        <div class="screen">
+          <div class="row"><span class="back">‹</span><div class="grow"><h1 class="title">登录模块</h1><p class="subtitle">3 个流程</p></div><div class="dots">···</div></div>
+          <button class="pill" style="margin-top:16px">⇩ 批量导出</button>
+          <div class="card"><div class="grow"><div class="flow-title">登录流程</div><div class="meta">7 步 · com.example.app</div><div class="actions"><span>▶ 回放</span><span>◷ 定时</span></div></div><div class="dots">···</div></div>
+          <div class="card"><div class="grow"><div class="flow-title">验证码流程</div><div class="meta">5 步 · com.example.app</div><div class="actions"><span>▶ 回放</span><span>◷ 定时</span></div></div><div class="dots">···</div></div>
+          <div class="note">批量导出只作用于文件夹内流程：pages/ 页面对象、testcases/ 测试用例、README.md 对应表和配置说明，不生成 zip。</div>
+          <div class="hint">返回流程页即可继续拖动其它流程</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="screen-wrap">
+      <p class="caption">悬浮窗 · 回放模块 <small>（选中态 + 开始回放 + 结果提示）</small></p>
+      <div class="phone">
+        <div class="status"><span>9:41</span><span>5G · 100%</span></div>
+        <div class="screen">
+          <div class="overlay">
+            <div class="grabber"></div>
+            <div class="seg"><span>探查</span><span>录制</span><span class="on">回放</span></div>
+            <div class="notice">回放完成，全部 8 步成功</div>
+            <p class="subtitle" style="margin-top:10px">点击选择流程，再点「开始回放」</p>
+            <div class="pick on"><div class="pick-title">同步流程</div><div class="meta">8 步 · com.jobmate.app · 已选择</div></div>
+            <div class="pick"><div class="pick-title">登录流程</div><div class="meta">7 步 · com.jobmate.app</div></div>
+            <div class="pick"><div class="pick-title">搜索商品</div><div class="meta">6 步 · com.jobmate.app</div></div>
+            <button class="pill" style="width:100%; margin-top:12px">▶ 开始回放</button>
+          </div>
+          <div class="note" style="margin:20px 8px 0">回放/录制结束后，提示条会固定在面板上方；「查看详情」后自动收起面板，切换选项卡不会改变面板位置。</div>
+        </div>
+        <div class="fake-tabs"><span>流程</span><span>编排</span><span>探查</span><span>设置</span></div>
+      </div>
+    </section>
+
+    <section class="screen-wrap">
+      <p class="caption">操作日志 · 右上清空 + 英文级别 <small>（透明线性放大镜）</small></p>
+      <div class="phone logs">
+        <div class="status"><span>9:41</span><span>5G · 100%</span></div>
+        <div class="screen">
+          <div class="row"><span class="back">‹</span><div class="grow" style="text-align:center"><h1 class="title" style="font-size:18px">操作日志</h1></div><span class="clear">清空</span></div>
+          <div class="search"><span>⌕</span><span>搜索日志</span></div>
+          <div class="levels"><span>ALL</span><span class="on">ERROR</span><span>WARN</span><span>INFO</span><span>DEBUG</span></div>
+          <div class="card"><div class="log-level">ERROR</div><div class="grow"><div class="flow-title" style="font-size:14px">回放结束，有步骤未成功</div><div class="meta">09:41 · 详情见流程页</div></div></div>
+          <div class="card"><div class="log-level info">INFO</div><div class="grow"><div class="flow-title" style="font-size:14px">回放「同步流程」全部 8 步成功</div><div class="meta">09:39 · 8 步</div></div></div>
+          <div class="card"><div class="log-level info">INFO</div><div class="grow"><div class="flow-title" style="font-size:14px">导出文件夹「登录模块」3 条流程</div><div class="meta">09:32 · 未压缩</div></div></div>
+        </div>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

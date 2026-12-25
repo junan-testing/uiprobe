@@ -80,7 +80,30 @@ public class PageObjectExporterTest {
         Flow chinese = new Flow();
         chinese.name = "登录流程";
         chinese.id = "abcdef123456";
-        assertTrue(PageObjectExporter.slug(chinese).startsWith("flow_"));
+        String slug = PageObjectExporter.slug(chinese);
+        assertTrue(slug.equals("login_flow"));
+        assertTrue(slug.matches("[a-z][a-z0-9_]*"));
+        assertTrue(PageObjectExporter.className(slug).matches("[A-Z][A-Za-z0-9]*"));
+
+        Flow words = new Flow();
+        words.name = "搜索商品页面";
+        words.id = "ignored";
+        assertTrue(PageObjectExporter.slug(words).equals("search_product_page"));
+
+        Flow sync = new Flow();
+        sync.name = "同步流程";
+        sync.id = "ignored";
+        assertTrue(PageObjectExporter.slug(sync).equals("sync_flow"));
+
+        Flow module = new Flow();
+        module.name = "登录模块";
+        module.id = "ignored";
+        assertTrue(PageObjectExporter.slug(module).equals("login_module"));
+
+        Flow brand = new Flow();
+        brand.name = "Boss直聘";
+        brand.id = "ignored";
+        assertTrue(PageObjectExporter.slug(brand).equals("boss_zhipin"));
 
         Flow numbered = new Flow();
         numbered.name = "流程-1225-1916";
@@ -88,6 +111,19 @@ public class PageObjectExporterTest {
         assertTrue(PageObjectExporter.slug(numbered).equals("flow_1225_1916"));
         assertTrue(PageObjectExporter.className("flow_1225_1916")
                 .equals("Flow12251916Page"));
+    }
+
+    @Test
+    public void exportWithForcedSlugUsesEnglishNameForBatch() {
+        Flow flow = new Flow();
+        flow.name = "登录流程";
+        flow.id = "x";
+        PageObjectExporter.Bundle bundle =
+                PageObjectExporter.exportWithSlug(flow, ".MainActivity", 0, 0, "login_flow_2");
+        assertTrue(bundle.slug.equals("login_flow_2"));
+        assertTrue(bundle.pageFileName.equals("login_flow_2_page.py"));
+        assertTrue(bundle.testFileName.equals("test_login_flow_2.py"));
+        assertTrue(bundle.className.equals("FlowLoginFlow2Page"));
     }
 
     @Test

@@ -22,7 +22,7 @@ final class OpLog {
     static final int WARN = 1;
     static final int INFO = 2;
     static final int DEBUG = 3;
-    static final String[] LEVEL_LABELS = {"错误", "警告", "信息", "调试"};
+    static final String[] LEVEL_LABELS = {"ERROR", "WARN", "INFO", "DEBUG"};
     static final int MAX_ENTRIES = 500;
     private static final String FILE_NAME = "oplog.txt";
     private static final int MAX_FILE_BYTES = 4 * 1024 * 1024;

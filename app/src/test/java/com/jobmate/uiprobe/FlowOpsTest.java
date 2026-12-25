@@ -10,6 +10,13 @@ import java.util.ArrayList;
 
 public class FlowOpsTest {
 
+    @Test
+    public void copyKeepsFolderMembership() {
+        Flow flow = flowWithSteps("点击");
+        flow.folderId = "folder-1";
+        assertEquals("folder-1", flow.copy().folderId);
+    }
+
     private Flow flowWithSteps(String... names) {
         Flow flow = new Flow();
         for (String name : names) {

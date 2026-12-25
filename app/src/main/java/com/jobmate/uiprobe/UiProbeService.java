@@ -133,6 +133,11 @@ public final class UiProbeService extends AccessibilityService {
                         replayEngine.stopByUser();
                     }
                 }
+
+                @Override
+                public void onStartReplay(String flowId) {
+                    startReplayFromOverlay(flowId);
+                }
             });
         }
         overlay.show();
@@ -174,6 +179,9 @@ public final class UiProbeService extends AccessibilityService {
             recordingForeground.reset(packageOf(getRootInActiveWindow()));
         }
         ensureOverlay();
+        if (overlay != null) {
+            overlay.clearNotice();
+        }
         OpLog.info(this, resumeDraft != null ? "继续录制" : "开始录制");
         Feedback.toast(this, resumeDraft != null
                 ? "继续录制，切到目标应用操作" : "开始录制，切到目标应用操作");
@@ -187,6 +195,9 @@ public final class UiProbeService extends AccessibilityService {
             OpLog.warn(this, "录制结束但没有步骤，未保存");
             Feedback.toastLong(this, "没有录到步骤，未保存");
             return;
+        }
+        if (overlay != null) {
+            overlay.showNotice("录制结束，共 " + flow.steps.size() + " 步，请命名保存");
         }
         OpLog.info(this, "录制结束，共 " + flow.steps.size() + " 步，等待命名保存");
         Feedback.toast(this, "录制结束，共 " + flow.steps.size() + " 步，请命名保存");
@@ -216,6 +227,39 @@ public final class UiProbeService extends AccessibilityService {
     static boolean isReplaying() {
         return instance != null && instance.replayEngine != null
                 && instance.replayEngine.isRunning();
+    }
+
+    private void startReplayFromOverlay(String flowId) {
+        if (replayEngine != null && replayEngine.isRunning()) {
+            Feedback.toast(this, "已有回放进行中");
+            return;
+        }
+        if (RecordingSession.isRecording()) {
+            Feedback.toast(this, "录制进行中，先停止录制再回放");
+            return;
+        }
+        Flow target = null;
+        for (Flow flow : FlowStore.loadFlows(this)) {
+            if (flow.id.equals(flowId)) {
+                target = flow;
+                break;
+            }
+        }
+        if (target == null) {
+            Feedback.toastLong(this, "没有找到这条流程");
+            return;
+        }
+        List<FlowStep> steps = new ArrayList<>();
+        for (FlowStep step : target.steps) {
+            if (step.enabled) {
+                steps.add(step);
+            }
+        }
+        if (steps.isEmpty()) {
+            Feedback.toastLong(this, "这条流程没有启用的步骤");
+            return;
+        }
+        startReplayInternal(target.name, steps, new HashMap<>(), null);
     }
 
     /** 界面发起回放：steps 为已展开的启用步骤。 */
@@ -296,6 +340,9 @@ public final class UiProbeService extends AccessibilityService {
             Feedback.toast(this, "已跳过 " + cleaned + " 个无效或输入法步骤");
         }
         ensureOverlay();
+        if (overlay != null) {
+            overlay.clearNotice();
+        }
         replayScheduleTaskId = scheduleTaskId;
         replayEngine = new ReplayEngine(new ReplayEngine.Host() {
             @Override
@@ -393,6 +440,9 @@ public final class UiProbeService extends AccessibilityService {
                 OpLog.append(UiProbeService.this, allOk ? OpLog.INFO : OpLog.ERROR,
                         "回放「" + replayTitle + "」" + summary);
                 Feedback.toastLong(UiProbeService.this, summary);
+                if (overlay != null) {
+                    overlay.showNotice(summary);
+                }
                 if (replayScheduleTaskId != null) {
                     ScheduleTask marker = new ScheduleTask();
                     marker.id = replayScheduleTaskId;

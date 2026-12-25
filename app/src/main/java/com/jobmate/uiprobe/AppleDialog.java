@@ -272,7 +272,8 @@ final class AppleDialog {
         container.addView(grab, grabParams);
 
         MaxHeightScrollView scroll = new MaxHeightScrollView(a);
-        scroll.setMaxHeight((int) (a.getResources().getDisplayMetrics().heightPixels * 0.62f));
+        // 操作表尽量一次展示全部动作；屏幕较矮或动作很多时仍由 MaxHeightScrollView 滚动兜底。
+        scroll.setMaxHeight((int) (a.getResources().getDisplayMetrics().heightPixels * 0.88f));
         scroll.setVerticalScrollBarEnabled(false);
         LinearLayout inner = new LinearLayout(a);
         inner.setOrientation(LinearLayout.VERTICAL);

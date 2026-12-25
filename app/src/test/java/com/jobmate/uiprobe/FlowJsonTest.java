@@ -16,6 +16,7 @@ public class FlowJsonTest {
         flow.id = "flow-1";
         flow.name = "同步流程 \"测试\"";
         flow.targetPackage = "com.example.app";
+        flow.folderId = "folder-1";
         flow.createdAt = 1000L;
         flow.updatedAt = 2000L;
 
@@ -57,6 +58,7 @@ public class FlowJsonTest {
         assertEquals(original.id, parsed.id);
         assertEquals(original.name, parsed.name);
         assertEquals(original.targetPackage, parsed.targetPackage);
+        assertEquals(original.folderId, parsed.folderId);
         assertEquals(original.createdAt, parsed.createdAt);
         assertEquals(2, parsed.steps.size());
 
@@ -84,6 +86,25 @@ public class FlowJsonTest {
         List<Flow> parsed = FlowJson.flowsFromJson(FlowJson.flowsToJson(flows));
         assertEquals(2, parsed.size());
         assertEquals("同步流程 \"测试\"", parsed.get(1).name);
+    }
+
+    @Test
+    public void foldersRoundTripWithFlowMembership() {
+        Flow flow = sampleFlow();
+        FlowFolder folder = new FlowFolder();
+        folder.id = "folder-1";
+        folder.name = "登录模块";
+        folder.createdAt = 1000L;
+        folder.updatedAt = 2000L;
+
+        ArrayList<FlowFolder> folders = new ArrayList<>();
+        folders.add(folder);
+        List<FlowFolder> parsed = FlowJson.foldersFromJson(FlowJson.foldersToJson(folders));
+
+        assertEquals(1, parsed.size());
+        assertEquals("folder-1", parsed.get(0).id);
+        assertEquals("登录模块", parsed.get(0).name);
+        assertEquals("folder-1", flow.folderId);
     }
 
     @Test

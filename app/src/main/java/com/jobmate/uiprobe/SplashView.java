@@ -8,7 +8,6 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
-import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.RadialGradient;
 import android.graphics.RectF;
@@ -38,7 +37,6 @@ final class SplashView extends View {
     private final Listener listener;
     private final String title;
     private final String subtitle;
-    private final String skipText;
     private final Bitmap logo;
     private final Paint glowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint pinkGlowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -47,23 +45,14 @@ final class SplashView extends View {
     private final Paint logoPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final Paint titlePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint subtitlePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint trackPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint barPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint skipPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF orbitRect = new RectF();
     private final RectF logoRect = new RectF();
-    private final RectF barRect = new RectF();
-    private final RectF barFillRect = new RectF();
     private ValueAnimator animator;
     private float progress;
     private boolean started;
     private boolean finished;
     private float centerX;
     private float centerY;
-    private float barLeft;
-    private float barTop;
-    private float barWidth;
-    private float barHeight;
 
     SplashView(Context context, AppSettings.Palette palette, Listener listener) {
         super(context);
@@ -71,13 +60,12 @@ final class SplashView extends View {
         this.listener = listener;
         this.title = context.getString(R.string.app_name);
         this.subtitle = context.getString(R.string.splash_tagline);
-        this.skipText = context.getString(R.string.splash_skip);
         this.logo = BitmapFactory.decodeResource(getResources(), R.drawable.ic_brand_logo);
 
         setClickable(true);
         setFocusable(true);
         setBackgroundColor(palette.bg);
-        setContentDescription(skipText);
+        setContentDescription(context.getString(R.string.splash_skip));
         setOnClickListener(v -> skip());
         setUpPaint();
         post(this::startAnimation);
@@ -100,12 +88,6 @@ final class SplashView extends View {
         subtitlePaint.setTextSize(sp(12));
         subtitlePaint.setColor(palette.secondary);
 
-        skipPaint.setTextAlign(Paint.Align.CENTER);
-        skipPaint.setTextSize(sp(11));
-        skipPaint.setColor(palette.tertiary);
-
-        trackPaint.setColor(palette.fill);
-        barPaint.setStyle(Paint.Style.FILL);
     }
 
     private void startAnimation() {
@@ -185,13 +167,6 @@ final class SplashView extends View {
         pinkGlowPaint.setShader(new RadialGradient(w * 0.78f, h * 0.68f, w * 0.42f,
                 new int[]{alpha(PINK, palette.dark ? 0x1D : 0x18), alpha(PINK, 0)},
                 null, Shader.TileMode.CLAMP));
-        barWidth = dp(112);
-        barHeight = Math.max(dp(2), dp(3));
-        barLeft = centerX - barWidth / 2f;
-        barTop = h - dp(60);
-        barRect.set(barLeft, barTop, barLeft + barWidth, barTop + barHeight);
-        barPaint.setShader(new LinearGradient(barLeft, 0, barLeft + barWidth, 0,
-                new int[]{0xFF8CC4FF, palette.blue, PINK}, null, Shader.TileMode.CLAMP));
     }
 
     @Override
@@ -234,20 +209,6 @@ final class SplashView extends View {
         drawCentered(canvas, subtitle, subtitlePaint, centerX, subtitleTop,
                 reveal(progress, 0.16f, 0.31f));
 
-        float bottomIn = reveal(progress, 0.05f, 0.16f);
-        trackPaint.setAlpha((int) (bottomIn * 255f));
-        canvas.drawRoundRect(barRect, barHeight / 2f, barHeight / 2f, trackPaint);
-        float fill = clamp((progress - 0.07f) / 0.823f);
-        if (fill > 0f) {
-            barPaint.setAlpha((int) (bottomIn * 255f));
-            float right = barLeft + Math.max(barHeight, barWidth * fill);
-            barFillRect.set(barLeft, barTop, right, barTop + barHeight);
-            canvas.drawRoundRect(barFillRect,
-                    barHeight / 2f, barHeight / 2f, barPaint);
-        }
-
-        float hintIn = reveal(progress, 0.2f, 0.34f);
-        drawCentered(canvas, skipText, skipPaint, centerX, h - dp(37), hintIn);
     }
 
     private float drawCentered(Canvas canvas, String text, Paint paint,

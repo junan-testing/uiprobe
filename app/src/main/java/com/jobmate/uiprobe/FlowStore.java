@@ -17,6 +17,7 @@ import java.util.List;
  */
 final class FlowStore {
     private static final String FLOWS_FILE = "flows.json";
+    private static final String FOLDERS_FILE = "folders.json";
     private static final String DRAFT_FILE = "recording-draft.json";
     private static final String WORKFLOWS_FILE = "workflows.json";
     private static final String SCHEDULES_FILE = "schedules.json";
@@ -39,6 +40,23 @@ final class FlowStore {
 
     static boolean saveFlows(Context context, List<Flow> flows) {
         return write(new File(context.getFilesDir(), FLOWS_FILE), FlowJson.flowsToJson(flows));
+    }
+
+    static List<FlowFolder> loadFolders(Context context) {
+        String json = read(new File(context.getFilesDir(), FOLDERS_FILE));
+        if (json.isEmpty()) {
+            return new ArrayList<>();
+        }
+        try {
+            return FlowJson.foldersFromJson(json);
+        } catch (RuntimeException e) {
+            return new ArrayList<>();
+        }
+    }
+
+    static boolean saveFolders(Context context, List<FlowFolder> folders) {
+        return write(new File(context.getFilesDir(), FOLDERS_FILE),
+                FlowJson.foldersToJson(folders));
     }
 
     static Flow loadDraft(Context context) {

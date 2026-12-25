@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Iconsax Bulk 风格：文件夹主体为 40% 底，前片为实色。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24"
+    android:tint="#111827">
+    <path
+        android:fillColor="#111827"
+        android:fillAlpha=".4"
+        android:pathData="M 3 6.5 C 3 4.6 4.6 3 6.5 3 L 9 3 C 10 3 10.8 3.4 11.4 4.1 L 12.6 5.5 L 17.5 5.5 C 19.4 5.5 21 7.1 21 9 L 21 17.5 C 21 19.4 19.4 21 17.5 21 L 6.5 21 C 4.6 21 3 19.4 3 17.5 Z" />
+    <path
+        android:fillColor="#111827"
+        android:pathData="M 3 10 C 3 9.45 3.45 9 4 9 L 20 9 C 20.55 9 21 9.45 21 10 L 21 17.5 C 21 19.4 19.4 21 17.5 21 L 6.5 21 C 4.6 21 3 19.4 3 17.5 Z" />
+</vector>

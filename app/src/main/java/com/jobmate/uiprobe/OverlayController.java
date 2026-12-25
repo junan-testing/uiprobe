@@ -28,6 +28,7 @@ import android.widget.TextView;
 
 import java.text.SimpleDateFormat;
 import java.util.Date;
+import java.util.List;
 import java.util.Locale;
 
 /**
@@ -51,6 +52,8 @@ final class OverlayController implements RecordingSession.Listener {
         void onReplayPauseToggle();
 
         void onReplayStop();
+
+        void onStartReplay(String flowId);
     }
 
     private AppSettings.Palette palette() {
@@ -124,6 +127,11 @@ final class OverlayController implements RecordingSession.Listener {
     private boolean expanded;
     private boolean attached;
     private boolean probeModule = true;
+    private boolean replayModule;
+    private String selectedReplayFlowId = "";
+    private String statusNotice = "";
+    /** 面板展开后锁定左上角，切换选项卡只重建内容，不重新贴边定位。 */
+    private boolean panelPlaced;
     private ValueAnimator breathing;
 
     private boolean replaying;
@@ -290,6 +298,7 @@ final class OverlayController implements RecordingSession.Listener {
     /** 贴边半隐藏并收起面板；录制/回放/定时状态不受影响。 */
     private void dock() {
         expanded = false;
+        panelPlaced = false;
         docked = true;
         refresh();
         root.post(() -> {
@@ -315,12 +324,14 @@ final class OverlayController implements RecordingSession.Listener {
 
     private void expandPanel() {
         expanded = true;
+        panelPlaced = false;
         touchInteraction();
         refresh();
     }
 
     private void collapsePanel() {
         expanded = false;
+        panelPlaced = false;
         touchInteraction();
         refresh();
     }
@@ -353,6 +364,20 @@ final class OverlayController implements RecordingSession.Listener {
             touchInteraction();
             refresh();
         });
+    }
+
+    /** 录制/回放结束后在面板顶部显示结果；不自动弹出面板，重新展开或结束回放时可见。 */
+    void showNotice(String message) {
+        statusNotice = message == null ? "" : message.trim();
+        handler.post(this::refresh);
+    }
+
+    void clearNotice() {
+        if (statusNotice.isEmpty()) {
+            return;
+        }
+        statusNotice = "";
+        handler.post(this::refresh);
     }
 
     /** 回放失败提示：面板内重试/跳过/停止，不静默乱点。 */
@@ -570,23 +595,45 @@ final class OverlayController implements RecordingSession.Listener {
             tabs.setOrientation(LinearLayout.HORIZONTAL);
             tabs.setBackground(round(palette().fill, 12));
             tabs.setPadding(dp(3), dp(3), dp(3), dp(3));
-            Button probeTab = segmentButton("探查", probeModule);
+            Button probeTab = segmentButton("探查", probeModule && !replayModule);
             probeTab.setOnClickListener(v -> {
                 touchInteraction();
                 probeModule = true;
+                replayModule = false;
                 refresh();
             });
-            Button recordTab = segmentButton("录制", !probeModule);
+            Button recordTab = segmentButton("录制", !probeModule && !replayModule);
             recordTab.setOnClickListener(v -> {
                 touchInteraction();
                 probeModule = false;
+                replayModule = false;
+                refresh();
+            });
+            Button replayTab = segmentButton("回放", replayModule);
+            replayTab.setOnClickListener(v -> {
+                touchInteraction();
+                replayModule = true;
                 refresh();
             });
             tabs.addView(probeTab, new LinearLayout.LayoutParams(0, dp(38), 1f));
             LinearLayout.LayoutParams recordParams = new LinearLayout.LayoutParams(0, dp(38), 1f);
             recordParams.setMarginStart(dp(2));
             tabs.addView(recordTab, recordParams);
+            LinearLayout.LayoutParams replayParams = new LinearLayout.LayoutParams(0, dp(38), 1f);
+            replayParams.setMarginStart(dp(2));
+            tabs.addView(replayTab, replayParams);
             panel.addView(tabs);
+        }
+
+        if (!statusNotice.isEmpty()) {
+            TextView notice = text(statusNotice, 12, palette().accentText, true);
+            notice.setLineSpacing(0, 1.15f);
+            notice.setPadding(dp(10), dp(8), dp(10), dp(8));
+            notice.setBackground(round(palette().tonal, 10));
+            LinearLayout.LayoutParams noticeParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            noticeParams.topMargin = dp(10);
+            panel.addView(notice, noticeParams);
         }
 
         panelBody = new LinearLayout(context);
@@ -606,6 +653,8 @@ final class OverlayController implements RecordingSession.Listener {
 
         if (replaying) {
             buildReplayBody();
+        } else if (replayModule) {
+            buildReplayListBody();
         } else if (probeModule) {
             buildProbeBody();
             maybeShowBubbleTip();
@@ -627,6 +676,7 @@ final class OverlayController implements RecordingSession.Listener {
         int screenWidth = context.getResources().getDisplayMetrics().widthPixels;
         int screenHeight = context.getResources().getDisplayMetrics().heightPixels;
         if (!expanded) {
+            panelPlaced = false;
             panel.setVisibility(View.GONE);
             panelParams.width = 1;
             panelParams.height = 1;
@@ -663,21 +713,24 @@ final class OverlayController implements RecordingSession.Listener {
         int ballSize = dp(58);
         int ballX = params.x;
         int ballY = params.y;
-        int x = ballX + ballSize / 2 < screenWidth / 2
-                ? ballX : ballX + ballSize - panelWidth;
-        x = Math.max(margin, Math.min(x, Math.max(margin,
-                screenWidth - panelWidth - margin)));
+        if (!panelPlaced) {
+            int x = ballX + ballSize / 2 < screenWidth / 2
+                    ? ballX : ballX + ballSize - panelWidth;
+            x = Math.max(margin, Math.min(x, Math.max(margin,
+                    screenWidth - panelWidth - margin)));
 
-        int above = ballY - gap - panelHeight;
-        int below = ballY + ballSize + gap;
-        int y = above;
-        if (y < margin) {
-            y = below;
+            int above = ballY - gap - panelHeight;
+            int below = ballY + ballSize + gap;
+            int y = above;
+            if (y < margin) {
+                y = below;
+            }
+            int maxY = Math.max(margin, screenHeight - panelHeight - margin);
+            y = Math.max(margin, Math.min(y, maxY));
+            panelParams.x = x;
+            panelParams.y = y;
+            panelPlaced = true;
         }
-        int maxY = Math.max(margin, screenHeight - panelHeight - margin);
-        y = Math.max(margin, Math.min(y, maxY));
-        panelParams.x = x;
-        panelParams.y = y;
         updatePanelWindow();
     }
 
@@ -728,7 +781,10 @@ final class OverlayController implements RecordingSession.Listener {
         });
         Button open = actionButton("查看详情", R.drawable.ic_open, 14);
         styleGray(open, ink());
-        open.setOnClickListener(v -> callback.onOpenProbePage());
+        open.setOnClickListener(v -> {
+            callback.onOpenProbePage();
+            collapsePanel();
+        });
         row.addView(clear, new LinearLayout.LayoutParams(0, dp(44), 1f));
         LinearLayout.LayoutParams openParams = new LinearLayout.LayoutParams(0, dp(44), 1f);
         openParams.setMarginStart(dp(8));
@@ -846,6 +902,78 @@ final class OverlayController implements RecordingSession.Listener {
         panelBody.addView(withTop(row, 12));
     }
 
+    private void buildReplayListBody() {
+        List<Flow> flows = FlowStore.loadFlows(context);
+        boolean selectedExists = false;
+        for (Flow flow : flows) {
+            if (flow.id.equals(selectedReplayFlowId)) {
+                selectedExists = true;
+                break;
+            }
+        }
+        if (!selectedExists) {
+            selectedReplayFlowId = "";
+        }
+        panelBody.addView(text("点击选择流程，再点「开始回放」", 13, secondary(), false));
+        if (flows.isEmpty()) {
+            TextView empty = text("还没有流程。先到流程页录制一条，再回来回放。",
+                    13, secondary(), false);
+            empty.setLineSpacing(0, 1.2f);
+            empty.setPadding(dp(12), dp(10), dp(12), dp(10));
+            empty.setBackground(round(palette().fill, 12));
+            panelBody.addView(withTop(empty, 8));
+            return;
+        }
+        for (Flow flow : flows) {
+            boolean selected = flow.id.equals(selectedReplayFlowId);
+            int enabledCount = 0;
+            for (FlowStep step : flow.steps) {
+                if (step.enabled) {
+                    enabledCount++;
+                }
+            }
+            LinearLayout item = new LinearLayout(context);
+            item.setOrientation(LinearLayout.VERTICAL);
+            item.setPadding(dp(12), dp(9), dp(12), dp(9));
+            item.setBackground(pressable(selected ? palette().tonal : palette().fill, 12, 0xA6));
+            item.setClickable(true);
+            item.setContentDescription("回放流程「" + flow.name + "」"
+                    + (selected ? "，已选中" : ""));
+            item.addView(text(flow.name, 15, ink(), true));
+            String meta = enabledCount + " 步"
+                    + (flow.targetPackage.isEmpty() ? " · 未指定应用" : " · " + flow.targetPackage);
+            if (selected) {
+                meta += " · 已选择";
+            }
+            item.addView(withTop(text(meta, 12, secondary(), false), 2));
+            item.setOnClickListener(v -> {
+                touchInteraction();
+                selectedReplayFlowId = flow.id;
+                statusNotice = "";
+                refresh();
+            });
+            panelBody.addView(withTop(item, 8));
+        }
+        boolean selected = !selectedReplayFlowId.isEmpty();
+        Button start = actionButton(selected ? "开始回放" : "请先选择流程",
+                R.drawable.ic_play, 16);
+        if (selected) {
+            stylePrimary(start);
+        } else {
+            styleGray(start, secondary());
+        }
+        start.setOnClickListener(v -> {
+            touchInteraction();
+            if (selectedReplayFlowId.isEmpty()) {
+                Feedback.toast(context, "请先选择一个流程");
+                return;
+            }
+            statusNotice = "";
+            callback.onStartReplay(selectedReplayFlowId);
+        });
+        panelBody.addView(withTop(start, 12));
+    }
+
     /** 首次展开的一次性气泡提示（反馈 9）。 */
     private void maybeShowBubbleTip() {
         SharedPreferences prefs = context.getSharedPreferences("uiprobe", Context.MODE_PRIVATE);
@@ -873,6 +1001,7 @@ final class OverlayController implements RecordingSession.Listener {
         }
         if (RecordingSession.isRecording() && !replaying) {
             probeModule = false;
+            replayModule = false;
         }
         rebuildPanel();
         refreshBall();
@@ -1047,6 +1176,7 @@ final class OverlayController implements RecordingSession.Listener {
         params.x = OverlayLogic.clampX(screenWidth, viewWidth, params.x, margin);
         updateLayout();
         if (expanded) {
+            panelPlaced = false;
             syncPanelWindow();
         }
     }

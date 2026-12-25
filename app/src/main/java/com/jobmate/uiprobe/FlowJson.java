@@ -41,6 +41,7 @@ final class FlowJson {
         appendString(out, "id", flow.id).append(',');
         appendString(out, "name", flow.name).append(',');
         appendString(out, "targetPackage", flow.targetPackage).append(',');
+        appendString(out, "folderId", flow.folderId).append(',');
         out.append("\"createdAt\":").append(flow.createdAt).append(',');
         out.append("\"updatedAt\":").append(flow.updatedAt).append(',');
         out.append("\"steps\":[");
@@ -184,6 +185,7 @@ final class FlowJson {
         flow.id = string(map, "id");
         flow.name = string(map, "name");
         flow.targetPackage = string(map, "targetPackage");
+        flow.folderId = string(map, "folderId");
         flow.createdAt = number(map, "createdAt");
         flow.updatedAt = number(map, "updatedAt");
         Object steps = map.get("steps");
@@ -336,6 +338,52 @@ final class FlowJson {
                         }
                     }
                     result.add(w);
+                }
+            }
+        }
+        return result;
+    }
+
+    // ---------- 流程文件夹 ----------
+
+    static String foldersToJson(List<FlowFolder> folders) {
+        StringBuilder out = new StringBuilder();
+        out.append("{\"version\":").append(FORMAT_VERSION).append(",\"folders\":[");
+        for (int i = 0; i < folders.size(); i++) {
+            if (i > 0) {
+                out.append(',');
+            }
+            FlowFolder f = folders.get(i);
+            out.append('{');
+            appendString(out, "id", f.id).append(',');
+            appendString(out, "name", f.name).append(',');
+            out.append("\"createdAt\":").append(f.createdAt).append(',');
+            out.append("\"updatedAt\":").append(f.updatedAt);
+            out.append('}');
+        }
+        out.append("]}");
+        return out.toString();
+    }
+
+    static List<FlowFolder> foldersFromJson(String json) {
+        ArrayList<FlowFolder> result = new ArrayList<>();
+        Object root = new Parser(json).parseValue();
+        if (root instanceof Map) {
+            Object list = ((Map<?, ?>) root).get("folders");
+            if (list instanceof List) {
+                for (Object item : (List<?>) list) {
+                    if (!(item instanceof Map)) {
+                        continue;
+                    }
+                    Map<?, ?> map = (Map<?, ?>) item;
+                    FlowFolder folder = new FlowFolder();
+                    folder.id = string(map, "id");
+                    folder.name = string(map, "name");
+                    folder.createdAt = number(map, "createdAt");
+                    folder.updatedAt = number(map, "updatedAt");
+                    if (!folder.id.isEmpty()) {
+                        result.add(folder);
+                    }
                 }
             }
         }

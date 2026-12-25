@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Iconsax Bulk 风格：托盘为 40% 底，箭头为实色。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24"
+    android:tint="#111827">
+    <path
+        android:fillColor="#111827"
+        android:fillAlpha=".4"
+        android:pathData="M 4 14 L 4 17 C 4 19.2 5.8 21 8 21 L 16 21 C 18.2 21 20 19.2 20 17 L 20 14 C 20 13.45 19.55 13 19 13 C 18.45 13 18 13.45 18 14 L 18 17 C 18 18.1 17.1 19 16 19 L 8 19 C 6.9 19 6 18.1 6 17 L 6 14 C 6 13.45 5.55 13 5 13 C 4.45 13 4 13.45 4 14 Z" />
+    <path
+        android:fillColor="#111827"
+        android:pathData="M 11.3 3.3 C 11.7 2.9 12.3 2.9 12.7 3.3 L 16.2 6.8 C 16.6 7.2 16.6 7.8 16.2 8.2 C 15.8 8.6 15.2 8.6 14.8 8.2 L 13 6.4 L 13 13 C 13 13.55 12.55 14 12 14 C 11.45 14 11 13.55 11 13 L 11 6.4 L 9.2 8.2 C 8.8 8.6 8.2 8.6 7.8 8.2 C 7.4 7.8 7.4 7.2 7.8 6.8 L 11.3 3.3 Z" />
+</vector>

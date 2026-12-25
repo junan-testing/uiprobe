@@ -1,6 +1,7 @@
 package com.jobmate.uiprobe;
 
 import android.content.Intent;
+import android.content.ClipData;
 import android.content.res.ColorStateList;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -8,6 +9,7 @@ import android.net.Uri;
 import android.provider.Settings;
 import android.text.TextUtils;
 import android.view.Gravity;
+import android.view.DragEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
@@ -22,6 +24,9 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.Set;
 import java.util.Locale;
 import java.util.UUID;
 
@@ -31,11 +36,13 @@ import java.util.UUID;
  */
 final class FlowPage {
     final MainActivity a;
+    final ArrayList<FlowFolder> folders = new ArrayList<>();
+    String openFolderId = "";
     View flowRoot;
     boolean codeExportOpen;
 
     boolean isSubpage() {
-        return a.openFlow != null;
+        return a.openFlow != null || !openFolderId.isEmpty();
     }
 
     FlowPage(MainActivity activity) {
@@ -45,6 +52,21 @@ final class FlowPage {
     void rebuildFlowView() {
         a.flows.clear();
         a.flows.addAll(FlowStore.loadFlows(a));
+        folders.clear();
+        folders.addAll(FlowStore.loadFolders(a));
+        if (!openFolderId.isEmpty() && findFolder(openFolderId) == null) {
+            openFolderId = "";
+        }
+        boolean changed = false;
+        for (Flow flow : a.flows) {
+            if (!flow.folderId.isEmpty() && findFolder(flow.folderId) == null) {
+                flow.folderId = "";
+                changed = true;
+            }
+        }
+        if (changed) {
+            FlowStore.saveFlows(a, a.flows);
+        }
         if (a.openFlow != null) {
             Flow refreshed = null;
             for (Flow flow : a.flows) {
@@ -105,6 +127,9 @@ final class FlowPage {
     }
 
     View buildFlowList() {
+        if (!openFolderId.isEmpty()) {
+            return buildFolderView();
+        }
         LinearLayout page = new LinearLayout(a);
         page.setOrientation(LinearLayout.VERTICAL);
 
@@ -172,67 +197,49 @@ final class FlowPage {
             page.addView(a.ui.withTop(banner, 12));
         }
 
-        if (a.flows.isEmpty()) {
+        ArrayList<Flow> rootFlows = new ArrayList<>();
+        for (Flow flow : a.flows) {
+            if (flow.folderId == null || flow.folderId.isEmpty()) {
+                rootFlows.add(flow);
+            }
+        }
+
+        // 文件夹始终固定在所有流程卡片上方。
+        LinearLayout folderHead = a.ui.row();
+        TextView folderTitle = a.ui.text("文件夹", 17, R.color.ui_text, a.WEIGHT_BOLD);
+        folderHead.addView(folderTitle, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        Button newFolder = smallPill("新建文件夹", false, R.drawable.ic_folder);
+        newFolder.setOnClickListener(v -> createFolder());
+        folderHead.addView(newFolder);
+        page.addView(a.ui.withTop(folderHead, 18));
+        if (folders.isEmpty()) {
+            TextView none = a.ui.text("还没有文件夹。新建后，长按流程卡拖拽手柄，拖到文件夹卡片上即可归入。",
+                    12, R.color.ui_tertiary, a.WEIGHT_REGULAR);
+            none.setLineSpacing(0, 1.2f);
+            page.addView(a.ui.withTop(none, 6));
+        } else {
+            for (FlowFolder folder : folders) {
+                page.addView(buildFolderCard(folder));
+            }
+        }
+
+        if (rootFlows.isEmpty()) {
             LinearLayout empty = a.ui.card();
-            TextView emptyText = a.ui.text("还没有流程\n点「开始录制」，切到目标应用操作，"
-                    + "悬浮球点停止后命名保存。", 14, R.color.ui_secondary, a.WEIGHT_REGULAR);
+            String message = a.flows.isEmpty()
+                    ? "还没有流程\n点「开始录制」，切到目标应用操作，悬浮球点停止后命名保存。"
+                    : "流程页面暂时没有流程\n文件夹里的流程点进去查看，或从文件夹菜单移出。";
+            TextView emptyText = a.ui.text(message, 14, R.color.ui_secondary, a.WEIGHT_REGULAR);
             emptyText.setGravity(Gravity.CENTER);
             emptyText.setLineSpacing(0, 1.25f);
             emptyText.setPadding(0, a.ui.dp(12), 0, a.ui.dp(12));
             empty.addView(emptyText);
             page.addView(a.ui.withTop(empty, 14));
-        }
-
-        for (Flow flow : a.flows) {
-            LinearLayout item = a.ui.card();
-            LinearLayout titleRow = a.ui.row();
-            titleRow.setGravity(Gravity.TOP);
-            LinearLayout main = new LinearLayout(a);
-            main.setOrientation(LinearLayout.VERTICAL);
-            TextView flowTitle = a.ui.text(flow.name, 17, R.color.ui_text, a.WEIGHT_BOLD);
-            flowTitle.setLetterSpacing(-0.01f);
-            flowTitle.setSingleLine(true);
-            flowTitle.setEllipsize(TextUtils.TruncateAt.END);
-            main.addView(flowTitle);
-            String meta = flow.steps.size() + " 步 · "
-                    + (flow.targetPackage.isEmpty() ? "未指定应用" : flow.targetPackage)
-                    + " · " + a.formatTime(flow.updatedAt);
-            TextView metaView = a.ui.text(meta, 13, R.color.ui_secondary, a.WEIGHT_REGULAR);
-            metaView.setSingleLine(true);
-            metaView.setEllipsize(TextUtils.TruncateAt.END);
-            main.addView(a.ui.withTop(metaView, 2));
-            titleRow.addView(main, new LinearLayout.LayoutParams(
-                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            titleRow.addView(a.moreButton("流程「" + flow.name + "」的更多操作",
-                    v -> showFlowMenu(flow)));
-            item.addView(titleRow);
-
-            LinearLayout flowActions = a.ui.row();
-            Button flowReplay = smallPill("回放", false, R.drawable.ic_play);
-            flowReplay.setOnClickListener(v -> a.startReplay(flow.name, a.enabledSteps(flow)));
-            flowActions.addView(flowReplay, new LinearLayout.LayoutParams(0, a.ui.dp(44), 1f));
-            Button flowSchedule = smallPill("定时", false, R.drawable.ic_clock);
-            flowSchedule.setOnClickListener(v ->
-                    a.showScheduleDialog(ScheduleTask.TARGET_FLOW, flow.id, flow.name));
-            LinearLayout.LayoutParams scheduleParams =
-                    new LinearLayout.LayoutParams(0, a.ui.dp(44), 1f);
-            scheduleParams.setMarginStart(a.ui.dp(8));
-            flowActions.addView(flowSchedule, scheduleParams);
-            item.addView(a.ui.withTop(flowActions, 12));
-            item.setOnClickListener(v -> {
-                a.openFlow = flow;
-                codeExportOpen = false;
-                a.history.clear();
-                rebuildFlowView();
-            });
-            item.setOnLongClickListener(v -> {
-                showFlowMenu(flow);
-                return true;
-            });
-            page.addView(a.ui.withTop(item, 12));
-        }
-        if (!a.flows.isEmpty()) {
-            TextView foot = a.ui.text("流程保存在本机 · 长按卡片可打开更多操作",
+        } else {
+            for (Flow flow : rootFlows) {
+                page.addView(buildFlowCard(flow, !folders.isEmpty()));
+            }
+            TextView foot = a.ui.text("流程保存在本机 · 长按卡片更多操作 · 拖拽手柄放入文件夹",
                     12, R.color.ui_tertiary, a.WEIGHT_REGULAR);
             foot.setGravity(Gravity.CENTER);
             page.addView(a.ui.withTop(foot, 16));
@@ -240,13 +247,326 @@ final class FlowPage {
         return scrollPage(page);
     }
 
+    View buildFolderCard(FlowFolder folder) {
+        LinearLayout item = a.ui.card();
+        LinearLayout row = a.ui.row();
+        ImageView icon = new ImageView(a);
+        icon.setImageResource(R.drawable.ic_folder);
+        icon.setColorFilter(a.palette.accent);
+        row.addView(icon, new LinearLayout.LayoutParams(a.ui.dp(30), a.ui.dp(30)));
+
+        LinearLayout main = new LinearLayout(a);
+        main.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams mainParams = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        mainParams.setMarginStart(a.ui.dp(10));
+        TextView name = a.ui.text(folder.name, 17, R.color.ui_text, a.WEIGHT_BOLD);
+        name.setSingleLine(true);
+        name.setEllipsize(TextUtils.TruncateAt.END);
+        main.addView(name);
+        main.addView(a.ui.withTop(a.ui.text(
+                countFolderFlows(folder.id) + " 个流程 · 点击查看", 13,
+                R.color.ui_secondary, a.WEIGHT_REGULAR), 2));
+        row.addView(main, mainParams);
+        row.addView(a.moreButton("文件夹「" + folder.name + "」的更多操作",
+                v -> showFolderMenu(folder)));
+        item.addView(row);
+        item.setOnClickListener(v -> openFolder(folder));
+        item.setOnDragListener((v, event) -> handleFolderDrag(v, folder, event));
+        return a.ui.withTop(item, 10);
+    }
+
+    View buildFolderView() {
+        FlowFolder folder = findFolder(openFolderId);
+        if (folder == null) {
+            openFolderId = "";
+            return buildFlowList();
+        }
+        LinearLayout page = new LinearLayout(a);
+        page.setOrientation(LinearLayout.VERTICAL);
+
+        LinearLayout nav = a.ui.row();
+        ImageView back = new ImageView(a);
+        back.setImageResource(R.drawable.ic_back);
+        back.setColorFilter(a.palette.accent);
+        back.setPadding(a.ui.dp(8), a.ui.dp(8), a.ui.dp(8), a.ui.dp(8));
+        back.setContentDescription("返回流程列表");
+        back.setOnClickListener(v -> {
+            openFolderId = "";
+            rebuildFlowView();
+        });
+        LinearLayout.LayoutParams backParams = new LinearLayout.LayoutParams(
+                a.ui.dp(40), a.ui.dp(40));
+        backParams.setMarginStart(-a.ui.dp(8));
+        nav.addView(back, backParams);
+        TextView title = a.ui.text(folder.name, 22, R.color.ui_text, a.WEIGHT_MEDIUM);
+        title.setLetterSpacing(-0.01f);
+        title.setSingleLine(true);
+        title.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        titleParams.setMarginStart(a.ui.dp(2));
+        nav.addView(title, titleParams);
+        nav.addView(a.moreButton("文件夹「" + folder.name + "」的更多操作",
+                v -> showFolderMenu(folder)));
+        page.addView(nav);
+        page.addView(a.ui.withTop(a.ui.text(
+                countFolderFlows(folder.id) + " 个流程", 14, R.color.ui_secondary,
+                a.WEIGHT_REGULAR), 4));
+
+        Button batch = smallPill("批量导出", true, R.drawable.ic_download);
+        batch.setOnClickListener(v -> exportFolder(folder));
+        LinearLayout actions = a.ui.row();
+        actions.addView(batch);
+        page.addView(a.ui.withTop(actions, 12));
+
+        ArrayList<Flow> contents = new ArrayList<>();
+        for (Flow flow : a.flows) {
+            if (folder.id.equals(flow.folderId)) {
+                contents.add(flow);
+            }
+        }
+        if (contents.isEmpty()) {
+            LinearLayout empty = a.ui.card();
+            TextView emptyText = a.ui.text("这个文件夹还没有流程\n回到流程页，把流程拖到文件夹上，或在流程更多操作里选「移动到文件夹」。",
+                    14, R.color.ui_secondary, a.WEIGHT_REGULAR);
+            emptyText.setGravity(Gravity.CENTER);
+            emptyText.setLineSpacing(0, 1.25f);
+            emptyText.setPadding(0, a.ui.dp(12), 0, a.ui.dp(12));
+            empty.addView(emptyText);
+            page.addView(a.ui.withTop(empty, 14));
+        } else {
+            for (Flow flow : contents) {
+                page.addView(buildFlowCard(flow, false));
+            }
+        }
+        return scrollPage(page);
+    }
+
+    View buildFlowCard(Flow flow, boolean draggable) {
+        LinearLayout item = a.ui.card();
+        LinearLayout titleRow = a.ui.row();
+        titleRow.setGravity(Gravity.TOP);
+        LinearLayout main = new LinearLayout(a);
+        main.setOrientation(LinearLayout.VERTICAL);
+        TextView flowTitle = a.ui.text(flow.name, 17, R.color.ui_text, a.WEIGHT_BOLD);
+        flowTitle.setLetterSpacing(-0.01f);
+        flowTitle.setSingleLine(true);
+        flowTitle.setEllipsize(TextUtils.TruncateAt.END);
+        main.addView(flowTitle);
+        String meta = flow.steps.size() + " 步 · "
+                + (flow.targetPackage.isEmpty() ? "未指定应用" : flow.targetPackage)
+                + " · " + a.formatTime(flow.updatedAt);
+        TextView metaView = a.ui.text(meta, 13, R.color.ui_secondary, a.WEIGHT_REGULAR);
+        metaView.setSingleLine(true);
+        metaView.setEllipsize(TextUtils.TruncateAt.END);
+        main.addView(a.ui.withTop(metaView, 2));
+        titleRow.addView(main, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        titleRow.addView(a.moreButton("流程「" + flow.name + "」的更多操作",
+                v -> showFlowMenu(flow)));
+        if (draggable) {
+            ImageView handle = new ImageView(a);
+            handle.setImageResource(R.drawable.ic_drag);
+            handle.setColorFilter(a.palette.tertiary);
+            handle.setPadding(a.ui.dp(10), a.ui.dp(10), a.ui.dp(10), a.ui.dp(10));
+            handle.setBackground(a.ui.pressable(a.palette.fill, 12, 0xA6));
+            handle.setContentDescription("长按拖动流程「" + flow.name + "」到文件夹");
+            handle.setOnLongClickListener(v -> {
+                ClipData data = ClipData.newPlainText("flowId", flow.id);
+                handle.startDragAndDrop(data, new View.DragShadowBuilder(handle), null, 0);
+                return true;
+            });
+            LinearLayout.LayoutParams dragParams =
+                    new LinearLayout.LayoutParams(a.ui.dp(40), a.ui.dp(40));
+            dragParams.setMarginStart(a.ui.dp(4));
+            titleRow.addView(handle, dragParams);
+        }
+        item.addView(titleRow);
+
+        LinearLayout flowActions = a.ui.row();
+        Button flowReplay = smallPill("回放", false, R.drawable.ic_play);
+        flowReplay.setOnClickListener(v -> a.startReplay(flow.name, a.enabledSteps(flow)));
+        flowActions.addView(flowReplay, new LinearLayout.LayoutParams(0, a.ui.dp(44), 1f));
+        Button flowSchedule = smallPill("定时", false, R.drawable.ic_clock);
+        flowSchedule.setOnClickListener(v ->
+                a.showScheduleDialog(ScheduleTask.TARGET_FLOW, flow.id, flow.name));
+        LinearLayout.LayoutParams scheduleParams =
+                new LinearLayout.LayoutParams(0, a.ui.dp(44), 1f);
+        scheduleParams.setMarginStart(a.ui.dp(8));
+        flowActions.addView(flowSchedule, scheduleParams);
+        item.addView(a.ui.withTop(flowActions, 12));
+        item.setOnClickListener(v -> {
+            a.openFlow = flow;
+            codeExportOpen = false;
+            a.history.clear();
+            rebuildFlowView();
+        });
+        item.setOnLongClickListener(v -> {
+            showFlowMenu(flow);
+            return true;
+        });
+        return a.ui.withTop(item, 12);
+    }
+
+    boolean handleFolderDrag(View target, FlowFolder folder, DragEvent event) {
+        switch (event.getAction()) {
+            case DragEvent.ACTION_DRAG_STARTED:
+                return true;
+            case DragEvent.ACTION_DRAG_ENTERED:
+                target.setAlpha(0.62f);
+                return true;
+            case DragEvent.ACTION_DRAG_EXITED:
+                target.setAlpha(1f);
+                return true;
+            case DragEvent.ACTION_DRAG_ENDED:
+                target.setAlpha(1f);
+                return true;
+            case DragEvent.ACTION_DRAG_LOCATION:
+                return true;
+            case DragEvent.ACTION_DROP:
+                target.setAlpha(1f);
+                if (event.getClipData() == null || event.getClipData().getItemCount() == 0) {
+                    return true;
+                }
+                CharSequence id = event.getClipData().getItemAt(0).getText();
+                if (id == null) {
+                    return true;
+                }
+                for (Flow flow : a.flows) {
+                    if (flow.id.equals(id.toString()) && !folder.id.equals(flow.folderId)) {
+                        flow.folderId = folder.id;
+                        flow.touch();
+                        saveFlows();
+                        a.ui.toast("已移入文件夹「" + folder.name + "」");
+                        rebuildFlowView();
+                        return true;
+                    }
+                }
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    void openFolder(FlowFolder folder) {
+        openFolderId = folder.id;
+        a.openFlow = null;
+        codeExportOpen = false;
+        rebuildFlowView();
+    }
+
+    FlowFolder findFolder(String id) {
+        for (FlowFolder folder : folders) {
+            if (folder.id.equals(id)) {
+                return folder;
+            }
+        }
+        return null;
+    }
+
+    int countFolderFlows(String folderId) {
+        int count = 0;
+        for (Flow flow : a.flows) {
+            if (folderId.equals(flow.folderId)) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    void createFolder() {
+        a.promptText("新建文件夹", "文件夹名", value -> {
+            String name = value == null ? "" : value.trim();
+            if (name.isEmpty()) {
+                a.ui.toast("文件夹名不能为空");
+                return;
+            }
+            FlowFolder folder = new FlowFolder();
+            folder.id = UUID.randomUUID().toString();
+            folder.name = name;
+            folder.createdAt = System.currentTimeMillis();
+            folder.updatedAt = folder.createdAt;
+            folders.add(0, folder);
+            FlowStore.saveFolders(a, folders);
+            a.ui.toast("已新建文件夹「" + name + "」");
+            rebuildFlowView();
+        });
+    }
+
+    void showFolderMenu(FlowFolder folder) {
+        String[] labels = {"批量导出", "重命名", "删除"};
+        int[] icons = {R.drawable.ic_download, R.drawable.ic_edit, R.drawable.ic_clear};
+        a.showMoreMenu(folder.name, labels, icons, 2, which -> {
+            if (which == 0) {
+                exportFolder(folder);
+            } else if (which == 1) {
+                a.promptText("重命名文件夹", folder.name, value -> {
+                    String name = value == null ? "" : value.trim();
+                    if (name.isEmpty()) {
+                        a.ui.toast("文件夹名不能为空");
+                        return;
+                    }
+                    folder.name = name;
+                    folder.touch();
+                    FlowStore.saveFolders(a, folders);
+                    a.ui.toast("已重命名文件夹「" + name + "」");
+                    rebuildFlowView();
+                });
+            } else {
+                AppleDialog.confirm(a, "删除文件夹？",
+                        "「" + folder.name + "」中的流程会移回流程页面，不会删除流程本身。",
+                        "取消", "删除", true, () -> {
+                            for (Flow flow : a.flows) {
+                                if (folder.id.equals(flow.folderId)) {
+                                    flow.folderId = "";
+                                    flow.touch();
+                                }
+                            }
+                            folders.remove(folder);
+                            FlowStore.saveFlows(a, a.flows);
+                            FlowStore.saveFolders(a, folders);
+                            if (folder.id.equals(openFolderId)) {
+                                openFolderId = "";
+                            }
+                            a.ui.toast("已删除文件夹，流程已移回流程页面");
+                            rebuildFlowView();
+                        });
+            }
+        });
+    }
+
+    void showMoveFlowToFolder(Flow flow) {
+        String[] labels = new String[folders.size() + 1];
+        int[] icons = new int[labels.length];
+        labels[0] = "流程页面";
+        icons[0] = R.drawable.ic_folder;
+        for (int i = 0; i < folders.size(); i++) {
+            labels[i + 1] = folders.get(i).name;
+            icons[i + 1] = R.drawable.ic_folder;
+        }
+        a.showActionSheet("移动到文件夹", labels, icons, -1, index -> {
+            String folderId = index == 0 ? "" : folders.get(index - 1).id;
+            if (folderId.equals(flow.folderId)) {
+                a.ui.toast("流程已在该位置");
+                return;
+            }
+            flow.folderId = folderId;
+            flow.touch();
+            saveFlows();
+            a.ui.toast(index == 0 ? "已移回流程页面"
+                    : "已移入文件夹「" + folders.get(index - 1).name + "」");
+            rebuildFlowView();
+        });
+    }
+
     void showFlowMenu(Flow flow) {
-        String[] labels = {"回放", "设定时任务", "重命名", "复制", "导出 JSON",
-                "导出自动化代码", "删除"};
+        String[] labels = {"回放", "设定时任务", "重命名", "复制", "移动到文件夹",
+                "导出 JSON", "导出自动化代码", "删除"};
         int[] icons = {R.drawable.ic_play, R.drawable.ic_clock, R.drawable.ic_edit,
-                R.drawable.ic_copy, R.drawable.ic_share, R.drawable.ic_open,
+                R.drawable.ic_copy, R.drawable.ic_folder, R.drawable.ic_share, R.drawable.ic_open,
                 R.drawable.ic_clear};
-        a.showMoreMenu(flow.name, labels, icons, 6, which -> {
+        a.showMoreMenu(flow.name, labels, icons, 7, which -> {
             switch (which) {
                 case 0:
                     a.startReplay(flow.name, a.enabledSteps(flow));
@@ -278,9 +598,12 @@ final class FlowPage {
                     break;
                 }
                 case 4:
-                    exportFlow(flow);
+                    showMoveFlowToFolder(flow);
                     break;
                 case 5:
+                    exportFlow(flow);
+                    break;
+                case 6:
                     openCodeExport(flow);
                     break;
                 default:
@@ -301,7 +624,7 @@ final class FlowPage {
                 names.append("「").append(workflow.name).append("」");
             }
             AppleDialog.message(a, "不能删除这个流程",
-                    "它被工作流 " + names + " 引用。先到工作流里移除引用，再删除。");
+                    "它被编排 " + names + " 引用。先到编排里移除引用，再删除。");
             return;
         }
         AppleDialog.confirm(a, "删除流程？",
@@ -445,10 +768,9 @@ final class FlowPage {
                 a.WEIGHT_REGULAR), 4));
 
         LinearLayout actions = a.ui.row();
-        Button copyAll = smallPill("复制全部", true, R.drawable.ic_copy);
-        copyAll.setOnClickListener(v -> a.probePage.copy(
-                "自动化代码导出", bundle.allText()));
-        actions.addView(copyAll);
+        Button downloadAll = smallPill("下载全部", true, R.drawable.ic_download);
+        downloadAll.setOnClickListener(v -> downloadFlowCode(flow, bundle));
+        actions.addView(downloadAll);
         Button share = smallPill("分享文本", false, R.drawable.ic_share);
         share.setOnClickListener(v -> shareExportBundle(flow, bundle));
         LinearLayout.LayoutParams shareParams = new LinearLayout.LayoutParams(
@@ -519,6 +841,98 @@ final class FlowPage {
             page.addView(a.ui.withTop(warnCard, 8));
         }
         return scrollPage(page);
+    }
+
+    private void downloadFlowCode(Flow flow, PageObjectExporter.Bundle bundle) {
+        LinkedHashMap<String, String> files = new LinkedHashMap<>();
+        files.put("pages/" + bundle.pageFileName, bundle.pageCode);
+        files.put("testcases/" + bundle.testFileName, bundle.testCode);
+        String saved = CodeDownloader.saveFiles(a, "UiProbe/" + bundle.slug, files);
+        if (saved == null) {
+            a.ui.toastLong("下载失败，请检查存储空间后重试");
+            return;
+        }
+        a.ui.toastLong("已下载 2 个 Python 文件到 " + saved + "（未压缩）");
+        OpLog.info(a, "下载自动化代码「" + flow.name + "」2 个文件");
+    }
+
+    void exportFolder(FlowFolder folder) {
+        ArrayList<Flow> contents = new ArrayList<>();
+        for (Flow flow : a.flows) {
+            if (folder.id.equals(flow.folderId)) {
+                contents.add(flow);
+            }
+        }
+        if (contents.isEmpty()) {
+            a.ui.toast("这个文件夹还没有流程，无法批量导出");
+            return;
+        }
+        DisplayMetrics metrics = a.getResources().getDisplayMetrics();
+        LinkedHashMap<String, String> files = new LinkedHashMap<>();
+        Set<String> usedSlugs = new HashSet<>();
+        StringBuilder guide = new StringBuilder();
+        guide.append("# 批量导出说明\n\n")
+                .append("- 文件夹：").append(folder.name).append("\n")
+                .append("- 流程数量：").append(contents.size()).append("\n")
+                .append("- 导出形式：未压缩，直接生成 `pages/`、`testcases/` 和本说明文档\n")
+                .append("- 导出位置：`Download/UiProbe/").append(EnglishName.slug(folder.name, folder.id))
+                .append("/`（Android 10 及以上；Android 9 及以下保存到应用专属下载目录，路径见导出提示）\n\n")
+                .append("## 流程与文件对应\n\n")
+                .append("| 原流程名 | 页面对象 | 用例文件 | 类名 | 目标应用 |\n")
+                .append("| --- | --- | --- | --- | --- |\n");
+
+        StringBuilder detail = new StringBuilder();
+        for (Flow flow : contents) {
+            String base = PageObjectExporter.slug(flow);
+            String slug = base;
+            int suffix = 2;
+            while (!usedSlugs.add(slug)) {
+                slug = base + "_" + suffix++;
+            }
+            PageObjectExporter.Bundle bundle = PageObjectExporter.exportWithSlug(
+                    flow, resolveAppActivity(flow.targetPackage),
+                    metrics.widthPixels, metrics.heightPixels, slug);
+            files.put("pages/" + bundle.pageFileName, bundle.pageCode);
+            files.put("testcases/" + bundle.testFileName, bundle.testCode);
+            guide.append("| ").append(flow.name)
+                    .append(" | pages/").append(bundle.pageFileName)
+                    .append(" | testcases/").append(bundle.testFileName)
+                    .append(" | ").append(bundle.className)
+                    .append(" | ").append(flow.targetPackage.isEmpty() ? "未指定" : flow.targetPackage)
+                    .append(" |\n");
+            detail.append("\n### ").append(flow.name).append("\n\n")
+                    .append("- 页面对象：`pages/").append(bundle.pageFileName).append("`\n")
+                    .append("- 用例：`testcases/").append(bundle.testFileName).append("`\n")
+                    .append("- 目标应用：`").append(flow.targetPackage.isEmpty()
+                            ? "未指定" : flow.targetPackage).append("`\n")
+                    .append("- 配置片段：\n\n```ini\n")
+                    .append(bundle.configSnippet.trim()).append("\n```\n");
+            if (!bundle.warnings.isEmpty()) {
+                detail.append("- 待补全：");
+                for (String warning : bundle.warnings) {
+                    detail.append("\n  - ").append(warning);
+                }
+                detail.append("\n");
+            }
+        }
+        guide.append("\n## 需要改的配置\n\n")
+                .append("1. 将 `pages/` 和 `testcases/` 复制到 appium-po-framework 项目对应目录。\n")
+                .append("2. 在 `config/environment.ini` 中设置设备、App 包名、Activity 和等待时间。\n")
+                .append("3. 本批流程使用的配置片段见下方；同一应用只需保留一份配置。\n\n")
+                .append("## 每个文件的说明\n")
+                .append(detail);
+        files.put("README.md", guide.toString());
+
+        String saved = CodeDownloader.saveFiles(a,
+                "UiProbe/" + EnglishName.slug(folder.name, folder.id), files);
+        if (saved == null) {
+            a.ui.toastLong("批量导出失败，请检查存储空间后重试");
+            return;
+        }
+        int pyCount = contents.size() * 2;
+        a.ui.toastLong("已批量导出 " + contents.size() + " 条流程、" + pyCount
+                + " 个 Python 文件 + README.md 到 " + saved + "（未压缩）");
+        OpLog.info(a, "批量导出文件夹「" + folder.name + "」" + contents.size() + " 条流程");
     }
 
     private TextView monoText(String value, float size) {
@@ -1553,6 +1967,11 @@ final class FlowPage {
         }
         if (a.openFlow != null) {
             a.openFlow = null;
+            rebuildFlowView();
+            return true;
+        }
+        if (!openFolderId.isEmpty()) {
+            openFolderId = "";
             rebuildFlowView();
             return true;
         }

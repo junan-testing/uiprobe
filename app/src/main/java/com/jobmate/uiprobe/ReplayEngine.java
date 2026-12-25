@@ -31,6 +31,9 @@ final class ReplayEngine {
 
         boolean launchPackage(String packageName);
 
+        /** 当前活动应用窗口的屏幕坐标；坐标兜底以它为基准。 */
+        Rect appWindowBounds();
+
         void onProgress(int index, int total, FlowStep step, String status);
 
         /** 找不到元素/执行失败：暂停等待用户决定。 */
@@ -208,7 +211,7 @@ final class ReplayEngine {
                     ? AccessibilityNodeInfo.ACTION_LONG_CLICK
                     : AccessibilityNodeInfo.ACTION_CLICK;
             if (target != null && target.performAction(action)) {
-                succeedDelayed(step, longClick ? "长按成功" : "点击成功");
+                completeAction(step, longClick ? "长按成功" : "点击成功");
                 return;
             }
             Rect bounds = new Rect();
@@ -216,10 +219,18 @@ final class ReplayEngine {
             gestureTap(step, bounds.centerX(), bounds.centerY(), longClick, "坐标兜底");
             return;
         }
-        if (step.hasBounds() && System.currentTimeMillis() > stepDeadline - 4000) {
-            // 定位找不到但录制时有坐标：超时过半后坐标兜底并在结果里标明。
-            gestureTap(step, (step.left + step.right) / 2, (step.top + step.bottom) / 2,
-                    longClick, "未找到定位，坐标兜底");
+        if (System.currentTimeMillis() > stepDeadline - 4000) {
+            int[] fallback = fallbackPoint(step);
+            if (fallback != null) {
+                // 先候选、再锚点、再应用窗口比例、最后兼容旧流程像素 bounds。
+                gestureTap(step, fallback[0], fallback[1], longClick,
+                        fallbackDetail(step));
+                return;
+            }
+        }
+        if (System.currentTimeMillis() > stepDeadline - 4000
+                && coordinateOrientationMismatch(step)) {
+            fail(step, "屏幕方向与坐标参考不一致，请重新校准坐标");
             return;
         }
         retryOrFail(step, "未找到元素「" + step.locatorValue + "」");
@@ -304,7 +315,7 @@ final class ReplayEngine {
                 new AccessibilityService.GestureResultCallback() {
                     @Override
                     public void onCompleted(GestureDescription g) {
-                        succeedDelayed(step, detail);
+                        completeAction(step, detail);
                     }
 
                     @Override
@@ -317,17 +328,118 @@ final class ReplayEngine {
         }
     }
 
-    /** 找节点：遍历窗口树按定位匹配；无定位时返回 null（走坐标兜底）。 */
+    /**
+     * 点击成功后若配置了校验节点，先在超时内轮询该节点；
+     * 校验通过才进入下一步，避免把错误坐标点击当成成功。
+     */
+    private void completeAction(FlowStep step, String detail) {
+        if (!step.hasValidation()) {
+            succeedDelayed(step, detail);
+            return;
+        }
+        long deadline = System.currentTimeMillis()
+                + Math.max(300, step.validateTimeoutMs);
+        validateOrSucceed(step, detail, deadline);
+    }
+
+    private void validateOrSucceed(FlowStep step, String detail, long deadline) {
+        if (!running || paused || waitingDecision) {
+            return;
+        }
+        if (findNodeBy(step.validateMode, step.validateValue, false) != null) {
+            succeed(step, detail + " · 页面校验通过");
+            return;
+        }
+        if (System.currentTimeMillis() < deadline) {
+            report("等待校验元素…");
+            handler.postDelayed(() -> validateOrSucceed(step, detail, deadline), 200);
+            return;
+        }
+        fail(step, "操作后未出现校验元素「" + step.validateValue + "」");
+    }
+
+    /** 语义候选全部未命中时的兜底点：锚点 > 应用窗口比例 > 旧流程像素 bounds。 */
+    private int[] fallbackPoint(FlowStep step) {
+        if (step.hasAnchor()) {
+            AccessibilityNodeInfo anchor =
+                    findNodeBy(step.anchorMode, step.anchorValue, false);
+            if (anchor != null) {
+                Rect box = new Rect();
+                anchor.getBoundsInScreen(box);
+                if (box.width() > 0 && box.height() > 0) {
+                    return new int[]{
+                            Math.round(box.left + box.width() * step.anchorXRatio),
+                            Math.round(box.top + box.height() * step.anchorYRatio)
+                    };
+                }
+            }
+        }
+        if (step.hasCoordinateFallback()) {
+            if (coordinateOrientationMismatch(step)) {
+                return null;
+            }
+            Rect window = host.appWindowBounds();
+            if (window != null && window.width() > 0 && window.height() > 0) {
+                return new int[]{
+                        Math.round(window.left + window.width() * step.coordinateXRatio),
+                        Math.round(window.top + window.height() * step.coordinateYRatio)
+                };
+            }
+        }
+        if (step.hasBounds()) {
+            return new int[]{(step.left + step.right) / 2,
+                    (step.top + step.bottom) / 2};
+        }
+        return null;
+    }
+
+    private boolean coordinateOrientationMismatch(FlowStep step) {
+        if (!step.hasCoordinateFallback()
+                || step.referenceOrientation == null
+                || step.referenceOrientation.isEmpty()) {
+            return false;
+        }
+        Rect window = host.appWindowBounds();
+        if (window == null || window.width() <= 0 || window.height() <= 0) {
+            return false;
+        }
+        String current = window.width() <= window.height() ? "portrait" : "landscape";
+        return !current.equals(step.referenceOrientation);
+    }
+
+    private static String fallbackDetail(FlowStep step) {
+        if (step.hasAnchor()) {
+            return "语义未命中，锚点兜底";
+        }
+        if (step.hasCoordinateFallback()) {
+            return "语义未命中，应用窗口比例兜底";
+        }
+        return "未找到定位，坐标兜底";
+    }
+
+    /** 找节点：逐个尝试候选定位（旧流程会自动补 resource-id/描述候选）。 */
     private AccessibilityNodeInfo findNode(FlowStep step) {
         return findNode(step, false);
     }
 
     private AccessibilityNodeInfo findNode(FlowStep step, boolean editableOnly) {
-        if (FlowStep.LOC_NONE.equals(step.locatorMode) || step.locatorValue.isEmpty()) {
+        for (FlowStep.Candidate candidate : step.effectiveCandidates()) {
+            AccessibilityNodeInfo found = findNodeBy(
+                    candidate.mode, candidate.value, editableOnly);
+            if (found != null) {
+                return found;
+            }
+        }
+        return null;
+    }
+
+    private AccessibilityNodeInfo findNodeBy(String mode, String value,
+                                             boolean editableOnly) {
+        if (!FlowStep.isLocatorUsable(mode, value)) {
             return null;
         }
         for (AccessibilityNodeInfo root : host.roots()) {
-            AccessibilityNodeInfo found = search(root, step, 0, editableOnly);
+            AccessibilityNodeInfo found = search(root, mode, value, 0, editableOnly);
             if (found != null) {
                 return found;
             }
@@ -371,8 +483,8 @@ final class ReplayEngine {
         return findNode(step);
     }
 
-    private AccessibilityNodeInfo search(AccessibilityNodeInfo node, FlowStep step, int depth,
-                                         boolean editableOnly) {
+    private AccessibilityNodeInfo search(AccessibilityNodeInfo node, String mode, String value,
+                                         int depth, boolean editableOnly) {
         if (node == null || depth > 40) {
             return null;
         }
@@ -382,11 +494,11 @@ final class ReplayEngine {
                 ? "" : node.getContentDescription().toString();
         String id = node.getViewIdResourceName() == null ? "" : node.getViewIdResourceName();
         if ((!editableOnly || node.isEditable())
-                && ReplayLogic.matches(step.locatorMode, step.locatorValue, text, desc, id)) {
+                && ReplayLogic.matches(mode, value, text, desc, id)) {
             return node;
         }
         for (int i = 0; i < node.getChildCount(); i++) {
-            AccessibilityNodeInfo found = search(node.getChild(i), step, depth + 1,
+            AccessibilityNodeInfo found = search(node.getChild(i), mode, value, depth + 1,
                     editableOnly);
             if (found != null) {
                 return found;

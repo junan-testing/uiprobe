@@ -10,7 +10,7 @@ import java.util.Map;
  * 纯逻辑可单元测试。格式带 version 字段，便于后续迁移。
  */
 final class FlowJson {
-    static final int FORMAT_VERSION = 1;
+    static final int FORMAT_VERSION = 2;
 
     private FlowJson() {
     }
@@ -60,6 +60,20 @@ final class FlowJson {
         appendString(out, "action", s.action).append(',');
         appendString(out, "locatorMode", s.locatorMode).append(',');
         appendString(out, "locatorValue", s.locatorValue).append(',');
+        out.append("\"candidates\":");
+        appendCandidates(out, s.candidates);
+        out.append(',');
+        appendString(out, "anchorMode", s.anchorMode).append(',');
+        appendString(out, "anchorValue", s.anchorValue).append(',');
+        out.append("\"anchorXRatio\":").append(s.anchorXRatio).append(',');
+        out.append("\"anchorYRatio\":").append(s.anchorYRatio).append(',');
+        out.append("\"coordinateXRatio\":").append(s.coordinateXRatio).append(',');
+        out.append("\"coordinateYRatio\":").append(s.coordinateYRatio).append(',');
+        appendString(out, "coordinateSpace", s.coordinateSpace).append(',');
+        appendString(out, "referenceOrientation", s.referenceOrientation).append(',');
+        appendString(out, "validateMode", s.validateMode).append(',');
+        appendString(out, "validateValue", s.validateValue).append(',');
+        out.append("\"validateTimeoutMs\":").append(s.validateTimeoutMs).append(',');
         appendString(out, "defaultLocatorMode", s.defaultLocatorMode).append(',');
         appendString(out, "defaultLocatorValue", s.defaultLocatorValue).append(',');
         appendString(out, "componentName", s.componentName).append(',');
@@ -75,6 +89,22 @@ final class FlowJson {
         out.append("\"needsLocator\":").append(s.needsLocator).append(',');
         out.append("\"createdAt\":").append(s.createdAt);
         out.append('}');
+    }
+
+    private static void appendCandidates(StringBuilder out,
+                                         List<FlowStep.Candidate> candidates) {
+        out.append('[');
+        for (int i = 0; i < candidates.size(); i++) {
+            if (i > 0) {
+                out.append(',');
+            }
+            FlowStep.Candidate candidate = candidates.get(i);
+            out.append('{');
+            appendString(out, "mode", candidate.mode).append(',');
+            appendString(out, "value", candidate.value);
+            out.append('}');
+        }
+        out.append(']');
     }
 
     private static StringBuilder appendString(StringBuilder out, String key, String value) {
@@ -182,6 +212,38 @@ final class FlowJson {
         }
         s.locatorMode = string(map, "locatorMode");
         s.locatorValue = string(map, "locatorValue");
+        Object candidateList = map.get("candidates");
+        if (candidateList instanceof List) {
+            for (Object item : (List<?>) candidateList) {
+                if (item instanceof Map) {
+                    Map<?, ?> candidate = (Map<?, ?>) item;
+                    s.addCandidate(string(candidate, "mode"), string(candidate, "value"));
+                }
+            }
+        }
+        if (!FlowStep.isLocatorUsable(s.locatorMode, s.locatorValue)
+                && !s.candidates.isEmpty()) {
+            FlowStep.Candidate first = s.candidates.get(0);
+            s.locatorMode = first.mode;
+            s.locatorValue = first.value;
+        }
+        s.anchorMode = string(map, "anchorMode");
+        s.anchorValue = string(map, "anchorValue");
+        s.anchorXRatio = floatNumber(map, "anchorXRatio", 0.5f);
+        s.anchorYRatio = floatNumber(map, "anchorYRatio", 0.5f);
+        s.coordinateXRatio = floatNumber(map, "coordinateXRatio", -1f);
+        s.coordinateYRatio = floatNumber(map, "coordinateYRatio", -1f);
+        s.coordinateSpace = string(map, "coordinateSpace");
+        if (s.coordinateSpace.isEmpty()) {
+            s.coordinateSpace = FlowStep.SPACE_APP_WINDOW;
+        }
+        s.referenceOrientation = string(map, "referenceOrientation");
+        s.validateMode = string(map, "validateMode");
+        s.validateValue = string(map, "validateValue");
+        s.validateTimeoutMs = (int) number(map, "validateTimeoutMs");
+        if (s.validateTimeoutMs <= 0) {
+            s.validateTimeoutMs = 1500;
+        }
         s.defaultLocatorMode = string(map, "defaultLocatorMode");
         s.defaultLocatorValue = string(map, "defaultLocatorValue");
         s.componentName = string(map, "componentName");
@@ -214,6 +276,11 @@ final class FlowJson {
 
     static long number(Map<?, ?> map, String key) {
         return toLong(map.get(key));
+    }
+
+    static float floatNumber(Map<?, ?> map, String key, float fallback) {
+        Object value = map.get(key);
+        return value instanceof Number ? ((Number) value).floatValue() : fallback;
     }
 
     private static long toLong(Object value) {

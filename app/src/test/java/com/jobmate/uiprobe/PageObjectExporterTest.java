@@ -36,7 +36,7 @@ public class PageObjectExporterTest {
         assertTrue(bundle.pageFileName.equals("flow_1225_1916_page.py"));
         assertTrue(bundle.testFileName.equals("test_flow_1225_1916.py"));
         assertTrue(bundle.pageCode.contains("class Flow12251916Page(BasePage):"));
-        assertTrue(bundle.pageCode.contains("LOC_3 = (AppiumBy.ID, "));
+        assertTrue(bundle.pageCode.contains("LOC_3_1 = (AppiumBy.ID, "));
         assertTrue(bundle.pageCode.contains("def enter_3(self, value: str)"));
         assertTrue(bundle.testCode.contains("from pages.flow_1225_1916_page import"));
         assertTrue(bundle.testCode.contains("page.enter_3(\"医药软件\")"));
@@ -112,5 +112,62 @@ public class PageObjectExporterTest {
         assertTrue(bundle.pageCode.contains("0.089167"));
         assertTrue(bundle.pageCode.contains("\"mobile: clickGesture\""));
         assertTrue(bundle.warnings.get(0).contains("坐标兜底"));
+    }
+
+    @Test
+    public void multipleCandidatesExportInPriorityOrder() {
+        Flow flow = new Flow();
+        flow.name = "多候选";
+        flow.targetPackage = "com.demo.app";
+        FlowStep input = new FlowStep();
+        input.action = FlowStep.ACTION_INPUT;
+        input.name = "输入关键词";
+        input.locatorMode = FlowStep.LOC_RESOURCE_ID;
+        input.locatorValue = "com.demo.app:id/search";
+        input.addCandidate(FlowStep.LOC_RESOURCE_ID, "com.demo.app:id/search");
+        input.addCandidate(FlowStep.LOC_DESCRIPTION, "搜索框");
+        input.inputText = "abc";
+        flow.steps.add(input);
+
+        PageObjectExporter.Bundle bundle = PageObjectExporter.export(flow, ".MainActivity");
+
+        assertTrue(bundle.pageCode.contains("LOC_1_1 = (AppiumBy.ID,"));
+        assertTrue(bundle.pageCode.contains("LOC_1_2 = (AppiumBy.ACCESSIBILITY_ID,"));
+        assertTrue(bundle.pageCode.contains(
+                "self._first_visible(self.LOC_1_1, self.LOC_1_2)"));
+    }
+
+    @Test
+    public void anchorFallbackAndClickValidationAreExported() {
+        Flow flow = new Flow();
+        flow.name = "图标兜底";
+        flow.targetPackage = "com.demo.app";
+        FlowStep click = new FlowStep();
+        click.action = FlowStep.ACTION_CLICK;
+        click.name = "点击搜索";
+        click.locatorMode = FlowStep.LOC_NONE;
+        click.anchorMode = FlowStep.LOC_RESOURCE_ID;
+        click.anchorValue = "com.demo.app:id/toolbar";
+        click.anchorXRatio = 0.9f;
+        click.anchorYRatio = 0.5f;
+        click.coordinateXRatio = 0.9f;
+        click.coordinateYRatio = 0.08f;
+        click.referenceOrientation = "portrait";
+        click.validateMode = FlowStep.LOC_RESOURCE_ID;
+        click.validateValue = "com.demo.app:id/search";
+        click.validateTimeoutMs = 1500;
+        flow.steps.add(click);
+
+        PageObjectExporter.Bundle bundle =
+                PageObjectExporter.export(flow, ".MainActivity", 1080, 2400);
+
+        assertTrue(bundle.pageCode.contains("ANCHOR_1 = (AppiumBy.ID,"));
+        assertTrue(bundle.pageCode.contains("VALIDATE_1 = (AppiumBy.ID,"));
+        assertTrue(bundle.pageCode.contains(
+                "self._tap_fallback(anchor_locator=self.ANCHOR_1"));
+        assertTrue(bundle.pageCode.contains(
+                "expected_orientation=\"portrait\""));
+        assertTrue(bundle.pageCode.contains(
+                "self.wait_visible(self.VALIDATE_1, timeout=1.50)"));
     }
 }

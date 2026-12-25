@@ -1,5 +1,8 @@
 package com.jobmate.uiprobe;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
  * 流程中的一步。纯逻辑模型，不依赖 Android，可单元测试。
  *
@@ -25,6 +28,30 @@ final class FlowStep {
     static final String LOC_DESCRIPTION = "description";
     static final String LOC_RESOURCE_ID = "resource_id";
     static final String LOC_NONE = "none";
+    static final String SPACE_APP_WINDOW = "app_window";
+    static final String SPACE_DISPLAY = "display";
+
+    /** 一条候选定位；顺序即尝试优先级，不去重时导出/回放都按此顺序走。 */
+    static final class Candidate {
+        String mode = LOC_NONE;
+        String value = "";
+
+        Candidate() {
+        }
+
+        Candidate(String mode, String value) {
+            this.mode = mode == null ? LOC_NONE : mode;
+            this.value = value == null ? "" : value;
+        }
+
+        Candidate copy() {
+            return new Candidate(mode, value);
+        }
+
+        boolean usable() {
+            return isLocatorUsable(mode, value);
+        }
+    }
 
     static final String PASSWORD_PLACEHOLDER = "${password}";
     /** 启动应用后，给“允许打开其他应用”等系统确认留出的默认等待。 */
@@ -36,6 +63,22 @@ final class FlowStep {
     String action = ACTION_CLICK;
     String locatorMode = LOC_NONE;
     String locatorValue = "";
+    /** 多候选定位（含首项）；旧流程为空时由 primary/resourceId/description 推导。 */
+    ArrayList<Candidate> candidates = new ArrayList<>();
+    /** 锚点兜底：点击锚点内部的比例位置。 */
+    String anchorMode = LOC_NONE;
+    String anchorValue = "";
+    float anchorXRatio = 0.5f;
+    float anchorYRatio = 0.5f;
+    /** 应用窗口比例兜底；旧流程为 -1 时回退到 pixel bounds。 */
+    float coordinateXRatio = -1f;
+    float coordinateYRatio = -1f;
+    String coordinateSpace = SPACE_APP_WINDOW;
+    String referenceOrientation = "";
+    /** 点击后等待此元素出现，用于确认动作真的打开了目标页面。 */
+    String validateMode = LOC_NONE;
+    String validateValue = "";
+    int validateTimeoutMs = 1500;
     /** 录制时给出的默认定位，编辑弹窗里作「默认：…」提示。 */
     String defaultLocatorMode = LOC_NONE;
     String defaultLocatorValue = "";
@@ -62,6 +105,21 @@ final class FlowStep {
         s.action = action;
         s.locatorMode = locatorMode;
         s.locatorValue = locatorValue;
+        s.candidates = new ArrayList<>();
+        for (Candidate candidate : candidates) {
+            s.candidates.add(candidate.copy());
+        }
+        s.anchorMode = anchorMode;
+        s.anchorValue = anchorValue;
+        s.anchorXRatio = anchorXRatio;
+        s.anchorYRatio = anchorYRatio;
+        s.coordinateXRatio = coordinateXRatio;
+        s.coordinateYRatio = coordinateYRatio;
+        s.coordinateSpace = coordinateSpace;
+        s.referenceOrientation = referenceOrientation;
+        s.validateMode = validateMode;
+        s.validateValue = validateValue;
+        s.validateTimeoutMs = validateTimeoutMs;
         s.defaultLocatorMode = defaultLocatorMode;
         s.defaultLocatorValue = defaultLocatorValue;
         s.componentName = componentName;
@@ -87,6 +145,67 @@ final class FlowStep {
 
     boolean hasBounds() {
         return right > left && bottom > top;
+    }
+
+    static boolean isLocatorUsable(String mode, String value) {
+        return mode != null && !mode.isEmpty() && !LOC_NONE.equals(mode)
+                && value != null && !value.isEmpty();
+    }
+
+    /** 添加候选并去重；primary 仍保留用于旧界面/JSON 兼容。 */
+    void addCandidate(String mode, String value) {
+        if (!isLocatorUsable(mode, value)) {
+            return;
+        }
+        for (Candidate candidate : candidates) {
+            if (mode.equals(candidate.mode) && value.equals(candidate.value)) {
+                return;
+            }
+        }
+        candidates.add(new Candidate(mode, value));
+    }
+
+    /**
+     * 当前应尝试的候选：优先多候选，再补旧字段（primary/resourceId/description）。
+     * 旧流程不写 candidates 时也能得到文本/资源 ID/描述兜底。
+     */
+    List<Candidate> effectiveCandidates() {
+        ArrayList<Candidate> result = new ArrayList<>();
+        addUnique(result, locatorMode, locatorValue);
+        if (candidates.isEmpty()) {
+            addUnique(result, LOC_RESOURCE_ID, resourceId);
+            addUnique(result, LOC_DESCRIPTION, description);
+            return result;
+        }
+        for (Candidate candidate : candidates) {
+            addUnique(result, candidate.mode, candidate.value);
+        }
+        return result;
+    }
+
+    private static void addUnique(List<Candidate> result, String mode, String value) {
+        if (!isLocatorUsable(mode, value)) {
+            return;
+        }
+        for (Candidate candidate : result) {
+            if (mode.equals(candidate.mode) && value.equals(candidate.value)) {
+                return;
+            }
+        }
+        result.add(new Candidate(mode, value));
+    }
+
+    boolean hasAnchor() {
+        return isLocatorUsable(anchorMode, anchorValue);
+    }
+
+    boolean hasCoordinateFallback() {
+        return coordinateXRatio >= 0f && coordinateXRatio <= 1f
+                && coordinateYRatio >= 0f && coordinateYRatio <= 1f;
+    }
+
+    boolean hasValidation() {
+        return isLocatorUsable(validateMode, validateValue);
     }
 
     static String locatorModeLabel(String mode) {

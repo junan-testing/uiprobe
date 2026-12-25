@@ -909,23 +909,77 @@ final class FlowPage {
         valueParams.topMargin = a.ui.dp(4);
         content.addView(valueInput, valueParams);
 
-        boolean clickLike = FlowStep.ACTION_CLICK.equals(step.action)
-                || FlowStep.ACTION_LONG_CLICK.equals(step.action);
+        boolean clickLike = isClickLike(step);
+        final EditText candidateInput;
+        if (usesLocatorEditor(step)) {
+            content.addView(a.ui.withTop(a.ui.text("候选定位（每行一条）", 13,
+                    R.color.ui_secondary, a.WEIGHT_MEDIUM), 12));
+            candidateInput = multilineInput(candidateText(step),
+                    "资源ID=… / 描述=… / 文本=… / 文本开头=…", 2);
+            content.addView(candidateInput, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            content.addView(a.ui.withTop(a.ui.text(
+                    "按从上到下尝试；主定位会排在候选之前。每行格式：类型=内容。",
+                    12, R.color.ui_tertiary, a.WEIGHT_REGULAR), 6));
+        } else {
+            candidateInput = null;
+        }
+
+        final EditText anchorInput;
+        final EditText anchorXInput;
+        final EditText anchorYInput;
+        final EditText validateInput;
         final EditText xInput;
         final EditText yInput;
         if (clickLike) {
             String[] seed = coordinateSeed(flow, step);
             xInput = coordinateInput(seed[0], "X 0–100", "坐标兜底 X 百分比");
             yInput = coordinateInput(seed[1], "Y 0–100", "坐标兜底 Y 百分比");
-            content.addView(a.ui.withTop(a.ui.text("坐标兜底（可选，%）", 13,
+            content.addView(a.ui.withTop(a.ui.text(
+                    "坐标兜底（可选，%，相对当前应用窗口）", 13,
                     R.color.ui_secondary, a.WEIGHT_MEDIUM), 12));
             content.addView(a.ui.withTop(coordinateRow(xInput, yInput), 6));
             content.addView(a.ui.withTop(a.ui.text(
                     "没有无障碍定位的图标可填坐标兜底；BOSS 搜索入口可先试 92 / 8.9。",
                     12, R.color.ui_tertiary, a.WEIGHT_REGULAR), 8));
+
+            content.addView(a.ui.withTop(a.ui.text("锚点兜底（可选）", 13,
+                    R.color.ui_secondary, a.WEIGHT_MEDIUM), 12));
+            anchorInput = a.editText(step.hasAnchor()
+                    ? candidateLine(step.anchorMode, step.anchorValue) : "");
+            anchorInput.setHint("资源ID=… / 描述=… / 文本=…");
+            anchorInput.setContentDescription("锚点定位");
+            content.addView(anchorInput, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, a.ui.dp(48)));
+            anchorXInput = coordinateInput(
+                    formatPercent(step.anchorXRatio * 100f),
+                    "锚点内 X%", "锚点内 X 百分比");
+            anchorYInput = coordinateInput(
+                    formatPercent(step.anchorYRatio * 100f),
+                    "锚点内 Y%", "锚点内 Y 百分比");
+            content.addView(a.ui.withTop(coordinateRow(anchorXInput, anchorYInput), 6));
+            content.addView(a.ui.withTop(a.ui.text(
+                    "先定位稳定父容器，再按容器内比例点击；语义候选和锚点均失败后才用窗口比例。",
+                    12, R.color.ui_tertiary, a.WEIGHT_REGULAR), 6));
+
+            content.addView(a.ui.withTop(a.ui.text("点击后校验（可选）", 13,
+                    R.color.ui_secondary, a.WEIGHT_MEDIUM), 12));
+            validateInput = a.editText(step.hasValidation()
+                    ? candidateLine(step.validateMode, step.validateValue) : "");
+            validateInput.setHint("资源ID=… / 描述=… / 文本=…");
+            validateInput.setContentDescription("点击后校验定位");
+            content.addView(validateInput, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, a.ui.dp(48)));
+            content.addView(a.ui.withTop(a.ui.text(
+                    "点击后最多等 1.5 秒，该元素未出现就暂停。", 12,
+                    R.color.ui_tertiary, a.WEIGHT_REGULAR), 6));
         } else {
             xInput = null;
             yInput = null;
+            anchorInput = null;
+            anchorXInput = null;
+            anchorYInput = null;
+            validateInput = null;
         }
 
         if (!FlowStep.LOC_NONE.equals(step.defaultLocatorMode)) {
@@ -952,6 +1006,29 @@ final class FlowPage {
                     }
                     step.locatorMode = selectedMode[0];
                     step.locatorValue = valueInput.getText().toString().trim();
+                    ArrayList<FlowStep.Candidate> extras = new ArrayList<>();
+                    if (candidateInput != null) {
+                        extras = parseCandidateLines(candidateInput.getText().toString());
+                        if (extras == null) {
+                            a.ui.toast("候选定位格式：每行 类型=内容");
+                            return;
+                        }
+                    }
+                    if (!FlowStep.isLocatorUsable(step.locatorMode, step.locatorValue)
+                            && !extras.isEmpty()) {
+                        FlowStep.Candidate first = extras.remove(0);
+                        step.locatorMode = first.mode;
+                        step.locatorValue = first.value;
+                    }
+                    ArrayList<FlowStep.Candidate> combined = new ArrayList<>();
+                    if (FlowStep.isLocatorUsable(step.locatorMode, step.locatorValue)) {
+                        addCandidateUnique(combined, new FlowStep.Candidate(
+                                step.locatorMode, step.locatorValue));
+                    }
+                    for (FlowStep.Candidate candidate : extras) {
+                        addCandidateUnique(combined, candidate);
+                    }
+                    step.candidates = combined;
                     boolean coordinateSaved = false;
                     if (xInput != null) {
                         String xs = xInput.getText().toString().trim();
@@ -967,25 +1044,77 @@ final class FlowPage {
                                 a.ui.toast("坐标需在 0–100 之间");
                                 return;
                             }
+                            applyCoordinateMeta(step, percents[0], percents[1]);
                             coordinateSaved = true;
                             if (step.note.isEmpty()) {
                                 step.note = "坐标兜底：X=" + formatPercent(percents[0])
                                         + "% · Y=" + formatPercent(percents[1]) + "%";
                             }
                             if (step.name.endsWith("（需补定位）")) {
-                                step.name = step.name.replace("（需补定位）", "（坐标兜底）");
+                                    step.name = step.name.replace("（需补定位）", "（坐标兜底）");
+                            }
+                        } else if (step.hasCoordinateFallback()) {
+                            step.coordinateXRatio = -1f;
+                            step.coordinateYRatio = -1f;
+                        }
+                    }
+                    boolean anchorSaved = false;
+                    if (anchorInput != null) {
+                        String anchorText = anchorInput.getText().toString().trim();
+                        if (anchorText.isEmpty()) {
+                            step.anchorMode = FlowStep.LOC_NONE;
+                            step.anchorValue = "";
+                        } else {
+                            FlowStep.Candidate anchor = parseCandidateLine(anchorText);
+                            if (anchor == null) {
+                                a.ui.toast("锚点格式：类型=内容");
+                                return;
+                            }
+                            float[] anchorPercents = parseOptionalPercents(
+                                    anchorXInput, anchorYInput, 50f);
+                            if (anchorPercents == null) {
+                                return;
+                            }
+                            step.anchorMode = anchor.mode;
+                            step.anchorValue = anchor.value;
+                            step.anchorXRatio = anchorPercents[0] / 100f;
+                            step.anchorYRatio = anchorPercents[1] / 100f;
+                            anchorSaved = true;
+                        }
+                    }
+                    if (validateInput != null) {
+                        String validateText = validateInput.getText().toString().trim();
+                        if (validateText.isEmpty()) {
+                            step.validateMode = FlowStep.LOC_NONE;
+                            step.validateValue = "";
+                        } else {
+                            FlowStep.Candidate validation = parseCandidateLine(validateText);
+                            if (validation == null) {
+                                a.ui.toast("校验格式：类型=内容");
+                                return;
+                            }
+                            step.validateMode = validation.mode;
+                            step.validateValue = validation.value;
+                            if (step.validateTimeoutMs <= 0) {
+                                step.validateTimeoutMs = 1500;
                             }
                         }
                     }
-                    step.needsLocator = step.locatorValue.isEmpty() && !step.hasBounds();
+                    step.needsLocator = step.locatorValue.isEmpty()
+                            && step.candidates.isEmpty()
+                            && !step.hasBounds()
+                            && !step.hasCoordinateFallback()
+                            && !step.hasAnchor();
+                    if (step.name.endsWith("（需补定位）") && !step.needsLocator) {
+                        step.name = step.name.replace("（需补定位）", "（兜底）");
+                    }
                     flow.touch();
                     saveFlows();
-                    if (coordinateSaved && step.locatorValue.isEmpty()) {
-                        a.ui.toast("已保存坐标兜底，回放将按屏幕坐标点击");
+                    if (step.locatorValue.isEmpty() && (coordinateSaved || anchorSaved)) {
+                        a.ui.toast("已保存兜底策略，回放将先试候选再按锚点/窗口比例点击");
                     } else {
                         a.ui.toast(step.needsLocator ? "定位内容为空，这一步仍需补定位"
-                                : "已保存定位：" + FlowStep.locatorModeLabel(step.locatorMode)
-                                + " · " + step.locatorValue);
+                                : "已保存定位策略：" + step.candidates.size() + " 个候选");
                     }
                     rebuildFlowView();
                 });
@@ -1057,6 +1186,18 @@ final class FlowPage {
         content.addView(a.ui.withTop(a.ui.text(
                 "BOSS 职位页右上角搜索图标可先试 92 / 8.9，实际以当前屏幕为准。",
                 12, R.color.ui_tertiary, a.WEIGHT_REGULAR), 8));
+        final EditText validateInput = a.editText(
+                "com.hpbr.bosszhipin".equals(flow.targetPackage)
+                        ? "资源ID=com.hpbr.bosszhipin:id/et_search" : "");
+        validateInput.setHint("资源ID=… / 描述=… / 文本=…");
+        validateInput.setContentDescription("点击后校验定位");
+        content.addView(a.ui.withTop(a.ui.text("点击后校验（可选）", 13,
+                R.color.ui_secondary, a.WEIGHT_MEDIUM), 12));
+        content.addView(validateInput, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, a.ui.dp(48)));
+        content.addView(a.ui.withTop(a.ui.text(
+                "点击后最多等 1.5 秒，该元素未出现就暂停；BOSS 默认校验搜索框 et_search。",
+                12, R.color.ui_tertiary, a.WEIGHT_REGULAR), 6));
         AppleDialog.alert(a, "点击（坐标）", null, content,
                 new String[]{"取消", "添加"},
                 new int[]{AppleDialog.BTN_NORMAL, AppleDialog.BTN_BOLD},
@@ -1075,6 +1216,7 @@ final class FlowPage {
                         a.ui.toast("坐标需在 0–100 之间");
                         return;
                     }
+                    applyCoordinateMeta(step, percents[0], percents[1]);
                     step.id = UUID.randomUUID().toString();
                     step.action = FlowStep.ACTION_CLICK;
                     step.name = "点击（坐标）";
@@ -1082,6 +1224,16 @@ final class FlowPage {
                     step.note = "坐标兜底：X=" + formatPercent(percents[0])
                             + "% · Y=" + formatPercent(percents[1]) + "%";
                     step.createdAt = System.currentTimeMillis();
+                    String validationText = validateInput.getText().toString().trim();
+                    if (!validationText.isEmpty()) {
+                        FlowStep.Candidate validation = parseCandidateLine(validationText);
+                        if (validation == null) {
+                            a.ui.toast("校验格式：类型=内容");
+                            return;
+                        }
+                        step.validateMode = validation.mode;
+                        step.validateValue = validation.value;
+                    }
                     a.history.push(flow.steps);
                     flow.steps.add(step);
                     flow.touch();
@@ -1104,6 +1256,19 @@ final class FlowPage {
         input.setContentDescription(description);
         input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER
                 | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        return input;
+    }
+
+    private EditText multilineInput(String initial, String hint, int minLines) {
+        EditText input = a.editText(initial);
+        input.setSingleLine(false);
+        input.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+                | android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        input.setMinLines(minLines);
+        input.setMaxLines(minLines + 3);
+        input.setGravity(Gravity.TOP | Gravity.START);
+        input.setHint(hint);
+        input.setContentDescription("候选定位列表");
         return input;
     }
 
@@ -1140,9 +1305,25 @@ final class FlowPage {
         }
     }
 
+    private float[] parseOptionalPercents(EditText xInput, EditText yInput,
+                                          float fallback) {
+        String xs = xInput.getText().toString().trim();
+        String ys = yInput.getText().toString().trim();
+        if (xs.isEmpty() && ys.isEmpty()) {
+            return new float[]{fallback, fallback};
+        }
+        return parsePercents(xInput, yInput);
+    }
+
     /** 已有 bounds 时反算百分比；BOSS 无 bounds 的缺定位点击给一个可修改的起点。 */
     private String[] coordinateSeed(Flow flow, FlowStep step) {
         DisplayMetrics metrics = a.getResources().getDisplayMetrics();
+        if (step != null && step.hasCoordinateFallback()) {
+            return new String[]{
+                    formatPercent(step.coordinateXRatio * 100f),
+                    formatPercent(step.coordinateYRatio * 100f)
+            };
+        }
         if (step != null && step.hasBounds()
                 && metrics.widthPixels > 0 && metrics.heightPixels > 0) {
             float x = (step.left + step.right) / 2f * 100f / metrics.widthPixels;
@@ -1155,8 +1336,144 @@ final class FlowPage {
         return new String[]{"", ""};
     }
 
+    /** 保存时同时写入旧像素 bounds（兼容）和新的应用窗口比例。 */
+    private void applyCoordinateMeta(FlowStep step, float xPercent, float yPercent) {
+        step.coordinateSpace = FlowStep.SPACE_APP_WINDOW;
+        step.coordinateXRatio = xPercent / 100f;
+        step.coordinateYRatio = yPercent / 100f;
+        step.referenceOrientation = currentOrientation();
+    }
+
     private static String formatPercent(float value) {
         return String.format(Locale.US, "%.1f", value);
+    }
+
+    private static boolean isClickLike(FlowStep step) {
+        return FlowStep.ACTION_CLICK.equals(step.action)
+                || FlowStep.ACTION_LONG_CLICK.equals(step.action);
+    }
+
+    private static boolean usesLocatorEditor(FlowStep step) {
+        return isClickLike(step)
+                || FlowStep.ACTION_INPUT.equals(step.action)
+                || FlowStep.ACTION_ASSERT.equals(step.action);
+    }
+
+    private static String modeToken(String mode) {
+        switch (mode == null ? "" : mode) {
+            case FlowStep.LOC_RESOURCE_ID:
+                return "资源ID";
+            case FlowStep.LOC_DESCRIPTION:
+                return "描述";
+            case FlowStep.LOC_TEXT:
+                return "文本";
+            case FlowStep.LOC_TEXT_STARTS:
+                return "文本开头";
+            case FlowStep.LOC_TEXT_CONTAINS:
+                return "文本包含";
+            default:
+                return "";
+        }
+    }
+
+    private static String modeFromToken(String raw) {
+        String token = raw == null ? "" : raw.trim().toLowerCase(Locale.ROOT);
+        switch (token) {
+            case "资源id":
+            case "resource_id":
+            case "id":
+                return FlowStep.LOC_RESOURCE_ID;
+            case "描述":
+            case "无障碍id":
+            case "accessibility_id":
+            case "description":
+                return FlowStep.LOC_DESCRIPTION;
+            case "文本":
+            case "text":
+                return FlowStep.LOC_TEXT;
+            case "文本开头":
+            case "text_starts_with":
+                return FlowStep.LOC_TEXT_STARTS;
+            case "文本包含":
+            case "text_contains":
+                return FlowStep.LOC_TEXT_CONTAINS;
+            default:
+                return "";
+        }
+    }
+
+    private static String candidateText(FlowStep step) {
+        StringBuilder out = new StringBuilder();
+        for (FlowStep.Candidate candidate : step.effectiveCandidates()) {
+            if (candidate.mode.equals(step.locatorMode)
+                    && candidate.value.equals(step.locatorValue)) {
+                continue;
+            }
+            if (out.length() > 0) {
+                out.append('\n');
+            }
+            out.append(modeToken(candidate.mode)).append('=').append(candidate.value);
+        }
+        return out.toString();
+    }
+
+    private static String candidateLine(String mode, String value) {
+        String token = modeToken(mode);
+        return token.isEmpty() ? "" : token + "=" + value;
+    }
+
+    static FlowStep.Candidate parseCandidateLine(String line) {
+        String text = line == null ? "" : line.trim();
+        if (text.isEmpty()) {
+            return null;
+        }
+        int split = text.indexOf('=');
+        if (split < 0) {
+            split = text.indexOf('＝');
+        }
+        if (split < 0) {
+            return null;
+        }
+        String mode = modeFromToken(text.substring(0, split));
+        String value = text.substring(split + 1).trim();
+        if (!FlowStep.isLocatorUsable(mode, value)) {
+            return null;
+        }
+        return new FlowStep.Candidate(mode, value);
+    }
+
+    static ArrayList<FlowStep.Candidate> parseCandidateLines(String text) {
+        ArrayList<FlowStep.Candidate> result = new ArrayList<>();
+        if (text == null || text.trim().isEmpty()) {
+            return result;
+        }
+        for (String line : text.split("\\r?\\n")) {
+            if (line.trim().isEmpty()) {
+                continue;
+            }
+            FlowStep.Candidate candidate = parseCandidateLine(line);
+            if (candidate == null) {
+                return null;
+            }
+            addCandidateUnique(result, candidate);
+        }
+        return result;
+    }
+
+    private static void addCandidateUnique(ArrayList<FlowStep.Candidate> list,
+                                           FlowStep.Candidate candidate) {
+        for (FlowStep.Candidate existing : list) {
+            if (existing.mode.equals(candidate.mode)
+                    && existing.value.equals(candidate.value)) {
+                return;
+            }
+        }
+        list.add(candidate);
+    }
+
+    private String currentOrientation() {
+        DisplayMetrics metrics = a.getResources().getDisplayMetrics();
+        return metrics.widthPixels <= metrics.heightPixels ? "portrait" : "landscape";
     }
 
     void exportFlow(Flow flow) {

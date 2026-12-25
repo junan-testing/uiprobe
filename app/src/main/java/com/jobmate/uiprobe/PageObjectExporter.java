@@ -173,49 +173,62 @@ final class PageObjectExporter {
                 continue;
             }
 
-            String[] locator = locatorOf(step, flow.targetPackage);
-            if (locator == null) {
-                if (FlowStep.ACTION_CLICK.equals(action) && step.hasBounds()) {
+            ArrayList<FlowStep.Candidate> candidates = locatorCandidates(step);
+            boolean coordinateFallback = false;
+            double xRatio = -1d;
+            double yRatio = -1d;
+            if (FlowStep.ACTION_CLICK.equals(action)) {
+                if (step.hasCoordinateFallback()) {
+                    xRatio = step.coordinateXRatio;
+                    yRatio = step.coordinateYRatio;
+                    coordinateFallback = true;
+                } else if (step.hasBounds() && screenWidth > 0 && screenHeight > 0) {
                     int cx = (step.left + step.right) / 2;
                     int cy = (step.top + step.bottom) / 2;
-                    String method = "tap_" + number;
-                    String body;
-                    if (screenWidth > 0 && screenHeight > 0) {
-                        double rx = cx / (double) screenWidth;
-                        double ry = cy / (double) screenHeight;
-                        body = "        size = self.driver.get_window_size()\n"
-                                + "        x = int(size[\"width\"] * "
-                                + String.format(Locale.US, "%.6f", rx) + ")\n"
-                                + "        y = int(size[\"height\"] * "
-                                + String.format(Locale.US, "%.6f", ry) + ")\n";
-                        warnings.add("第 " + number + " 步「" + displayName(step)
-                                + "」使用坐标兜底；换分辨率或横竖屏后需复核比例");
-                    } else {
-                        body = "        x, y = " + cx + ", " + cy + "\n";
-                        warnings.add("第 " + number + " 步「" + displayName(step)
-                                + "」使用录制设备像素坐标，换设备需调整");
-                    }
-                    methods.add("    @allure.step(" + LocatorPython.pythonString(
-                                    stepTitle(step)) + ")\n"
-                            + "    def " + method + "(self) -> \"" + className + "\":\n"
-                            + body
-                            + "        self.driver.execute_script("
-                            + LocatorPython.pythonString("mobile: clickGesture")
-                            + ", {\"x\": x, \"y\": y})\n"
-                            + "        return self");
-                    testLines.add("    page." + method + "()");
-                    continue;
+                    xRatio = cx / (double) screenWidth;
+                    yRatio = cy / (double) screenHeight;
+                    coordinateFallback = true;
                 }
+            }
+            if (candidates.isEmpty() && !coordinateFallback && !step.hasAnchor()) {
                 warnings.add("第 " + number + " 步「" + displayName(step)
                         + "」没有可用的稳定定位");
                 testLines.add("    # 第 " + number + " 步缺少稳定定位，待补全");
                 continue;
             }
-            String location = "LOC_" + number;
-            locators.add("    " + location + " = "
-                    + locatorExpression(locator[0], locator[1], flow.targetPackage));
+
+            ArrayList<String> candidateConsts = new ArrayList<>();
+            for (int j = 0; j < candidates.size(); j++) {
+                FlowStep.Candidate candidate = candidates.get(j);
+                String name = "LOC_" + number + "_" + (j + 1);
+                locators.add("    " + name + " = "
+                        + locatorExpression(candidate.mode, candidate.value,
+                        flow.targetPackage));
+                candidateConsts.add(name);
+            }
+            String anchorConst = null;
+            if (step.hasAnchor()) {
+                anchorConst = "ANCHOR_" + number;
+                locators.add("    " + anchorConst + " = "
+                        + locatorExpression(step.anchorMode, step.anchorValue,
+                        flow.targetPackage));
+            }
+            String validateConst = null;
+            if (step.hasValidation()) {
+                validateConst = "VALIDATE_" + number;
+                locators.add("    " + validateConst + " = "
+                        + locatorExpression(step.validateMode, step.validateValue,
+                        flow.targetPackage));
+            }
+            boolean hasFallback = anchorConst != null || coordinateFallback;
 
             if (FlowStep.ACTION_INPUT.equals(action)) {
+                if (candidateConsts.isEmpty()) {
+                    warnings.add("第 " + number + " 步「" + displayName(step)
+                            + "」没有可用的输入框定位");
+                    testLines.add("    # 第 " + number + " 步输入缺少候选定位，待补全");
+                    continue;
+                }
                 String method = "enter_" + number;
                 boolean variable = FlowStep.isVariable(step.inputText);
                 String valueExpr;
@@ -230,23 +243,64 @@ final class PageObjectExporter {
                         stepTitle(step)) + ")\n"
                         + "    def " + method + "(self, value: str) -> \""
                         + className + "\":\n"
-                        + "        self.type_text(self." + location + ", value)\n"
+                        + "        locator = self._first_visible("
+                        + constants(candidateConsts) + ")\n"
+                        + "        self.type_text(locator, value)\n"
                         + "        return self");
                 testLines.add("    page." + method + "(" + valueExpr + ")");
             } else if (FlowStep.ACTION_ASSERT.equals(action)) {
+                if (candidateConsts.isEmpty()) {
+                    warnings.add("第 " + number + " 步「" + displayName(step)
+                            + "」没有可用的断言定位");
+                    testLines.add("    # 第 " + number + " 步断言缺少候选定位，待补全");
+                    continue;
+                }
                 String method = "is_visible_" + number;
                 methods.add("    @allure.step(" + LocatorPython.pythonString(
                         "检查：" + stepTitle(step)) + ")\n"
                         + "    def " + method + "(self) -> bool:\n"
-                        + "        return self.is_visible(self." + location + ")");
+                        + "        return self._any_visible("
+                        + constants(candidateConsts) + ")");
                 testLines.add("    assert page." + method + "()");
             } else {
                 String method = "tap_" + number;
+                StringBuilder body = new StringBuilder();
+                if (!candidateConsts.isEmpty()) {
+                    if (hasFallback) {
+                        body.append("        try:\n")
+                                .append("            self.click(self._first_visible(")
+                                .append(constants(candidateConsts)).append("))\n")
+                                .append("        except AssertionError:\n")
+                                .append("            ").append(fallbackCall(
+                                        step, anchorConst, coordinateFallback,
+                                        xRatio, yRatio)).append("\n");
+                    } else {
+                        body.append("        self.click(self._first_visible(")
+                                .append(constants(candidateConsts)).append("))\n");
+                    }
+                } else {
+                    body.append("        ").append(fallbackCall(
+                            step, anchorConst, coordinateFallback, xRatio, yRatio))
+                            .append("\n");
+                }
+                if (validateConst != null) {
+                    body.append("        self.wait_visible(self.").append(validateConst)
+                            .append(", timeout=")
+                            .append(String.format(Locale.US, "%.2f",
+                                    step.validateTimeoutMs / 1000f))
+                            .append(")\n");
+                }
+                body.append("        return self");
+                if (candidates.isEmpty()) {
+                    warnings.add("第 " + number + " 步「" + displayName(step)
+                            + "」没有稳定语义定位，使用"
+                            + (anchorConst != null ? "锚点/坐标兜底" : "坐标兜底")
+                            + "；换机型后需复核");
+                }
                 methods.add("    @allure.step(" + LocatorPython.pythonString(
                         stepTitle(step)) + ")\n"
                         + "    def " + method + "(self) -> \"" + className + "\":\n"
-                        + "        self.click(self." + location + ")\n"
-                        + "        return self");
+                        + body);
                 testLines.add("    page." + method + "()");
             }
         }
@@ -272,6 +326,8 @@ final class PageObjectExporter {
             if (!locators.isEmpty()) {
                 page.append('\n');
             }
+            page.append(helperCode());
+            page.append('\n');
             for (String method : methods) {
                 page.append(method).append("\n\n");
             }
@@ -420,6 +476,114 @@ final class PageObjectExporter {
             }
         }
         return label + "：" + name;
+    }
+
+    /** 输入框/可编辑控件的点击也优先使用录制时保存的 resource-id。 */
+    private static ArrayList<FlowStep.Candidate> locatorCandidates(FlowStep step) {
+        ArrayList<FlowStep.Candidate> list = new ArrayList<>(step.effectiveCandidates());
+        boolean preferStable = FlowStep.ACTION_INPUT.equals(step.action)
+                || (FlowStep.ACTION_CLICK.equals(step.action)
+                && step.className != null
+                && (step.className.contains("EditText")
+                || step.className.contains("AutoCompleteTextView")));
+        if (preferStable) {
+            list.sort((left, right) -> Integer.compare(
+                    candidatePriority(left.mode), candidatePriority(right.mode)));
+        }
+        return list;
+    }
+
+    private static int candidatePriority(String mode) {
+        if (FlowStep.LOC_RESOURCE_ID.equals(mode)) {
+            return 0;
+        }
+        if (FlowStep.LOC_DESCRIPTION.equals(mode)) {
+            return 1;
+        }
+        return 2;
+    }
+
+    private static String constants(ArrayList<String> names) {
+        StringBuilder out = new StringBuilder();
+        for (String name : names) {
+            if (out.length() > 0) {
+                out.append(", ");
+            }
+            out.append("self.").append(name);
+        }
+        return out.toString();
+    }
+
+    private static String fallbackCall(FlowStep step, String anchorConst,
+                                       boolean coordinateFallback,
+                                       double xRatio, double yRatio) {
+        StringBuilder out = new StringBuilder("self._tap_fallback(");
+        if (anchorConst != null) {
+            out.append("anchor_locator=self.").append(anchorConst).append(", ")
+                    .append("anchor_x=")
+                    .append(String.format(Locale.US, "%.6f", step.anchorXRatio))
+                    .append(", ")
+                    .append("anchor_y=")
+                    .append(String.format(Locale.US, "%.6f", step.anchorYRatio));
+            if (coordinateFallback) {
+                out.append(", ");
+            }
+        }
+        if (coordinateFallback) {
+            out.append("x_ratio=")
+                    .append(String.format(Locale.US, "%.6f", xRatio))
+                    .append(", ")
+                    .append("y_ratio=")
+                    .append(String.format(Locale.US, "%.6f", yRatio));
+        }
+        if (step.referenceOrientation != null && !step.referenceOrientation.isEmpty()) {
+            if (anchorConst != null || coordinateFallback) {
+                out.append(", ");
+            }
+            out.append("expected_orientation=")
+                    .append(LocatorPython.pythonString(step.referenceOrientation));
+        }
+        out.append(")");
+        return out.toString();
+    }
+
+    private static String helperCode() {
+        return "    def _first_visible(self, *locators):\n"
+                + "        for locator in locators:\n"
+                + "            if self.is_visible(locator, timeout=0.5):\n"
+                + "                return locator\n"
+                + "        raise AssertionError(\"候选定位全部未命中\")\n\n"
+                + "    def _any_visible(self, *locators):\n"
+                + "        for locator in locators:\n"
+                + "            if self.is_visible(locator, timeout=0.5):\n"
+                + "                return True\n"
+                + "        return False\n\n"
+                + "    def _tap_fallback(self, anchor_locator=None, anchor_x=0.5,\n"
+                + "                      anchor_y=0.5, x_ratio=None, y_ratio=None,\n"
+                + "                      expected_orientation=None):\n"
+                + "        if anchor_locator is not None:\n"
+                + "            try:\n"
+                + "                box = self.wait_visible(anchor_locator, timeout=1.0).rect\n"
+                + "                self.driver.execute_script(\n"
+                + "                    " + LocatorPython.pythonString("mobile: clickGesture") + ",\n"
+                + "                    {\"x\": int(box[\"x\"] + box[\"width\"] * anchor_x),\n"
+                + "                     \"y\": int(box[\"y\"] + box[\"height\"] * anchor_y)},\n"
+                + "                )\n"
+                + "                return\n"
+                + "            except Exception:\n"
+                + "                pass\n"
+                + "        if x_ratio is None or y_ratio is None:\n"
+                + "            raise AssertionError(\"没有可用的兜底坐标\")\n"
+                + "        if expected_orientation:\n"
+                + "            actual = str(getattr(self.driver, \"orientation\", \"\") or \"\").lower()\n"
+                + "            if actual and actual != expected_orientation.lower():\n"
+                + "                raise AssertionError(\"屏幕方向与坐标参考不一致，请重新校准坐标\")\n"
+                + "        size = self.driver.get_window_size()\n"
+                + "        self.driver.execute_script(\n"
+                + "            " + LocatorPython.pythonString("mobile: clickGesture") + ",\n"
+                + "            {\"x\": int(size[\"width\"] * x_ratio),\n"
+                + "             \"y\": int(size[\"height\"] * y_ratio)},\n"
+                + "        )\n";
     }
 
     /** 输入框/可编辑控件的点击也优先使用录制时保存的 resource-id。 */

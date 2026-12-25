@@ -91,4 +91,55 @@ public class FlowJsonTest {
         assertTrue(FlowJson.flowsFromJson("").isEmpty());
         assertTrue(FlowJson.flowsFromJson("{\"version\":1,\"flows\":[]}").isEmpty());
     }
+
+    @Test
+    public void multiCandidateAndFallbackStrategyRoundTrip() {
+        Flow flow = new Flow();
+        flow.id = "flow-strategy";
+        flow.name = "搜索";
+        flow.targetPackage = "com.hpbr.bosszhipin";
+        FlowStep click = new FlowStep();
+        click.action = FlowStep.ACTION_CLICK;
+        click.name = "点击搜索";
+        click.addCandidate(FlowStep.LOC_DESCRIPTION, "搜索");
+        click.addCandidate(FlowStep.LOC_RESOURCE_ID, "com.hpbr.bosszhipin:id/iv_search");
+        click.anchorMode = FlowStep.LOC_RESOURCE_ID;
+        click.anchorValue = "com.hpbr.bosszhipin:id/toolbar";
+        click.anchorXRatio = 0.9f;
+        click.anchorYRatio = 0.5f;
+        click.coordinateXRatio = 0.915f;
+        click.coordinateYRatio = 0.08f;
+        click.referenceOrientation = "portrait";
+        click.validateMode = FlowStep.LOC_RESOURCE_ID;
+        click.validateValue = "com.hpbr.bosszhipin:id/et_search";
+        click.validateTimeoutMs = 1800;
+        flow.steps.add(click);
+
+        String json = FlowJson.flowToJson(flow);
+        assertTrue(json.startsWith("{\"version\":2,"));
+        Flow parsed = FlowJson.flowFromJson(json);
+        FlowStep restored = parsed.steps.get(0);
+        assertEquals(2, restored.candidates.size());
+        assertEquals(FlowStep.LOC_DESCRIPTION, restored.candidates.get(0).mode);
+        assertEquals(FlowStep.LOC_RESOURCE_ID, restored.candidates.get(1).mode);
+        assertTrue(restored.hasAnchor());
+        assertTrue(restored.hasCoordinateFallback());
+        assertEquals(1800, restored.validateTimeoutMs);
+    }
+
+    @Test
+    public void legacyStepStillGetsCandidateFallbacks() {
+        FlowStep legacy = new FlowStep();
+        legacy.locatorMode = FlowStep.LOC_TEXT;
+        legacy.locatorValue = "Go";
+        legacy.resourceId = "com.example:id/go";
+        legacy.description = "前往";
+
+        List<FlowStep.Candidate> candidates = legacy.effectiveCandidates();
+
+        assertEquals(3, candidates.size());
+        assertEquals(FlowStep.LOC_TEXT, candidates.get(0).mode);
+        assertEquals(FlowStep.LOC_RESOURCE_ID, candidates.get(1).mode);
+        assertEquals(FlowStep.LOC_DESCRIPTION, candidates.get(2).mode);
+    }
 }

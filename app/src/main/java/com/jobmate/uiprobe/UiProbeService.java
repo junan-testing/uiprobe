@@ -12,6 +12,7 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.util.DisplayMetrics;
 import android.util.Log;
 import android.view.Display;
 import android.view.KeyEvent;
@@ -320,6 +321,11 @@ public final class UiProbeService extends AccessibilityService {
             }
 
             @Override
+            public Rect appWindowBounds() {
+                return currentAppWindowBounds();
+            }
+
+            @Override
             public boolean dispatchGesture(android.accessibilityservice.GestureDescription gesture,
                                            GestureResultCallback callback) {
                 return UiProbeService.this.dispatchGesture(gesture, callback, handler);
@@ -588,7 +594,127 @@ public final class UiProbeService extends AccessibilityService {
         step.name = step.componentName.isEmpty()
                 ? FlowStep.actionLabel(action) + (step.needsLocator ? "（需补定位）" : "")
                 : step.componentName;
+        if (FlowStep.ACTION_CLICK.equals(action)
+                || FlowStep.ACTION_LONG_CLICK.equals(action)
+                || FlowStep.ACTION_INPUT.equals(action)) {
+            populateCandidates(step, text, FlowStep.ACTION_INPUT.equals(action));
+        }
+        if ((FlowStep.ACTION_CLICK.equals(action)
+                || FlowStep.ACTION_LONG_CLICK.equals(action)) && step.hasBounds()) {
+            captureCoordinateRatio(step);
+            if (step.effectiveCandidates().isEmpty() && source != null) {
+                captureAnchor(step, source);
+            }
+        }
         return step;
+    }
+
+    /** 录制时即生成多条候选，换机型后优先按候选顺序找，而不是只尝试录制时的第一项。 */
+    private static void populateCandidates(FlowStep step, String text, boolean input) {
+        step.addCandidate(step.locatorMode, step.locatorValue);
+        step.addCandidate(FlowStep.LOC_RESOURCE_ID, step.resourceId);
+        step.addCandidate(FlowStep.LOC_DESCRIPTION, step.description);
+        if (!input && text != null && !text.trim().isEmpty()) {
+            String trimmed = text.trim();
+            step.addCandidate(FlowStep.LOC_TEXT, trimmed);
+            String head = FlowStep.stripDynamicTail(trimmed);
+            if (!head.isEmpty() && !head.equals(trimmed)) {
+                step.addCandidate(FlowStep.LOC_TEXT_STARTS, head);
+            }
+        }
+    }
+
+    /** 用 A11y 节点的屏幕 bounds 相对当前应用窗口计算比例兜底。 */
+    private void captureCoordinateRatio(FlowStep step) {
+        Rect window = currentAppWindowBounds();
+        if (window == null || window.width() <= 0 || window.height() <= 0
+                || !step.hasBounds()) {
+            return;
+        }
+        float x = ((step.left + step.right) / 2f - window.left) / window.width();
+        float y = ((step.top + step.bottom) / 2f - window.top) / window.height();
+        if (x < 0f || x > 1f || y < 0f || y > 1f) {
+            return;
+        }
+        step.coordinateSpace = FlowStep.SPACE_APP_WINDOW;
+        step.coordinateXRatio = x;
+        step.coordinateYRatio = y;
+        step.referenceOrientation = window.width() <= window.height()
+                ? "portrait" : "landscape";
+    }
+
+    /**
+     * 纯图标控件没有可用 locator 时，向上找带稳定 resource-id/描述/文本的父容器，
+     * 记录“在父容器内的比例位置”，作为语义定位失败后的锚点兜底。
+     */
+    private void captureAnchor(FlowStep step, AccessibilityNodeInfo source) {
+        Rect click = new Rect();
+        source.getBoundsInScreen(click);
+        if (click.width() <= 0 || click.height() <= 0) {
+            return;
+        }
+        AccessibilityNodeInfo parent = source.getParent();
+        for (int depth = 0; parent != null && depth < 4; depth++) {
+            Rect bounds = new Rect();
+            parent.getBoundsInScreen(bounds);
+            if (bounds.width() > 0 && bounds.height() > 0
+                    && bounds.contains(click.centerX(), click.centerY())) {
+                String id = parent.getViewIdResourceName();
+                id = id == null ? "" : id.trim();
+                String desc = NameSet.clean(parent.getContentDescription());
+                String text = parent.getText() == null
+                        ? "" : NameSet.clean(parent.getText());
+                String mode = "";
+                String value = "";
+                if (!id.isEmpty()) {
+                    mode = FlowStep.LOC_RESOURCE_ID;
+                    value = id;
+                } else if (!desc.isEmpty()) {
+                    mode = FlowStep.LOC_DESCRIPTION;
+                    value = desc;
+                } else if (!text.isEmpty()) {
+                    mode = FlowStep.LOC_TEXT;
+                    value = text;
+                }
+                if (FlowStep.isLocatorUsable(mode, value)) {
+                    step.anchorMode = mode;
+                    step.anchorValue = value;
+                    step.anchorXRatio = (click.centerX() - bounds.left)
+                            / (float) bounds.width();
+                    step.anchorYRatio = (click.centerY() - bounds.top)
+                            / (float) bounds.height();
+                    return;
+                }
+            }
+            parent = parent.getParent();
+        }
+    }
+
+    /** 当前活动应用窗口（不是整块屏幕），用于录音比例与回放兜底。 */
+    Rect currentAppWindowBounds() {
+        AccessibilityNodeInfo active = getRootInActiveWindow();
+        if (active != null) {
+            Rect bounds = new Rect();
+            active.getBoundsInScreen(bounds);
+            if (bounds.width() > 0 && bounds.height() > 0) {
+                return bounds;
+            }
+        }
+        List<AccessibilityWindowInfo> windows = getWindows();
+        if (windows != null) {
+            for (AccessibilityWindowInfo window : windows) {
+                if (window.getType() == AccessibilityWindowInfo.TYPE_APPLICATION
+                        && window.isActive()) {
+                    Rect bounds = new Rect();
+                    window.getBoundsInScreen(bounds);
+                    if (bounds.width() > 0 && bounds.height() > 0) {
+                        return bounds;
+                    }
+                }
+            }
+        }
+        DisplayMetrics metrics = getResources().getDisplayMetrics();
+        return new Rect(0, 0, metrics.widthPixels, metrics.heightPixels);
     }
 
     private static String shortId(String resourceId) {

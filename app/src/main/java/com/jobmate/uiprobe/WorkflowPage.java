@@ -25,6 +25,10 @@ final class WorkflowPage {
         this.a = activity;
     }
 
+    boolean isSubpage() {
+        return a.openWorkflow != null;
+    }
+
     void rebuildWorkflowView() {
         a.workflows.clear();
         a.workflows.addAll(FlowStore.loadWorkflows(a));
@@ -45,6 +49,7 @@ final class WorkflowPage {
         a.contentFrame.removeAllViews();
         a.contentFrame.addView(page, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        a.updateBottomBar();
     }
 
     /** 系统返回键从工作流详情回到工作流列表。 */

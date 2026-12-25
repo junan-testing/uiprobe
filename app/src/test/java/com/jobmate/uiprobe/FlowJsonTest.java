@@ -139,7 +139,7 @@ public class FlowJsonTest {
 
         assertEquals(3, candidates.size());
         assertEquals(FlowStep.LOC_TEXT, candidates.get(0).mode);
-        assertEquals(FlowStep.LOC_RESOURCE_ID, candidates.get(1).mode);
-        assertEquals(FlowStep.LOC_DESCRIPTION, candidates.get(2).mode);
+        assertEquals(FlowStep.LOC_DESCRIPTION, candidates.get(1).mode);
+        assertEquals(FlowStep.LOC_RESOURCE_ID, candidates.get(2).mode);
     }
 }

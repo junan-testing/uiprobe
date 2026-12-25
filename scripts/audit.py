@@ -232,10 +232,16 @@ RULES = [
          r"item\.setPadding\(a\.ui\.dp\(16\), a\.ui\.dp\(10\), a\.ui\.dp\(16\), a\.ui\.dp\(10\)\)"),
     rule("UI", "UI-24", "主题页提供面板不透明度预览", "settings_page",
          r"sectionLabel\(\"面板不透明度\"\)[\s\S]{0,3000}panelPreviewView\(\)"),
-    rule("UI", "UI-25", "气泡预览使用真实 ic_probe 图标", "settings_page",
-         r"private FrameLayout bubblePreview\(\)[\s\S]{0,1000}R\.drawable\.ic_probe"),
+    rule("UI", "UI-25", "气泡预览使用新的猫猫品牌图标", "settings_page",
+         r"private FrameLayout bubblePreview\(\)[\s\S]{0,1000}R\.drawable\.ic_brand_ball"),
     rule("UI", "UI-26", "主题页不再显示图标风格设置", "settings_page",
          r"图标风格", mode="absent"),
+    rule("UI", "UI-27", "启动动画 3 秒且任意位置点击可跳过", "java",
+         r"DURATION_MS = 3000[\s\S]{0,6000}setOnClickListener\(v -> skip\(\)\)"),
+    rule("UI", "UI-28", "所有子页面共用隐藏底部导航判断", "java",
+         r"void updateBottomBar\(\)[\s\S]{0,600}flowPage\.isSubpage\(\)"
+         r"[\s\S]{0,200}workflowPage\.isSubpage\(\)"
+         r"[\s\S]{0,200}settingsPage\.isSubpage\(\)"),
 
     # ---------------- 功能 / 需求映射 ----------------
     rule("功能", "FN-01", "五种定位模式常量齐备", "java",

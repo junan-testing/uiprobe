@@ -34,6 +34,10 @@ final class FlowPage {
     View flowRoot;
     boolean codeExportOpen;
 
+    boolean isSubpage() {
+        return a.openFlow != null;
+    }
+
     FlowPage(MainActivity activity) {
         this.a = activity;
     }
@@ -59,12 +63,14 @@ final class FlowPage {
             a.contentFrame.removeAllViews();
             a.contentFrame.addView(a.flowView, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            a.updateBottomBar();
             return;
         }
         a.flowView = a.openFlow == null ? buildFlowList() : buildFlowDetail(a.openFlow);
         a.contentFrame.removeAllViews();
         a.contentFrame.addView(a.flowView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        a.updateBottomBar();
     }
 
     void saveFlows() {
@@ -850,8 +856,12 @@ final class FlowPage {
                 });
     }
 
-    /** 编辑组件定位弹窗：五种定位方式、组件名称、定位内容、默认值提示。 */
+    /** 编辑组件定位弹窗：Accessibility ID → resource-id → 文本类兜底。 */
     void showEditLocatorDialog(Flow flow, FlowStep step) {
+        showEditLocatorDialog(flow, step, null);
+    }
+
+    void showEditLocatorDialog(Flow flow, FlowStep step, Runnable onCancel) {
         LinearLayout content = new LinearLayout(a);
         content.setOrientation(LinearLayout.VERTICAL);
 
@@ -864,8 +874,8 @@ final class FlowPage {
 
         TextView modeLabel = a.ui.text("定位方式", 13, R.color.ui_secondary, a.WEIGHT_MEDIUM);
         content.addView(a.ui.withTop(modeLabel, 12));
-        String[] modes = {FlowStep.LOC_TEXT, FlowStep.LOC_TEXT_STARTS,
-                FlowStep.LOC_TEXT_CONTAINS, FlowStep.LOC_DESCRIPTION, FlowStep.LOC_RESOURCE_ID};
+        String[] modes = {FlowStep.LOC_DESCRIPTION, FlowStep.LOC_RESOURCE_ID,
+                FlowStep.LOC_TEXT, FlowStep.LOC_TEXT_STARTS, FlowStep.LOC_TEXT_CONTAINS};
         String[] selectedMode = {step.locatorMode};
         LinearLayout chips = new LinearLayout(a);
         chips.setOrientation(LinearLayout.HORIZONTAL);
@@ -915,7 +925,7 @@ final class FlowPage {
             content.addView(a.ui.withTop(a.ui.text("候选定位（每行一条）", 13,
                     R.color.ui_secondary, a.WEIGHT_MEDIUM), 12));
             candidateInput = multilineInput(candidateText(step),
-                    "资源ID=… / 描述=… / 文本=… / 文本开头=…", 2);
+                    "无障碍ID=… / 资源ID=… / 文本=… / 文本开头=…", 2);
             content.addView(candidateInput, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             content.addView(a.ui.withTop(a.ui.text(
@@ -947,7 +957,7 @@ final class FlowPage {
                     R.color.ui_secondary, a.WEIGHT_MEDIUM), 12));
             anchorInput = a.editText(step.hasAnchor()
                     ? candidateLine(step.anchorMode, step.anchorValue) : "");
-            anchorInput.setHint("资源ID=… / 描述=… / 文本=…");
+            anchorInput.setHint("无障碍ID=… / 资源ID=… / 文本=…");
             anchorInput.setContentDescription("锚点定位");
             content.addView(anchorInput, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, a.ui.dp(48)));
@@ -966,7 +976,7 @@ final class FlowPage {
                     R.color.ui_secondary, a.WEIGHT_MEDIUM), 12));
             validateInput = a.editText(step.hasValidation()
                     ? candidateLine(step.validateMode, step.validateValue) : "");
-            validateInput.setHint("资源ID=… / 描述=… / 文本=…");
+            validateInput.setHint("无障碍ID=… / 资源ID=… / 文本=…");
             validateInput.setContentDescription("点击后校验定位");
             content.addView(validateInput, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, a.ui.dp(48)));
@@ -998,6 +1008,9 @@ final class FlowPage {
                 new int[]{AppleDialog.BTN_NORMAL, AppleDialog.BTN_BOLD},
                 index -> {
                     if (index != 1) {
+                        if (onCancel != null) {
+                            onCancel.run();
+                        }
                         return;
                     }
                     String name = nameInput.getText().toString().trim();
@@ -1121,16 +1134,22 @@ final class FlowPage {
     }
 
     void showAddStepDialog(Flow flow) {
-        String[] labels = {"启动应用", "等待", "滑动", "返回", "输入", "断言", "截图",
-                "点击（坐标）"};
-        String[] actions = {FlowStep.ACTION_LAUNCH, FlowStep.ACTION_WAIT, FlowStep.ACTION_SWIPE,
-                FlowStep.ACTION_BACK, FlowStep.ACTION_INPUT, FlowStep.ACTION_ASSERT,
+        String[] labels = {"点击", "启动应用", "等待", "滑动", "返回", "输入", "回车",
+                "断言", "截图", "点击（坐标）"};
+        String[] actions = {FlowStep.ACTION_CLICK, FlowStep.ACTION_LAUNCH,
+                FlowStep.ACTION_WAIT, FlowStep.ACTION_SWIPE, FlowStep.ACTION_BACK,
+                FlowStep.ACTION_INPUT, FlowStep.ACTION_IME_ENTER, FlowStep.ACTION_ASSERT,
                 FlowStep.ACTION_SCREENSHOT, FlowStep.ACTION_CLICK};
-        int[] icons = {R.drawable.ic_open, R.drawable.ic_clock, R.drawable.ic_retry,
-                R.drawable.ic_back, R.drawable.ic_edit, R.drawable.ic_check,
-                R.drawable.ic_share, R.drawable.ic_edit};
+        int[] icons = {R.drawable.ic_edit, R.drawable.ic_open, R.drawable.ic_clock,
+                R.drawable.ic_retry, R.drawable.ic_back, R.drawable.ic_edit,
+                R.drawable.ic_retry, R.drawable.ic_check, R.drawable.ic_share,
+                R.drawable.ic_edit};
         AppleDialog.sheet(a, "添加步骤", null, labels, icons, -1, which -> {
-            if (FlowStep.ACTION_CLICK.equals(actions[which])) {
+            if (which == 0) {
+                showAddClickStep(flow);
+                return;
+            }
+            if (which == labels.length - 1) {
                 showAddCoordinateClickDialog(flow);
                 return;
             }
@@ -1170,6 +1189,28 @@ final class FlowPage {
         });
     }
 
+    /** 普通点击步骤先建空步骤并直接打开定位编辑；取消时撤销这次添加。 */
+    void showAddClickStep(Flow flow) {
+        FlowStep step = new FlowStep();
+        step.id = UUID.randomUUID().toString();
+        step.action = FlowStep.ACTION_CLICK;
+        step.name = "点击";
+        step.packageName = flow.targetPackage == null ? "" : flow.targetPackage;
+        step.createdAt = System.currentTimeMillis();
+        step.needsLocator = true;
+        a.history.push(flow.steps);
+        flow.steps.add(step);
+        flow.touch();
+        saveFlows();
+        showEditLocatorDialog(flow, step, () -> {
+            if (a.history.undoInto(flow)) {
+                saveFlows();
+                rebuildFlowView();
+                a.ui.toast("已取消添加点击步骤");
+            }
+        });
+    }
+
     /**
      * 为没有无障碍源码节点的图标控件补一个坐标点击步骤。
      * 坐标按屏幕宽高百分比填写，例如 BOSS 职位页右上角搜索入口约为 X=92%、Y=8.9%。
@@ -1189,7 +1230,7 @@ final class FlowPage {
         final EditText validateInput = a.editText(
                 "com.hpbr.bosszhipin".equals(flow.targetPackage)
                         ? "资源ID=com.hpbr.bosszhipin:id/et_search" : "");
-        validateInput.setHint("资源ID=… / 描述=… / 文本=…");
+        validateInput.setHint("无障碍ID=… / 资源ID=… / 文本=…");
         validateInput.setContentDescription("点击后校验定位");
         content.addView(a.ui.withTop(a.ui.text("点击后校验（可选）", 13,
                 R.color.ui_secondary, a.WEIGHT_MEDIUM), 12));
@@ -1364,7 +1405,7 @@ final class FlowPage {
             case FlowStep.LOC_RESOURCE_ID:
                 return "资源ID";
             case FlowStep.LOC_DESCRIPTION:
-                return "描述";
+                return "无障碍ID";
             case FlowStep.LOC_TEXT:
                 return "文本";
             case FlowStep.LOC_TEXT_STARTS:

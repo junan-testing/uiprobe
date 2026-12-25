@@ -25,4 +25,5 @@
     <color name="ui_ripple_primary">#33FFFFFF</color>
     <color name="ui_ripple_secondary">#1F0071EC</color>
     <color name="ui_image_dim">#26000000</color>
+    <color name="ic_brand_launcher_background">#000000</color>
 </resources>

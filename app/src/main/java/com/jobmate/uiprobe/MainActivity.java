@@ -80,6 +80,10 @@ public final class MainActivity extends Activity {
 
     // 页面容器与底部玻璃标签栏
     FrameLayout contentFrame;
+    FrameLayout appContainer;
+    SplashView splashView;
+    static boolean splashShown;
+    LinearLayout bottomTabBar;
     View probeView;
     View flowView;
     LinearLayout probeTabButton;
@@ -122,6 +126,10 @@ public final class MainActivity extends Activity {
         palette = settings.palette(this);
         configureWindow();
         setContentView(buildContent());
+        if (getIntent() == null
+                || !getIntent().getBooleanExtra(EXTRA_SAVE_RECORDING, false)) {
+            showSplashIfNeeded();
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
                     OnBackInvokedDispatcher.PRIORITY_DEFAULT, () -> {
@@ -131,6 +139,22 @@ public final class MainActivity extends Activity {
                     });
         }
         handleIntent(getIntent());
+    }
+
+    private void showSplashIfNeeded() {
+        if (splashShown || appContainer == null) {
+            return;
+        }
+        splashShown = true;
+        SplashView view = new SplashView(this, palette, () -> {
+            if (splashView != null) {
+                appContainer.removeView(splashView);
+                splashView = null;
+            }
+        });
+        splashView = view;
+        appContainer.addView(view, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
     }
 
     void handleIntent(Intent intent) {
@@ -185,6 +209,10 @@ public final class MainActivity extends Activity {
     }
 
     private boolean navigateBack() {
+        if (splashView != null) {
+            splashView.skip();
+            return true;
+        }
         if (currentTab == TAB_FLOW && flowPage.handleBack()) {
             return true;
         }
@@ -272,6 +300,7 @@ public final class MainActivity extends Activity {
                 Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
         tabParams.bottomMargin = ui.dp(18);
         root.addView(tabBar, tabParams);
+        bottomTabBar = tabBar;
         undoBar = buildUndoBar();
         FrameLayout.LayoutParams undoParams = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -282,7 +311,11 @@ public final class MainActivity extends Activity {
         contentFrame.addView(probeView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         styleTabs();
-        return shell;
+        FrameLayout container = new FrameLayout(this);
+        container.addView(shell, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        appContainer = container;
+        return container;
     }
 
     /**
@@ -388,6 +421,24 @@ public final class MainActivity extends Activity {
             probePage.render(UiSnapshot.state());
         }
         styleTabs();
+        updateBottomBar();
+    }
+
+    /** 子页面（流程详情/代码页、工作流详情、设置子页）统一隐藏底部导航。 */
+    void updateBottomBar() {
+        if (bottomTabBar == null) {
+            return;
+        }
+        boolean subpage = (currentTab == TAB_FLOW && flowPage.isSubpage())
+                || (currentTab == TAB_WORKFLOW && workflowPage.isSubpage())
+                || (currentTab == TAB_SETTINGS && settingsPage.isSubpage());
+        bottomTabBar.setVisibility(subpage ? View.GONE : View.VISIBLE);
+        if (undoBar != null && undoBar.getLayoutParams() instanceof FrameLayout.LayoutParams) {
+            FrameLayout.LayoutParams params =
+                    (FrameLayout.LayoutParams) undoBar.getLayoutParams();
+            params.bottomMargin = ui.dp(subpage ? 18 : 92);
+            undoBar.setLayoutParams(params);
+        }
     }
 
     void styleTabs() {

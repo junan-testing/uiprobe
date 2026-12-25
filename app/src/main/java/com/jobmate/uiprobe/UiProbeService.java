@@ -28,6 +28,7 @@ import java.util.Map;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 
 public final class UiProbeService extends AccessibilityService {
@@ -449,18 +450,81 @@ public final class UiProbeService extends AccessibilityService {
     /** 返回键录制：只记录不消费，按键照常传给目标应用。 */
     @Override
     protected boolean onKeyEvent(KeyEvent event) {
-        if (RecordingSession.isActive()
-                && event.getKeyCode() == KeyEvent.KEYCODE_BACK
-                && event.getAction() == KeyEvent.ACTION_DOWN
+        if (RecordingSession.isActive() && event.getAction() == KeyEvent.ACTION_DOWN
                 && event.getRepeatCount() == 0) {
+            int keyCode = event.getKeyCode();
+            if (keyCode == KeyEvent.KEYCODE_ENTER
+                    || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER
+                    || keyCode == KeyEvent.KEYCODE_SEARCH) {
+                if (hasFocusedEditable()) {
+                    recordImeEnter();
+                }
+                return super.onKeyEvent(event);
+            }
+            if (keyCode == KeyEvent.KEYCODE_BACK) {
             FlowStep step = new FlowStep();
             step.action = FlowStep.ACTION_BACK;
             step.name = "返回";
             step.packageName = recordingForeground.current();
             step.createdAt = System.currentTimeMillis();
             RecordingSession.recordStep(step);
+            }
         }
         return super.onKeyEvent(event);
+    }
+
+    private boolean hasFocusedEditable() {
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        if (root == null) {
+            return false;
+        }
+        AccessibilityNodeInfo focus = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
+        if (focus == null) {
+            return false;
+        }
+        CharSequence cls = focus.getClassName();
+        return focus.isEditable()
+                || (cls != null && (cls.toString().contains("EditText")
+                || cls.toString().contains("AutoCompleteTextView")));
+    }
+
+    /**
+     * Android 输入法回车多数走 InputConnection.performEditorAction，不会产生普通按键事件。
+     * 尽力捕获键盘无障碍点击和部分硬件/IME 按键；流程里也提供手动「回车」步骤可补。
+     */
+    private void recordImeEnter() {
+        FlowStep step = new FlowStep();
+        step.action = FlowStep.ACTION_IME_ENTER;
+        step.name = "回车";
+        step.packageName = recordingForeground.current();
+        step.createdAt = System.currentTimeMillis();
+        RecordingSession.recordStep(step);
+    }
+
+    private boolean isImeEnterClick(AccessibilityEvent event) {
+        StringBuilder label = new StringBuilder();
+        AccessibilityNodeInfo source = event.getSource();
+        if (source != null) {
+            if (source.getText() != null) {
+                label.append(NameSet.clean(source.getText())).append(' ');
+            }
+            if (source.getContentDescription() != null) {
+                label.append(NameSet.clean(source.getContentDescription())).append(' ');
+            }
+            if (source.getViewIdResourceName() != null) {
+                label.append(source.getViewIdResourceName()).append(' ');
+            }
+        }
+        if (!event.getText().isEmpty() && event.getText().get(0) != null) {
+            label.append(NameSet.clean(event.getText().get(0))).append(' ');
+        }
+        String probe = label.toString().toLowerCase(Locale.ROOT);
+        return probe.contains("回车") || probe.contains("搜索") || probe.contains("完成")
+                || probe.contains("前往") || probe.contains("发送")
+                || probe.contains("下一项") || probe.contains("enter")
+                || probe.contains("search") || probe.contains("done")
+                || probe.contains("send") || probe.contains("next")
+                || probe.contains("return") || probe.trim().equals("go");
     }
 
     private void handleRecordingEvent(AccessibilityEvent event, int type) {
@@ -469,12 +533,14 @@ public final class UiProbeService extends AccessibilityService {
         if (isIgnored(packageName)) {
             return;
         }
+        if (inputMethodPackages.contains(packageName)) {
+            if (type == AccessibilityEvent.TYPE_VIEW_CLICKED && isImeEnterClick(event)) {
+                recordImeEnter();
+            }
+            return;
+        }
         switch (type) {
             case AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED:
-                // 输入法窗口出现/收起不等于启动了输入法应用，不记启动步骤。
-                if (inputMethodPackages.contains(packageName)) {
-                    break;
-                }
                 if (recordingForeground.onForeground(packageName)) {
                     FlowStep launch = new FlowStep();
                     launch.action = FlowStep.ACTION_LAUNCH;
@@ -611,17 +677,7 @@ public final class UiProbeService extends AccessibilityService {
 
     /** 录制时即生成多条候选，换机型后优先按候选顺序找，而不是只尝试录制时的第一项。 */
     private static void populateCandidates(FlowStep step, String text, boolean input) {
-        step.addCandidate(step.locatorMode, step.locatorValue);
-        step.addCandidate(FlowStep.LOC_RESOURCE_ID, step.resourceId);
-        step.addCandidate(FlowStep.LOC_DESCRIPTION, step.description);
-        if (!input && text != null && !text.trim().isEmpty()) {
-            String trimmed = text.trim();
-            step.addCandidate(FlowStep.LOC_TEXT, trimmed);
-            String head = FlowStep.stripDynamicTail(trimmed);
-            if (!head.isEmpty() && !head.equals(trimmed)) {
-                step.addCandidate(FlowStep.LOC_TEXT_STARTS, head);
-            }
-        }
+        RecorderLogic.addRecordedCandidates(step, text, input);
     }
 
     /** 用 A11y 节点的屏幕 bounds 相对当前应用窗口计算比例兜底。 */
@@ -666,12 +722,12 @@ public final class UiProbeService extends AccessibilityService {
                         ? "" : NameSet.clean(parent.getText());
                 String mode = "";
                 String value = "";
-                if (!id.isEmpty()) {
-                    mode = FlowStep.LOC_RESOURCE_ID;
-                    value = id;
-                } else if (!desc.isEmpty()) {
+                if (!desc.isEmpty()) {
                     mode = FlowStep.LOC_DESCRIPTION;
                     value = desc;
+                } else if (!id.isEmpty()) {
+                    mode = FlowStep.LOC_RESOURCE_ID;
+                    value = id;
                 } else if (!text.isEmpty()) {
                     mode = FlowStep.LOC_TEXT;
                     value = text;

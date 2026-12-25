@@ -6,7 +6,8 @@ import java.util.List;
 /**
  * 流程中的一步。纯逻辑模型，不依赖 Android，可单元测试。
  *
- * 定位方式与海投助手截图一致：文本 / 文本开头 / 文本包含 / 描述 / 资源 ID。
+ * 定位优先级：Accessibility ID（content-desc）→ resource-id → 文本类兜底；
+ * XPath 只在代码导出时作为最后一级兜底，不抢原生定位。
  * 识别不到组件的点击记为坐标步（needsLocator=true），界面标「需补定位」。
  * 密码输入不记明文，inputText 存变量占位 {@link #PASSWORD_PLACEHOLDER}。
  */
@@ -21,6 +22,7 @@ final class FlowStep {
     static final String ACTION_SWIPE = "swipe";
     static final String ACTION_ASSERT = "assert";
     static final String ACTION_SCREENSHOT = "screenshot";
+    static final String ACTION_IME_ENTER = "ime_enter";
 
     static final String LOC_TEXT = "text";
     static final String LOC_TEXT_STARTS = "text_starts_with";
@@ -173,8 +175,8 @@ final class FlowStep {
         ArrayList<Candidate> result = new ArrayList<>();
         addUnique(result, locatorMode, locatorValue);
         if (candidates.isEmpty()) {
-            addUnique(result, LOC_RESOURCE_ID, resourceId);
             addUnique(result, LOC_DESCRIPTION, description);
+            addUnique(result, LOC_RESOURCE_ID, resourceId);
             return result;
         }
         for (Candidate candidate : candidates) {
@@ -217,7 +219,7 @@ final class FlowStep {
             case LOC_TEXT_CONTAINS:
                 return "文本包含";
             case LOC_DESCRIPTION:
-                return "描述";
+                return "无障碍 ID";
             case LOC_RESOURCE_ID:
                 return "资源 ID";
             default:
@@ -247,15 +249,16 @@ final class FlowStep {
                 return "断言";
             case ACTION_SCREENSHOT:
                 return "截图";
+            case ACTION_IME_ENTER:
+                return "回车";
             default:
                 return action == null ? "" : action;
         }
     }
 
     /**
-     * 默认定位规则（与截图一致，文本优先）：
-     * 有文本 → 文本；文本带动态数字尾巴（如「全部 128」）→ 文本开头 + 去尾巴；
-     * 无文本有描述 → 描述；再无 → 资源 ID；都没有 → 无定位（坐标步）。
+     * 默认定位规则：Accessibility ID（content-desc）→ resource-id → 文本兜底。
+     * 文本带动态数字尾巴（如「全部 128」）时改用文本开头 + 去尾巴。
      *
      * @return {mode, value}
      */
@@ -263,6 +266,12 @@ final class FlowStep {
         String t = text == null ? "" : text.trim();
         String d = description == null ? "" : description.trim();
         String r = resourceId == null ? "" : resourceId.trim();
+        if (!d.isEmpty()) {
+            return new String[]{LOC_DESCRIPTION, d};
+        }
+        if (!r.isEmpty()) {
+            return new String[]{LOC_RESOURCE_ID, r};
+        }
         if (!t.isEmpty()) {
             String head = stripDynamicTail(t);
             if (!head.equals(t) && !head.isEmpty()) {
@@ -270,27 +279,21 @@ final class FlowStep {
             }
             return new String[]{LOC_TEXT, t};
         }
-        if (!d.isEmpty()) {
-            return new String[]{LOC_DESCRIPTION, d};
-        }
-        if (!r.isEmpty()) {
-            return new String[]{LOC_RESOURCE_ID, r};
-        }
         return new String[]{LOC_NONE, ""};
     }
 
     /**
      * 输入框默认定位不使用当前输入值（录制时它正是刚输入的内容，回放时通常为空）。
-     * 优先资源 ID，其次内容描述；都没有时保持 LOC_NONE，交给界面提示补定位。
+     * 优先 Accessibility ID（content-desc），其次资源 ID；都没有时保持 LOC_NONE。
      */
     static String[] defaultInputLocator(String description, String resourceId) {
         String d = description == null ? "" : description.trim();
         String r = resourceId == null ? "" : resourceId.trim();
-        if (!r.isEmpty()) {
-            return new String[]{LOC_RESOURCE_ID, r};
-        }
         if (!d.isEmpty()) {
             return new String[]{LOC_DESCRIPTION, d};
+        }
+        if (!r.isEmpty()) {
+            return new String[]{LOC_RESOURCE_ID, r};
         }
         return new String[]{LOC_NONE, ""};
     }

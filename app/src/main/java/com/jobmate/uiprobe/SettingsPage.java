@@ -40,6 +40,10 @@ final class SettingsPage {
         this.a = activity;
     }
 
+    boolean isSubpage() {
+        return a.settingsSubpage != 0;
+    }
+
     void rebuildSettingsView() {
         View view;
         switch (a.settingsSubpage) {
@@ -68,6 +72,7 @@ final class SettingsPage {
         a.contentFrame.removeAllViews();
         a.contentFrame.addView(view, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        a.updateBottomBar();
     }
 
     /** 系统返回键：设置各级子页按左上角返回的同一层级后退。 */
@@ -697,16 +702,15 @@ final class SettingsPage {
         ring.setAlpha(0.42f);
         ball.addView(ring, new FrameLayout.LayoutParams(a.ui.dp(58), a.ui.dp(58)));
         View core = new View(a);
-        GradientDrawable coreBg = a.ui.circle(a.palette.accent);
+        GradientDrawable coreBg = a.ui.circle(0xFF000000);
         coreBg.setStroke(a.ui.dp(2), 0xE6FFFFFF);
         core.setBackground(coreBg);
         ball.addView(core, new FrameLayout.LayoutParams(
                 a.ui.dp(46), a.ui.dp(46), Gravity.CENTER));
         ImageView icon = new ImageView(a);
-        icon.setImageResource(R.drawable.ic_probe);
-        icon.setColorFilter(0xFFFFFFFF);
+        icon.setImageResource(R.drawable.ic_brand_ball);
         ball.addView(icon, new FrameLayout.LayoutParams(
-                a.ui.dp(23), a.ui.dp(23), Gravity.CENTER));
+                a.ui.dp(40), a.ui.dp(40), Gravity.CENTER));
         return ball;
     }
 

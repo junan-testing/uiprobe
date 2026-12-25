@@ -15,6 +15,21 @@ final class RecorderLogic {
     private RecorderLogic() {
     }
 
+    /** 录制候选统一按 Accessibility ID → resource-id → 文本兜底排序。 */
+    static void addRecordedCandidates(FlowStep step, String text, boolean input) {
+        step.addCandidate(FlowStep.LOC_DESCRIPTION, step.description);
+        step.addCandidate(FlowStep.LOC_RESOURCE_ID, step.resourceId);
+        if (input || text == null || text.trim().isEmpty()) {
+            return;
+        }
+        String trimmed = text.trim();
+        step.addCandidate(FlowStep.LOC_TEXT, trimmed);
+        String head = FlowStep.stripDynamicTail(trimmed);
+        if (!head.isEmpty() && !head.equals(trimmed)) {
+            step.addCandidate(FlowStep.LOC_TEXT_STARTS, head);
+        }
+    }
+
     /**
      * 追加一步，带合并规则：
      * - 输入步：上一步是同一输入框的输入步时，更新其内容为最终值，不新增。
@@ -47,6 +62,11 @@ final class RecorderLogic {
             if (FlowStep.ACTION_CLICK.equals(next.action)
                     && FlowStep.ACTION_CLICK.equals(last.action)
                     && sameComponent(last, next)
+                    && nowMs - last.createdAt <= CLICK_DEDUPE_MS) {
+                return false;
+            }
+            if (FlowStep.ACTION_IME_ENTER.equals(next.action)
+                    && FlowStep.ACTION_IME_ENTER.equals(last.action)
                     && nowMs - last.createdAt <= CLICK_DEDUPE_MS) {
                 return false;
             }

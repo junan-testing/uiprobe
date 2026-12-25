@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.GestureDescription;
 import android.graphics.Path;
 import android.graphics.Rect;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -180,6 +181,9 @@ final class ReplayEngine {
             case FlowStep.ACTION_SCREENSHOT:
                 succeed(step, "已记录截图点");
                 break;
+            case FlowStep.ACTION_IME_ENTER:
+                imeEnter(step);
+                break;
             case FlowStep.ACTION_SCROLL:
             case FlowStep.ACTION_SWIPE:
                 swipe(step);
@@ -274,6 +278,41 @@ final class ReplayEngine {
                     ? "密码已输入（不落盘）" : "已输入");
         } else {
             fail(step, "输入框拒绝设置文本");
+        }
+    }
+
+    private void imeEnter(FlowStep step) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            fail(step, "回车回放需要 Android 11 及以上");
+            return;
+        }
+        AccessibilityNodeInfo focused = null;
+        for (AccessibilityNodeInfo root : host.roots()) {
+            if (root == null) {
+                continue;
+            }
+            AccessibilityNodeInfo candidate = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
+            if (candidate == null) {
+                continue;
+            }
+            CharSequence cls = candidate.getClassName();
+            if (candidate.isEditable()
+                    || (cls != null && (cls.toString().contains("EditText")
+                    || cls.toString().contains("AutoCompleteTextView")))) {
+                focused = candidate;
+                break;
+            }
+        }
+        if (focused == null) {
+            retryOrFail(step, "没有聚焦的输入框，无法回车");
+            return;
+        }
+        boolean performed = focused.performAction(
+                AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.getId());
+        if (performed) {
+            succeedDelayed(step, "已回车");
+        } else {
+            fail(step, "当前输入框没有响应回车");
         }
     }
 

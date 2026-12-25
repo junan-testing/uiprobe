@@ -155,6 +155,15 @@ final class PageObjectExporter {
                 testLines.add("    page." + method + "()");
                 continue;
             }
+            if (FlowStep.ACTION_IME_ENTER.equals(action)) {
+                String method = "press_enter_" + number;
+                methods.add("    @allure.step(\"回车\")\n"
+                        + "    def " + method + "(self) -> \"" + className + "\":\n"
+                        + "        self.driver.press_keycode(66)\n"
+                        + "        return self");
+                testLines.add("    page." + method + "()");
+                continue;
+            }
             if (FlowStep.ACTION_SCREENSHOT.equals(action)) {
                 String method = "screenshot_" + number;
                 String path = "screenshot/" + slug + "_" + number + ".png";
@@ -198,6 +207,7 @@ final class PageObjectExporter {
             }
 
             ArrayList<String> candidateConsts = new ArrayList<>();
+            ArrayList<String> xpathConsts = new ArrayList<>();
             for (int j = 0; j < candidates.size(); j++) {
                 FlowStep.Candidate candidate = candidates.get(j);
                 String name = "LOC_" + number + "_" + (j + 1);
@@ -205,7 +215,15 @@ final class PageObjectExporter {
                         + locatorExpression(candidate.mode, candidate.value,
                         flow.targetPackage));
                 candidateConsts.add(name);
+                if (isTextMode(candidate.mode)) {
+                    String xpathName = name + "_XPATH";
+                    locators.add("    " + xpathName + " = "
+                            + xpathLocatorExpression(candidate.mode, candidate.value));
+                    xpathConsts.add(xpathName);
+                }
             }
+            // 最后防线：所有 UiSelector / accessibility id / id 均失败后才尝试 XPath。
+            candidateConsts.addAll(xpathConsts);
             String anchorConst = null;
             if (step.hasAnchor()) {
                 anchorConst = "ANCHOR_" + number;
@@ -494,10 +512,10 @@ final class PageObjectExporter {
     }
 
     private static int candidatePriority(String mode) {
-        if (FlowStep.LOC_RESOURCE_ID.equals(mode)) {
+        if (FlowStep.LOC_DESCRIPTION.equals(mode)) {
             return 0;
         }
-        if (FlowStep.LOC_DESCRIPTION.equals(mode)) {
+        if (FlowStep.LOC_RESOURCE_ID.equals(mode)) {
             return 1;
         }
         return 2;
@@ -591,12 +609,12 @@ final class PageObjectExporter {
         String mode = step.locatorMode == null ? "" : step.locatorMode;
         String value = step.locatorValue == null ? "" : step.locatorValue.trim();
         if (mode.isEmpty() || FlowStep.LOC_NONE.equals(mode) || value.isEmpty()) {
-            if (step.resourceId != null && !step.resourceId.trim().isEmpty()) {
-                mode = FlowStep.LOC_RESOURCE_ID;
-                value = step.resourceId.trim();
-            } else if (step.description != null && !step.description.trim().isEmpty()) {
+            if (step.description != null && !step.description.trim().isEmpty()) {
                 mode = FlowStep.LOC_DESCRIPTION;
                 value = step.description.trim();
+            } else if (step.resourceId != null && !step.resourceId.trim().isEmpty()) {
+                mode = FlowStep.LOC_RESOURCE_ID;
+                value = step.resourceId.trim();
             } else {
                 return null;
             }
@@ -635,16 +653,49 @@ final class PageObjectExporter {
             return "(AppiumBy.ACCESSIBILITY_ID, "
                     + LocatorPython.pythonString(value) + ")";
         }
-        String xpath;
+        if (FlowStep.LOC_TEXT.equals(mode)) {
+            return androidUiSelectorExpression("text", value);
+        }
+        if (FlowStep.LOC_TEXT_STARTS.equals(mode)) {
+            return androidUiSelectorExpression("textStartsWith", value);
+        }
+        if (FlowStep.LOC_TEXT_CONTAINS.equals(mode)) {
+            return androidUiSelectorExpression("textContains", value);
+        }
+        return null;
+    }
+
+    private static boolean isTextMode(String mode) {
+        return FlowStep.LOC_TEXT.equals(mode)
+                || FlowStep.LOC_TEXT_STARTS.equals(mode)
+                || FlowStep.LOC_TEXT_CONTAINS.equals(mode);
+    }
+
+    private static String xpathLocatorExpression(String mode, String value) {
         String literal = LocatorBuilder.xpathLiteral(value);
         if (FlowStep.LOC_TEXT.equals(mode)) {
-            xpath = "//*[@text=" + literal + "]";
-        } else if (FlowStep.LOC_TEXT_STARTS.equals(mode)) {
-            xpath = "//*[starts-with(@text, " + literal + ")]";
-        } else {
-            xpath = "//*[contains(@text, " + literal + ")]";
+            return "(AppiumBy.XPATH, "
+                    + LocatorPython.pythonString("//*[@text=" + literal + "]") + ")";
         }
-        return "(AppiumBy.XPATH, " + LocatorPython.pythonString(xpath) + ")";
+        if (FlowStep.LOC_TEXT_STARTS.equals(mode)) {
+            return "(AppiumBy.XPATH, "
+                    + LocatorPython.pythonString("//*[starts-with(@text, "
+                    + literal + ")]") + ")";
+        }
+        return "(AppiumBy.XPATH, "
+                + LocatorPython.pythonString("//*[contains(@text, "
+                + literal + ")]") + ")";
+    }
+
+    private static String androidUiSelectorExpression(String method, String value) {
+        String escaped = value == null ? "" : value
+                .replace("\\", "\\\\")
+                .replace("\"", "\\\"")
+                .replace("\n", "\\n")
+                .replace("\r", "\\r");
+        return "(AppiumBy.ANDROID_UIAUTOMATOR, "
+                + LocatorPython.pythonString("new UiSelector()." + method
+                + "(\"" + escaped + "\")") + ")";
     }
 
     private static String swipeDirection(String note) {

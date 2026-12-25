@@ -520,15 +520,14 @@ final class OverlayController implements RecordingSession.Listener {
         ring.setBackground(haloDrawable(accent()));
         ball.addView(ring, new FrameLayout.LayoutParams(dp(58), dp(58)));
         ballCore = new View(context);
-        ballCore.setBackground(circle(accent()));
+        ballCore.setBackground(circle(0xFF000000));
         FrameLayout.LayoutParams coreParams = new FrameLayout.LayoutParams(dp(46), dp(46));
         coreParams.gravity = Gravity.CENTER;
         ball.addView(ballCore, coreParams);
         ballIcon = new ImageView(context);
-        ballIcon.setImageResource(R.drawable.ic_probe);
-        ballIcon.setColorFilter(0xFFFFFFFF);
+        ballIcon.setImageResource(R.drawable.ic_brand_ball);
         ballIcon.setContentDescription("UI辅助测试悬浮窗，点按展开探查与录制");
-        FrameLayout.LayoutParams iconParams = new FrameLayout.LayoutParams(dp(23), dp(23));
+        FrameLayout.LayoutParams iconParams = new FrameLayout.LayoutParams(dp(40), dp(40));
         iconParams.gravity = Gravity.CENTER;
         ball.addView(ballIcon, iconParams);
         ball.setElevation(dp(12));
@@ -886,6 +885,7 @@ final class OverlayController implements RecordingSession.Listener {
         int color;
         int iconRes;
         boolean breathe;
+        boolean brand = false;
         if (RecordingSession.isRecording() && !RecordingSession.isPaused()) {
             color = danger();
             iconRes = R.drawable.ic_record;
@@ -904,12 +904,20 @@ final class OverlayController implements RecordingSession.Listener {
             breathe = false;
         } else {
             color = accent();
-            iconRes = R.drawable.ic_probe;
+            iconRes = R.drawable.ic_brand_ball;
             breathe = true;
+            brand = true;
         }
         ring.setBackground(haloDrawable(color));
-        ballCore.setBackground(circle(color));
+        ballCore.setBackground(circle(brand ? 0xFF000000 : color));
         ballIcon.setImageResource(iconRes);
+        if (brand) {
+            ballIcon.clearColorFilter();
+            setBallIconSize(40);
+        } else {
+            ballIcon.setColorFilter(0xFFFFFFFF);
+            setBallIconSize(23);
+        }
         if (breathe) {
             startBreathing();
         } else {
@@ -917,6 +925,17 @@ final class OverlayController implements RecordingSession.Listener {
             ball.setScaleX(1f);
             ball.setScaleY(1f);
         }
+    }
+
+    private void setBallIconSize(int sizeDp) {
+        ViewGroup.LayoutParams params = ballIcon.getLayoutParams();
+        int size = dp(sizeDp);
+        if (params.width == size && params.height == size) {
+            return;
+        }
+        params.width = size;
+        params.height = size;
+        ballIcon.setLayoutParams(params);
     }
 
     private void startBreathing() {

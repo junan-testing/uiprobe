@@ -131,10 +131,55 @@ public class PageObjectExporterTest {
 
         PageObjectExporter.Bundle bundle = PageObjectExporter.export(flow, ".MainActivity");
 
-        assertTrue(bundle.pageCode.contains("LOC_1_1 = (AppiumBy.ID,"));
-        assertTrue(bundle.pageCode.contains("LOC_1_2 = (AppiumBy.ACCESSIBILITY_ID,"));
+        assertTrue(bundle.pageCode.contains("LOC_1_1 = (AppiumBy.ACCESSIBILITY_ID,"));
+        assertTrue(bundle.pageCode.contains("LOC_1_2 = (AppiumBy.ID,"));
         assertTrue(bundle.pageCode.contains(
                 "self._first_visible(self.LOC_1_1, self.LOC_1_2)"));
+    }
+
+    @Test
+    public void locatorPriorityEndsWithUiSelectorThenXPathFallback() {
+        Flow flow = new Flow();
+        flow.name = "保存按钮";
+        flow.targetPackage = "com.demo.app";
+        FlowStep click = new FlowStep();
+        click.action = FlowStep.ACTION_CLICK;
+        click.name = "点击保存";
+        click.locatorMode = FlowStep.LOC_DESCRIPTION;
+        click.locatorValue = "保存按钮";
+        click.addCandidate(FlowStep.LOC_DESCRIPTION, "保存按钮");
+        click.addCandidate(FlowStep.LOC_RESOURCE_ID, "com.demo.app:id/save");
+        click.addCandidate(FlowStep.LOC_TEXT, "保存");
+        flow.steps.add(click);
+
+        PageObjectExporter.Bundle bundle = PageObjectExporter.export(flow, ".MainActivity");
+        String code = bundle.pageCode;
+
+        int desc = code.indexOf("LOC_1_1 = (AppiumBy.ACCESSIBILITY_ID,");
+        int id = code.indexOf("LOC_1_2 = (AppiumBy.ID,");
+        int uiSelector = code.indexOf("LOC_1_3 = (AppiumBy.ANDROID_UIAUTOMATOR,");
+        int xpath = code.indexOf("LOC_1_3_XPATH = (AppiumBy.XPATH,");
+        assertTrue(desc >= 0 && desc < id && id < uiSelector && uiSelector < xpath);
+        assertTrue(code.contains("new UiSelector().text("));
+        assertTrue(code.contains(
+                "self._first_visible(self.LOC_1_1, self.LOC_1_2, "
+                        + "self.LOC_1_3, self.LOC_1_3_XPATH)"));
+    }
+
+    @Test
+    public void imeEnterStepExportsEnterKeyCode() {
+        Flow flow = new Flow();
+        flow.name = "搜索回车";
+        flow.targetPackage = "com.demo.app";
+        FlowStep enter = new FlowStep();
+        enter.action = FlowStep.ACTION_IME_ENTER;
+        enter.name = "回车";
+        flow.steps.add(enter);
+
+        PageObjectExporter.Bundle bundle = PageObjectExporter.export(flow, ".MainActivity");
+
+        assertTrue(bundle.pageCode.contains("def press_enter_1(self)"));
+        assertTrue(bundle.pageCode.contains("self.driver.press_keycode(66)"));
     }
 
     @Test

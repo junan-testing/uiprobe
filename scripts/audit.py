@@ -257,6 +257,8 @@ RULES = [
     rule("功能", "FN-27", "录制中断草稿可恢复/丢弃", "java", r"FlowStore\.loadDraft\("),
     rule("功能", "FN-28", "完整无障碍树生成 XPath / UiSelector 候选（唯一性与祖先上下文）", "java",
          r"class LocatorBuilder[\s\S]{0,4000}xpathStable"),
+    rule("功能", "FN-29", "开始新录制时重置前台包，避免漏录启动应用步骤", "service",
+         r"recordingForeground\.reset\(packageOf\("),
     rule("易用性", "EU-15", "步骤排序/删除有撤销栈", "java", r"class History"),
     rule("性能", "PF-15", "局部小图从共享截图绘制（文档约束）", "docs", r"共享的整屏截图"),
 
@@ -285,6 +287,8 @@ RULES = [
          "drawable", "", mode="vector_path", severity="error"),
     rule("兼容性", "CP-16", "图标加载异常兜底（不因单个坏 drawable 崩主线程与无障碍服务）",
          "java", r"图标资源加载失败", mode="mincount", count=2),
+    rule("兼容性", "CP-17", "Android 11+ 包可见性可查询其他启动器应用（回放启动应用）", "manifest",
+         r"<queries>[\s\S]{0,800}android\.intent\.category\.LAUNCHER[\s\S]{0,80}</queries>"),
 
     # ---------------- 易用性 ----------------
     rule("易用性", "EU-01", "全局统一反馈入口 Feedback.toast", "java", r"class Feedback[\s\S]{0,600}static void toast"),

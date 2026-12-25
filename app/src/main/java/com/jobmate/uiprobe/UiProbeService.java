@@ -53,7 +53,7 @@ public final class UiProbeService extends AccessibilityService {
     private final Runnable shotTask = this::requestScreenshot;
 
     private OverlayController overlay;
-    private String lastForegroundPackage = "";
+    private final RecordingForeground recordingForeground = new RecordingForeground();
 
     static boolean isRunning() {
         return instance != null;
@@ -160,7 +160,13 @@ public final class UiProbeService extends AccessibilityService {
             Feedback.toast(this, "回放进行中，先停止回放再录制");
             return;
         }
+        boolean freshRecording = resumeDraft == null;
         RecordingSession.start(this, resumeDraft);
+        if (freshRecording) {
+            // 从主界面开始录制时当前前台是本应用；清掉上次录制残留的目标包，
+            // 这样用户进入目标应用时才会记录“启动应用”步骤。
+            recordingForeground.reset(packageOf(getRootInActiveWindow()));
+        }
         ensureOverlay();
         OpLog.info(this, resumeDraft != null ? "继续录制" : "开始录制");
         Feedback.toast(this, resumeDraft != null
@@ -426,7 +432,7 @@ public final class UiProbeService extends AccessibilityService {
             FlowStep step = new FlowStep();
             step.action = FlowStep.ACTION_BACK;
             step.name = "返回";
-            step.packageName = lastForegroundPackage;
+            step.packageName = recordingForeground.current();
             step.createdAt = System.currentTimeMillis();
             RecordingSession.recordStep(step);
         }
@@ -441,8 +447,7 @@ public final class UiProbeService extends AccessibilityService {
         }
         switch (type) {
             case AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED:
-                if (!packageName.isEmpty() && !packageName.equals(lastForegroundPackage)) {
-                    lastForegroundPackage = packageName;
+                if (recordingForeground.onForeground(packageName)) {
                     FlowStep launch = new FlowStep();
                     launch.action = FlowStep.ACTION_LAUNCH;
                     launch.name = "启动 " + packageName;

@@ -65,6 +65,12 @@ final class SettingsPage {
             case 6:
                 view = buildAboutPage();
                 break;
+            case 7:
+                view = buildGuidePage();
+                break;
+            case 8:
+                view = buildDataPrivacyPage();
+                break;
             default:
                 view = buildSettingsHome();
                 break;
@@ -186,7 +192,7 @@ final class SettingsPage {
         try {
             return a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName;
         } catch (Exception e) {
-            return "2.7.0";
+            return "2.11.0";
         }
     }
 
@@ -199,7 +205,7 @@ final class SettingsPage {
         LinearLayout group = a.ui.group();
         List<OpLog.Entry> logs = OpLog.readAll(a);
         int errors = OpLog.countLevel(logs, OpLog.ERROR);
-        group.addView(settingsRow(R.drawable.ic_info, "版本信息", "UI 辅助测试",
+        group.addView(settingsRow(R.drawable.ic_info, "版本信息", "UI探针",
                 "v" + appVersion(), false,
                 () -> a.ui.toast("当前版本 v" + appVersion() + "，已是最新")));
         group.addView(a.ui.divider(56));
@@ -220,6 +226,20 @@ final class SettingsPage {
                     rebuildSettingsView();
                 }));
         content.addView(a.ui.withTop(group, 14));
+
+        LinearLayout helpEntry = a.ui.group();
+        helpEntry.addView(settingsRow(R.drawable.ic_probe, "使用说明",
+                "动画演示权限、探查、录制、编辑、回放和导出", "", false, () -> {
+                    a.settingsSubpage = 7;
+                    rebuildSettingsView();
+                }));
+        helpEntry.addView(a.ui.divider(56));
+        helpEntry.addView(settingsRow(R.drawable.ic_license, "数据与隐私",
+                "本机数据、权限用途与删除方式说明", "", false, () -> {
+                    a.settingsSubpage = 8;
+                    rebuildSettingsView();
+                }));
+        content.addView(a.ui.withTop(helpEntry, 14));
 
         LinearLayout aboutEntry = a.ui.group();
         aboutEntry.addView(settingsRow(R.drawable.ic_info, "关于",
@@ -243,8 +263,8 @@ final class SettingsPage {
                     rebuildSettingsView();
                 }));
         about.addView(a.ui.divider(56));
-        about.addView(settingsRow(R.drawable.ic_star, "给 UI 辅助测试点个 Star", null, "",
-                false, () -> openUrl("https://gitee.com/lyh53/appium-ui-probe",
+        about.addView(settingsRow(R.drawable.ic_star, "给 UI探针点个 Star", null, "",
+                false, () -> openUrl("https://gitee.com/lyh53/uiprobe",
                         "正在打开 Gitee，感谢 Star")));
         about.addView(a.ui.divider(56));
         about.addView(settingsRow(R.drawable.ic_license, "开源协议", "本应用以 Apache-2.0 开源",
@@ -833,7 +853,7 @@ final class SettingsPage {
                 ViewGroup.LayoutParams.MATCH_PARENT, a.ui.dp(48));
         fullParams.topMargin = a.ui.dp(12);
         licenseCard.addView(full, fullParams);
-        TextView link = a.ui.text("LICENSE · gitee.com/lyh53/appium-ui-probe", 12,
+        TextView link = a.ui.text("LICENSE · gitee.com/lyh53/uiprobe", 12,
                 R.color.ui_secondary, a.WEIGHT_REGULAR);
         link.setTypeface(Typeface.MONOSPACE);
         licenseCard.addView(a.ui.withTop(link, 10));
@@ -876,8 +896,152 @@ final class SettingsPage {
             return out.toString("UTF-8");
         } catch (Exception e) {
             return "Apache License 2.0\n\n完整协议文本见仓库根目录 LICENSE 文件：\n"
-                    + "https://gitee.com/lyh53/appium-ui-probe";
+                    + "https://gitee.com/lyh53/uiprobe";
         }
+    }
+
+    // ---------- 使用说明 / 数据与隐私 ----------
+
+    View buildGuidePage() {
+        LinearLayout content = new LinearLayout(a);
+        content.addView(subpageHeader("使用说明", 0));
+
+        LinearLayout intro = a.ui.card();
+        intro.addView(a.ui.text("按顺序看一遍，就能开始用", 17, R.color.ui_text,
+                a.WEIGHT_BOLD));
+        TextView introBody = a.ui.text(
+                "下面的动画会循环播放，演示关键操作。第一次使用时，建议按 01 → 07 的顺序完成准备；"
+                        + "实际页面上的按钮文案以当前版本为准。",
+                13, R.color.ui_secondary, a.WEIGHT_REGULAR);
+        introBody.setLineSpacing(0, 1.25f);
+        intro.addView(a.ui.withTop(introBody, 6));
+        content.addView(a.ui.withTop(intro, 14));
+
+        addGuideCard(content, "01", "先开启两个权限", GuideAnimationView.MODE_PERMISSION,
+                "开启「无障碍服务」和「悬浮窗」。顶部的无障碍横幅、探查页状态条和「显示悬浮窗，开始探查」按钮都可以直接进入对应设置。",
+                "操作路径：顶部横幅 / 探查页状态条");
+        addGuideCard(content, "02", "探查并冻结页面", GuideAnimationView.MODE_PROBE,
+                "切到目标 App，后点悬浮球展开面板，再点「冻结探查」，当前页面会锁定，回到 UI探针可以慢慢看控件。",
+                "操作路径：悬浮球 → 冻结探查");
+        addGuideCard(content, "03", "录制一条流程", GuideAnimationView.MODE_RECORD,
+                "悬浮球展开 → 录制 → 在目标 App 正常点击、输入、滑动 → 点停止 → 回主应用命名并选择保存文件夹。",
+                "操作路径：悬浮球 → 录制 → 停止 → 保存");
+        addGuideCard(content, "04", "像填空一样编辑步骤", GuideAnimationView.MODE_EDIT,
+                "点步骤卡片或更多操作里的「编辑」。点击/输入只填控件文字、控件 ID 和输入内容；等待只填秒数；启动填包名；滑动选方向和距离。不需要的字段留空即可。",
+                "操作路径：步骤卡片 → 编辑 → 保存");
+        addGuideCard(content, "05", "用文件夹整理流程", GuideAnimationView.MODE_FOLDER,
+                "在流程页新建文件夹，长按流程卡右侧的拖拽手柄拖到文件夹，或在流程更多操作里选「移动到」。文件夹始终显示在流程列表上方。",
+                "操作路径：流程页 → 新建文件夹 / 拖拽 / 移动到");
+        addGuideCard(content, "06", "在悬浮窗里回放", GuideAnimationView.MODE_REPLAY,
+                "悬浮球展开 → 回放 → 点击选择一条流程 → 点「开始回放」。也可以在流程卡片上直接点回放。回放结束会在面板顶部显示结果；需要中途停止时用面板上的停止按钮。",
+                "操作路径：悬浮球 → 回放 → 选流程 → 开始回放");
+        addGuideCard(content, "07", "导出自动化代码", GuideAnimationView.MODE_EXPORT,
+                "流程详情里点「导出自动化代码」，再点「下载全部」下载页面对象和 pytest 两个 .py 文件；文件夹里点「批量导出」，生成多个流程代码和 README 说明，再用「查看导出文件」打开目录。",
+                "操作路径：流程详情 / 文件夹 → 导出");
+
+        LinearLayout tail = a.ui.card();
+        TextView tailText = a.ui.text(
+                "进阶：在流程页把多个流程引用成「编排」，就得到业务模块；在流程或编排详情点「定时」，"
+                        + "可以按一次性、每天或间隔重复执行。",
+                13, R.color.ui_secondary, a.WEIGHT_REGULAR);
+        tailText.setLineSpacing(0, 1.25f);
+        tail.addView(tailText);
+        content.addView(a.ui.withTop(tail, 14));
+        return settingsScroll(content);
+    }
+
+    void addGuideCard(LinearLayout content, String number, String title, int mode,
+                      String body, String path) {
+        LinearLayout card = a.ui.card();
+        LinearLayout head = a.ui.row();
+        TextView numberView = a.ui.text(number, 12, R.color.ui_accent_text, a.WEIGHT_BOLD);
+        numberView.setGravity(Gravity.CENTER);
+        numberView.setBackground(a.ui.circle(a.palette.tonal));
+        head.addView(numberView, new LinearLayout.LayoutParams(a.ui.dp(27), a.ui.dp(27)));
+        TextView titleView = a.ui.text(title, 17, R.color.ui_text, a.WEIGHT_BOLD);
+        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        titleParams.setMarginStart(a.ui.dp(10));
+        head.addView(titleView, titleParams);
+        TextView badge = a.ui.text("动态演示", 11, R.color.ui_accent_text, a.WEIGHT_BOLD);
+        badge.setPadding(a.ui.dp(8), a.ui.dp(4), a.ui.dp(8), a.ui.dp(4));
+        badge.setBackground(a.ui.round(a.palette.tonal, 999));
+        head.addView(badge);
+        card.addView(head);
+
+        GuideAnimationView demo = new GuideAnimationView(a, mode, a.palette);
+        LinearLayout.LayoutParams demoParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, a.ui.dp(158));
+        demoParams.topMargin = a.ui.dp(10);
+        card.addView(demo, demoParams);
+
+        TextView bodyView = a.ui.text(body, 13, R.color.ui_secondary, a.WEIGHT_REGULAR);
+        bodyView.setLineSpacing(0, 1.25f);
+        card.addView(a.ui.withTop(bodyView, 8));
+        TextView pathView = a.ui.text(path, 12, R.color.ui_accent_text, a.WEIGHT_MEDIUM);
+        pathView.setLineSpacing(0, 1.15f);
+        pathView.setBackground(a.ui.round(a.palette.tonal, 10));
+        pathView.setPadding(a.ui.dp(10), a.ui.dp(7), a.ui.dp(10), a.ui.dp(7));
+        card.addView(a.ui.withTop(pathView, 8));
+        content.addView(a.ui.withTop(card, 12));
+    }
+
+    View buildDataPrivacyPage() {
+        LinearLayout content = new LinearLayout(a);
+        content.addView(subpageHeader("数据与隐私", 0));
+
+        LinearLayout cover = a.ui.card();
+        cover.addView(a.ui.text("本机处理，主动导出", 17, R.color.ui_text,
+                a.WEIGHT_BOLD));
+        TextView coverBody = a.ui.text(
+                "UI探针没有账号系统、广告和统计 SDK，也不申请网络权限。"
+                        + "流程、设置和日志保存在应用私有目录；只有你主动导出或分享时，数据才会写入下载目录或交给其他应用。",
+                13, R.color.ui_secondary, a.WEIGHT_REGULAR);
+        coverBody.setLineSpacing(0, 1.25f);
+        cover.addView(a.ui.withTop(coverBody, 6));
+        content.addView(a.ui.withTop(cover, 14));
+
+        addPrivacyCard(content, "本机处理的数据",
+                "• 流程、文件夹、编排、录制草稿、定时任务、回放记录和操作日志\n"
+                        + "• 主题、气泡/面板不透明度、提示条等设置\n"
+                        + "• 探查时当前页面可见控件的文字、描述、资源 ID、类型、位置和截图\n\n"
+                        + "截图只用于本机界面显示和控件预览，不写入磁盘；这些内容不会上传到服务器。");
+        addPrivacyCard(content, "权限用途",
+                "• 无障碍服务：读取当前页面控件、生成局部截图，执行录制与回放的点击、输入和手势\n"
+                        + "• 悬浮窗：显示悬浮球、录制/回放面板和全局提示条\n"
+                        + "• 通知：显示定时任务的执行结果和未执行原因\n"
+                        + "• 精确闹钟：让定时任务按设定时刻触发\n"
+                        + "• 开机恢复：设备重启后恢复已保存的定时任务\n\n"
+                        + "应用未申请网络、位置、通讯录、相机、麦克风或外部存储权限。");
+        addPrivacyCard(content, "密码与输入内容",
+                "• 密码框不会记录明文，流程里只保存 ${password} 形式的变量占位\n"
+                        + "• 密码变量只在回放过程中短暂保存在内存，操作日志不记录密码值\n"
+                        + "• 普通输入框中的文字会作为流程步骤内容以明文保存在本机；请避免在普通输入框中填写你不希望落盘的敏感信息");
+        addPrivacyCard(content, "导出、分享与删除",
+                "• 导出的代码写入 Download/UiProbe，Android 9 及以下写入应用专属下载目录；只有你点击导出才会发生\n"
+                        + "• 导出 JSON 或分享文本时，由你选择接收应用；接收方如何使用数据由其隐私政策决定\n"
+                        + "• 可在操作日志右上角清空日志，在流程/编排页删除流程、文件夹或编排；在系统设置里清除应用数据或卸载 UI探针，会清空应用私有数据\n"
+                        + "• Download/UiProbe 中已经导出的文件、已经发送给其他应用的文件不会随卸载自动删除");
+        addPrivacyCard(content, "第三方与网络",
+                "UI探针不包含广告、统计或追踪 SDK。设置页的 Gitee 链接只会在你点击时交给系统浏览器打开；"
+                        + "应用本身不向任何服务器发送数据。图标采用 Iconsax Free，许可说明可在设置-关于-开源许可中查看。");
+
+        TextView foot = a.ui.text(
+                "以上说明对应 UI探针 v" + appVersion() + " 的当前实现。\n"
+                        + "如后续功能改变数据处理方式，会同步更新本页与版本说明。",
+                12, R.color.ui_tertiary, a.WEIGHT_REGULAR);
+        foot.setLineSpacing(0, 1.25f);
+        content.addView(a.ui.withTop(foot, 18));
+        return settingsScroll(content);
+    }
+
+    void addPrivacyCard(LinearLayout content, String title, String body) {
+        LinearLayout card = a.ui.card();
+        card.addView(a.ui.text(title, 17, R.color.ui_text, a.WEIGHT_BOLD));
+        TextView bodyView = a.ui.text(body, 13, R.color.ui_secondary, a.WEIGHT_REGULAR);
+        bodyView.setLineSpacing(0, 1.3f);
+        card.addView(a.ui.withTop(bodyView, 6));
+        content.addView(a.ui.withTop(card, 12));
     }
 
     View buildTextPage(String title, String body, int backTo) {

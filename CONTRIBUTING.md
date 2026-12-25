@@ -64,14 +64,14 @@ chore: 更新构建与交付配置
 - `versionCode` 每次对外交付单调递增；`versionName` 与 CHANGELOG 首个版本一致。
 - 标签使用 annotated tag：
   ```bash
-  git tag -a v1.2.0 -m "UI辅助测试 v1.2.0"
+  git tag -a v1.2.0 -m "UI探针 v1.2.0"
   ```
 - 发布前检查项：`testDebugUnitTest`、`lintDebug`、`assembleDebug`、README、CHANGELOG、测试报告、APK 校验哈希。
 - Gitee 发行版正文写用户可感知的变化，并附 APK 和源码包。
 
 ## Gitee 远端
 
-- 仓库：`https://gitee.com/lyh53/appium-ui-probe`（公开）。
+- 仓库：`https://gitee.com/lyh53/uiprobe`（公开）。
 - 推送使用 HTTPS 凭据，凭据只保存在本机凭据存储；不要写进 URL、README 或提交历史。
 - 首次发布推送：
   ```bash

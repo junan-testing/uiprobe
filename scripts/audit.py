@@ -435,6 +435,16 @@ RULES = [
          r"(?s)(?=.*查看导出文件)(?=.*openExportDirectory)"),
     rule("功能", "FN-44", "窗口变化只在可启动包上记录启动步骤", "service",
          r"(?s)(?=.*isLaunchableApp)(?=.*recordingForeground\.onForeground)"),
+
+    # ---------------- v2.11 使用说明 / 数据与隐私 / 应用改名 ----------------
+    rule("UI", "UI-34", "设置提供使用说明与数据与隐私入口", "settings_page",
+         r"(?s)(?=.*使用说明)(?=.*数据与隐私)(?=.*buildGuidePage)"
+         r"(?=.*buildDataPrivacyPage)"),
+    rule("UI", "UI-35", "应用名称统一为 UI探针", "res",
+         r'<string name="app_name">UI探针</string>'),
+    rule("功能", "FN-45", "使用说明提供循环绘制的步骤动画", "java",
+         r"(?s)(?=.*GuideAnimationView)(?=.*ValueAnimator\.INFINITE)"
+         r"(?=.*MODE_PERMISSION)(?=.*MODE_EXPORT)"),
 ]
 
 CATS = ["UI", "功能", "兼容性", "易用性", "性能", "安全"]

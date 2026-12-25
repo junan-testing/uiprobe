@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>UI探针 v2.11 · 使用说明与数据隐私</title>
+  <style>
+    :root {
+      --bg: #f4f6fb; --card: #fff; --fill: #eef3fa; --ink: #111827;
+      --sub: #5f6b7a; --muted: #98a4b3; --line: #e6ebf2; --accent: #0071ec;
+      --accent-soft: #e8f3ff; --green: #2e9d4d; --shadow: 0 18px 46px rgba(17,24,39,.14);
+    }
+    body.dark {
+      --bg: #0b0e14; --card: #171b24; --fill: #222936; --ink: #f3f4f6;
+      --sub: #aab3c2; --muted: #7f8a9b; --line: #2d3442; --accent: #58a8ff;
+      --accent-soft: #17324d; --green: #57c778; --shadow: 0 18px 46px rgba(0,0,0,.4);
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 32px 20px 52px; background: var(--bg); color: var(--ink);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Noto Sans CJK SC", sans-serif; }
+    header { max-width: 1460px; margin: 0 auto 22px; }
+    h1 { margin: 0 0 8px; font-size: 24px; letter-spacing: -.02em; }
+    .lead { margin: 0; color: var(--sub); font-size: 14px; line-height: 1.7; }
+    .theme { position: fixed; top: 18px; right: 20px; padding: 9px 15px; border-radius: 999px;
+      border: 1px solid var(--line); background: var(--card); color: var(--ink); font: inherit; cursor: pointer; }
+    .stage { max-width: 1500px; margin: 0 auto; display: flex; flex-wrap: wrap; gap: 24px; justify-content: center; }
+    .item { width: 336px; }
+    .caption { margin: 0 4px 9px; font-size: 14px; font-weight: 650; }
+    .caption small { color: var(--sub); font-weight: 400; }
+    .phone { width: 336px; height: 715px; border-radius: 34px; overflow: hidden; background: var(--bg);
+      border: 1px solid var(--line); box-shadow: var(--shadow); padding: 16px 14px 28px; }
+    .status { height: 30px; display: flex; justify-content: space-between; align-items: center;
+      color: var(--muted); font-size: 11px; padding: 0 8px; margin-bottom: 4px; }
+    h2 { margin: 4px 4px 8px; font-size: 22px; font-weight: 600; letter-spacing: -.02em; }
+    .sub { margin: 0 4px 12px; color: var(--sub); font-size: 13px; line-height: 1.55; }
+    .group { background: var(--card); border-radius: 16px; overflow: hidden; margin: 0 2px 12px; }
+    .row { display: flex; align-items: center; gap: 11px; padding: 13px 14px; border-bottom: 1px solid var(--line); }
+    .row:last-child { border-bottom: 0; }
+    .row-icon { width: 34px; height: 34px; border-radius: 10px; background: var(--accent-soft);
+      color: var(--accent); display: grid; place-items: center; font-size: 16px; }
+    .row-main { flex: 1; min-width: 0; }
+    .row-title { font-size: 16px; font-weight: 600; }
+    .row-sub { color: var(--sub); font-size: 12px; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .row-value { color: var(--sub); font-size: 12px; }
+    .chev { color: var(--muted); font-size: 18px; }
+    .card { margin: 0 2px 10px; background: var(--card); border-radius: 16px; padding: 14px; }
+    .card h3 { margin: 0 0 6px; font-size: 16px; }
+    .card p { margin: 0; color: var(--sub); font-size: 12px; line-height: 1.55; }
+    .guide-head { display: flex; align-items: center; gap: 9px; }
+    .num { width: 26px; height: 26px; border-radius: 50%; background: var(--accent-soft); color: var(--accent);
+      display: grid; place-items: center; font-size: 12px; font-weight: 700; }
+    .badge { margin-left: auto; padding: 4px 8px; border-radius: 999px; background: var(--accent-soft);
+      color: var(--accent); font-size: 11px; font-weight: 650; }
+    .demo { height: 148px; margin-top: 10px; border-radius: 16px; background: var(--fill);
+      padding: 14px; position: relative; overflow: hidden; }
+    .demophone { background: var(--card); border: 1px solid var(--line); border-radius: 18px;
+      padding: 10px; height: 120px; }
+    .demo-title { text-align: center; font-size: 11px; font-weight: 650; margin-bottom: 7px; }
+    .perm { display: flex; align-items: center; gap: 7px; padding: 7px 9px; border-radius: 11px;
+      background: var(--fill); font-size: 12px; margin-bottom: 6px; }
+    .dot { width: 10px; height: 10px; border-radius: 50%; background: #d99000; animation: dot 4.8s infinite; }
+    .perm:nth-child(3) .dot { animation-delay: 1.8s; }
+    .perm .state { margin-left: auto; color: #d99000; font-size: 11px; }
+    .perm:nth-child(2) .state { animation: state 4.8s infinite; }
+    .perm:nth-child(3) .state { animation: state2 4.8s infinite; }
+    .finger { position: absolute; width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--accent);
+      background: rgba(0,113,236,.2); animation: tap 4.8s infinite; }
+    @keyframes tap {
+      0%, 10% { transform: translate(240px, 95px); opacity: .35; }
+      22%, 36% { transform: translate(48px, 55px); opacity: 1; }
+      50%, 62% { transform: translate(240px, 95px); opacity: .35; }
+      74%, 86% { transform: translate(48px, 91px); opacity: 1; }
+      96%, 100% { transform: translate(240px, 95px); opacity: 0; }
+    }
+    @keyframes dot { 0%, 23% { background: #d99000; } 26%, 100% { background: var(--green); } }
+    @keyframes state { 0%, 23% { color: #d99000; } 26%, 100% { color: var(--green); } }
+    @keyframes state2 { 0%, 52% { color: #d99000; } 55%, 100% { color: var(--green); } }
+    .path { margin-top: 7px; padding: 7px 9px; background: var(--accent-soft); color: var(--accent);
+      border-radius: 10px; font-size: 11px; font-weight: 650; }
+    .hero h3 { margin-bottom: 4px; }
+    .bullet { margin: 0; color: var(--sub); font-size: 12px; line-height: 1.65; white-space: pre-line; }
+    .lock { display: inline-block; padding: 5px 9px; border-radius: 9px; background: var(--accent-soft);
+      color: var(--accent); font-size: 11px; margin: 0 6px 6px 0; font-weight: 650; }
+    .foot { margin: 12px 8px 0; color: var(--muted); font-size: 11px; text-align: center; }
+    @media (max-width: 740px) { .item, .phone { width: 326px; } }
+  </style>
+</head>
+<body>
+  <button class="theme" onclick="document.body.classList.toggle('dark')">切换浅色 / 深色</button>
+  <header>
+    <h1>UI探针 v2.11 · 使用说明与数据与隐私</h1>
+    <p class="lead">设置页新增「使用说明」与「数据与隐私」：使用说明用循环动画演示关键操作；隐私页说明本机数据、权限用途、密码与删除方式。</p>
+  </header>
+  <main class="stage">
+    <section class="item">
+      <p class="caption">设置首页 <small>（新增帮助与隐私分组）</small></p>
+      <div class="phone">
+        <div class="status"><span>9:41</span><span>5G · 100%</span></div>
+        <h2>设置</h2>
+        <div class="group">
+          <div class="row"><div class="row-icon">ⓘ</div><div class="row-main"><div class="row-title">版本信息</div><div class="row-sub">UI探针</div></div><div class="row-value">v2.11.0</div></div>
+          <div class="row"><div class="row-icon">☰</div><div class="row-main"><div class="row-title">操作日志</div><div class="row-sub">分优先级记录，可查找</div></div><div class="row-value">0 条</div><div class="chev">›</div></div>
+          <div class="row"><div class="row-icon">◐</div><div class="row-main"><div class="row-title">主题与颜色</div><div class="row-sub">跟随系统 · 雾蓝 · 气泡 90%</div></div><div class="chev">›</div></div>
+        </div>
+        <div class="group">
+          <div class="row"><div class="row-icon">⌕</div><div class="row-main"><div class="row-title">使用说明</div><div class="row-sub">动画演示权限、探查、录制、编辑、回放和导出</div></div><div class="chev">›</div></div>
+          <div class="row"><div class="row-icon">◆</div><div class="row-main"><div class="row-title">数据与隐私</div><div class="row-sub">本机数据、权限用途与删除方式说明</div></div><div class="chev">›</div></div>
+        </div>
+        <div class="group">
+          <div class="row"><div class="row-icon">ⓘ</div><div class="row-main"><div class="row-title">关于</div><div class="row-sub">更新日志、开源许可与开发者信息</div></div><div class="chev">›</div></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="item">
+      <p class="caption">使用说明 <small>（卡片循环动画，7 组引导）</small></p>
+      <div class="phone">
+        <div class="status"><span>9:41</span><span>5G · 100%</span></div>
+        <h2 style="font-size:17px;text-align:center">使用说明</h2>
+        <div class="card"><div class="guide-head"><span class="num">01</span><b>先开启两个权限</b><span class="badge">动态演示</span></div>
+          <div class="demo">
+            <div class="demophone">
+              <div class="demo-title">开启权限</div>
+              <div class="perm"><span class="dot"></span>无障碍服务<span class="state">已开启</span></div>
+              <div class="perm"><span class="dot"></span>悬浮窗<span class="state">已开启</span></div>
+            </div>
+            <span class="finger"></span>
+          </div>
+          <p style="margin-top:8px">开启「无障碍服务」和「悬浮窗」。顶部横幅、探查页状态条和「显示悬浮窗，开始探查」按钮都可以直接进入设置。</p>
+          <div class="path">操作路径：顶部横幅 / 探查页状态条</div>
+        </div>
+        <div class="card"><div class="guide-head"><span class="num">02</span><b>探查并冻结页面</b><span class="badge">动态演示</span></div><p style="margin-top:8px">切到目标 App，后点悬浮球展开面板，再点「冻结探查」。动画里小球会呼吸，点击后出现「已冻结」。</p></div>
+        <div class="card"><div class="guide-head"><span class="num">03</span><b>录制一条流程</b><span class="badge">动态演示</span></div><p style="margin-top:8px">悬浮球展开 → 录制 → 在目标 App 操作 → 停止 → 回主应用命名并选择保存文件夹。</p></div>
+        <div class="card"><div class="guide-head"><span class="num">04</span><b>像填空一样编辑步骤</b><span class="badge">动态演示</span></div><p style="margin-top:8px">点击/输入只填控件文字、控件 ID 和输入内容；等待只填秒数；启动填包名；滑动选方向和距离。</p></div>
+        <div class="foot">动画循环播放 · 本页无需联网</div>
+      </div>
+    </section>
+
+    <section class="item">
+      <p class="caption">数据与隐私 <small>（本机处理说明）</small></p>
+      <div class="phone">
+        <div class="status"><span>9:41</span><span>5G · 100%</span></div>
+        <h2 style="font-size:17px;text-align:center">数据与隐私</h2>
+        <div class="card hero">
+          <h3>本机处理，主动导出</h3>
+          <p>UI探针没有账号系统、广告和统计 SDK，也不申请网络权限。流程、设置和日志保存在应用私有目录；只有你主动导出或分享时，数据才会写入下载目录或交给其他应用。</p>
+        </div>
+        <div class="card">
+          <h3>本机处理的数据</h3>
+          <p class="bullet">• 流程、文件夹、编排、录制草稿、定时任务、回放记录和操作日志
+• 主题、气泡/面板不透明度、提示条等设置
+• 探查时当前页面可见控件的文字、描述、资源 ID、位置和截图
+
+截图只用于本机界面显示和控件预览，不写入磁盘；这些内容不会上传到服务器。</p>
+        </div>
+        <div class="card">
+          <h3>权限用途</h3>
+          <span class="lock">无障碍服务</span><span class="lock">悬浮窗</span><span class="lock">通知</span><span class="lock">精确闹钟</span><span class="lock">开机恢复</span>
+          <p style="margin-top:8px">应用未申请网络、位置、通讯录、相机、麦克风或外部存储权限。</p>
+        </div>
+        <div class="card">
+          <h3>密码与输入内容</h3>
+          <p class="bullet">• 密码框不会记录明文，流程里只保存 ${password} 形式的变量占位
+• 密码变量只在回放过程中短暂保存在内存，操作日志不记录密码值
+• 普通输入框中的文字会作为流程步骤内容以明文保存在本机</p>
+        </div>
+        <div class="card">
+          <h3>导出、分享与删除</h3>
+          <p class="bullet">• 导出的代码写入 Download/UiProbe，只有你点击导出才会发生
+• 导出 JSON 或分享文本时，由你选择接收应用
+• 可在日志右上角清空日志、在流程/编排页删除条目；清除应用数据或卸载会清空应用私有数据
+• 已经导出的文件不会随卸载自动删除</p>
+        </div>
+        <div class="foot">以上说明对应 UI探针 v2.11.0 的当前实现</div>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

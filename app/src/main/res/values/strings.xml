@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">UI辅助测试</string>
-    <string name="service_label">UI辅助测试</string>
+    <string name="app_name">UI探针</string>
+    <string name="service_label">UI探针</string>
     <string name="splash_tagline">Appium UI 自动化助手</string>
     <string name="splash_skip">轻触页面任意位置跳过</string>
     <string name="screen_title">探查</string>

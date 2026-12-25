@@ -551,7 +551,7 @@ final class OverlayController implements RecordingSession.Listener {
         ball.addView(ballCore, coreParams);
         ballIcon = new ImageView(context);
         ballIcon.setImageResource(R.drawable.ic_brand_ball);
-        ballIcon.setContentDescription("UI辅助测试悬浮窗，点按展开探查与录制");
+        ballIcon.setContentDescription("UI探针悬浮窗，点按展开探查与录制");
         FrameLayout.LayoutParams iconParams = new FrameLayout.LayoutParams(dp(40), dp(40));
         iconParams.gravity = Gravity.CENTER;
         ball.addView(ballIcon, iconParams);

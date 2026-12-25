@@ -15,6 +15,8 @@ public class NavigationBackTest {
         assertEquals(6, SettingsPage.backTarget(4));
         assertEquals(4, SettingsPage.backTarget(5));
         assertEquals(0, SettingsPage.backTarget(6));
+        assertEquals(0, SettingsPage.backTarget(7));
+        assertEquals(0, SettingsPage.backTarget(8));
         assertEquals(0, SettingsPage.backTarget(99));
     }
 }

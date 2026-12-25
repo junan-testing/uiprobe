@@ -42,7 +42,7 @@ public final class ScheduleReceiver extends BroadcastReceiver {
             recordResult(context, task, "未执行：无障碍服务未开启");
             ScheduleManager.notify(context, "定时任务未执行",
                     "「" + task.targetName + "」到时未执行：无障碍服务未开启。"
-                            + "请在 UI辅助测试中开启后重试。");
+                            + "请在 UI探针中开启后重试。");
             return;
         }
         OpLog.info(context, "定时任务到时执行：「" + task.targetName + "」");

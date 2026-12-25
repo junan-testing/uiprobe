@@ -98,7 +98,7 @@ public final class MainActivity extends Activity {
     AppSettings settings;
     AppSettings.Palette palette;
     Boolean lastA11yEnabled;
-    int settingsSubpage; // 0 首页 1 日志 2 主题 3 更新日志 4 开源许可 5 Apache 全文 6 关于
+    int settingsSubpage; // 0 首页 1 日志 2 主题 3 更新日志 4 开源许可 5 Apache 全文 6 关于 7 使用说明 8 数据与隐私
     int logLevelFilter = -1;
     String logKeyword = "";
     int currentTab = TAB_PROBE;
@@ -1097,7 +1097,21 @@ public final class MainActivity extends Activity {
     // ---------- 文案：更新日志 / 开源许可 ----------
 
     static final String CHANGELOG_TEXT =
-            "v2.7.0（2026-12-25）\n"
+            "v2.11.0（2026-12-26）\n"
+            + "· 应用改名「UI探针」，仓库名同步为 uiprobe\n"
+            + "· 设置新增「使用说明」：权限、探查、录制、编辑、文件夹、回放、导出均有循环动画示例\n"
+            + "· 设置新增「数据与隐私」：说明本机数据、权限用途、密码处理、导出与删除方式\n\n"
+            + "v2.10.0（2026-12-26）\n"
+            + "· 步骤编辑/添加简化：不再显示无障碍 ID，等待可设秒数，编辑文案改「编辑」\n"
+            + "· 提示条去掉 App 图标；悬浮窗出现后探查按钮置灰；批量导出新增「查看导出文件」\n"
+            + "· 修复 MIUI 系统插件被误录制为启动应用造成 B 站流程重复启动\n\n"
+            + "v2.9.0（2026-12-26）\n"
+            + "· 流程文件夹、录制后选保存位置、无压缩下载两个 Python 文件和文件夹批量导出\n"
+            + "· 导出代码按流程名生成英文命名；导航「工作流」改「编排」；日志与悬浮窗回放模块调整\n\n"
+            + "v2.8.0（2026-12-26）\n"
+            + "· 猫猫品牌图标与 3 秒可跳过启动动画；子页面隐藏底部导航\n"
+            + "· 定位优先级、普通点击与回车步骤、子页面返回层级完善\n\n"
+            + "v2.7.0（2026-12-25）\n"
             + "· 多候选定位：录制自动收集资源ID/描述/文本候选，支持手动追加与调整顺序\n"
             + "· 兜底策略：语义候选失败后按锚点、应用窗口比例、旧像素坐标依次尝试；支持点击后校验\n"
             + "· 换机型或横竖屏变化时，坐标兜底检测方向不一致并提示校准\n"
@@ -1172,9 +1186,9 @@ public final class MainActivity extends Activity {
             + "· 控件探查：名称/值/resource-id/bounds 与局部截图，复制 Appium 定位信息";
 
     static final String LICENSE_TEXT =
-            "UI 辅助测试（UiProbe）\n"
+            "UI探针（UiProbe）\n"
             + "开发者：JunAn\n"
-            + "Gitee：https://gitee.com/lyh53/appium-ui-probe\n\n"
+            + "Gitee：https://gitee.com/lyh53/uiprobe\n\n"
             + "本应用以 Apache License 2.0 开源发布，"
             + "允许商用、修改与再分发；需保留版权与许可声明，"
             + "修改过的文件注明改动，并附带 NOTICE 文件。\n\n"

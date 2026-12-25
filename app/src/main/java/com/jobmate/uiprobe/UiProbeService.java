@@ -157,7 +157,7 @@ public final class UiProbeService extends AccessibilityService {
         try {
             startActivity(intent);
         } catch (RuntimeException e) {
-            Feedback.toastLong(this, "无法打开界面，请手动打开 UI辅助测试");
+            Feedback.toastLong(this, "打开界面失败，请手动打开 UI探针");
         }
     }
 

@@ -6,7 +6,7 @@ import java.util.List;
 /**
  * 流程中的一步。纯逻辑模型，不依赖 Android，可单元测试。
  *
- * 定位优先级：Accessibility ID（content-desc）→ resource-id → 文本类兜底；
+ * 定位优先级：resource-id → Accessibility ID（content-desc）→ 文本类兜底；
  * XPath 只在代码导出时作为最后一级兜底，不抢原生定位。
  * 识别不到组件的点击记为坐标步（needsLocator=true），界面标「需补定位」。
  * 密码输入不记明文，inputText 存变量占位 {@link #PASSWORD_PLACEHOLDER}。
@@ -169,20 +169,46 @@ final class FlowStep {
 
     /**
      * 当前应尝试的候选：优先多候选，再补旧字段（primary/resourceId/description）。
-     * 旧流程不写 candidates 时也能得到文本/资源 ID/描述兜底。
+     * 旧流程不写 candidates 时也能得到资源 ID/描述/文本兜底。
      */
     List<Candidate> effectiveCandidates() {
         ArrayList<Candidate> result = new ArrayList<>();
         addUnique(result, locatorMode, locatorValue);
-        if (candidates.isEmpty()) {
-            addUnique(result, LOC_DESCRIPTION, description);
-            addUnique(result, LOC_RESOURCE_ID, resourceId);
-            return result;
-        }
         for (Candidate candidate : candidates) {
             addUnique(result, candidate.mode, candidate.value);
         }
+        addUnique(result, LOC_DESCRIPTION, description);
+        addUnique(result, LOC_RESOURCE_ID, resourceId);
+        result.sort((left, right) -> Integer.compare(
+                candidatePriority(left.mode), candidatePriority(right.mode)));
         return result;
+    }
+
+    /**
+     * 把已有流程统一提升到稳定定位：资源 ID > 无障碍描述 > 文本。
+     * 录制的首选与旧 JSON 的加载都走这里，避免旧流程继续先试文本。
+     */
+    void normalizeStableLocator() {
+        ArrayList<Candidate> ordered = new ArrayList<>(effectiveCandidates());
+        candidates = ordered;
+        if (!ordered.isEmpty()) {
+            locatorMode = ordered.get(0).mode;
+            locatorValue = ordered.get(0).value;
+        }
+    }
+
+    static int candidatePriority(String mode) {
+        if (LOC_RESOURCE_ID.equals(mode)) {
+            return 0;
+        }
+        if (LOC_DESCRIPTION.equals(mode)) {
+            return 1;
+        }
+        if (LOC_TEXT.equals(mode) || LOC_TEXT_STARTS.equals(mode)
+                || LOC_TEXT_CONTAINS.equals(mode)) {
+            return 2;
+        }
+        return 3;
     }
 
     private static void addUnique(List<Candidate> result, String mode, String value) {
@@ -257,7 +283,7 @@ final class FlowStep {
     }
 
     /**
-     * 默认定位规则：Accessibility ID（content-desc）→ resource-id → 文本兜底。
+     * 默认定位规则：resource-id → Accessibility ID（content-desc）→ 文本兜底。
      * 文本带动态数字尾巴（如「全部 128」）时改用文本开头 + 去尾巴。
      *
      * @return {mode, value}
@@ -266,11 +292,11 @@ final class FlowStep {
         String t = text == null ? "" : text.trim();
         String d = description == null ? "" : description.trim();
         String r = resourceId == null ? "" : resourceId.trim();
-        if (!d.isEmpty()) {
-            return new String[]{LOC_DESCRIPTION, d};
-        }
         if (!r.isEmpty()) {
             return new String[]{LOC_RESOURCE_ID, r};
+        }
+        if (!d.isEmpty()) {
+            return new String[]{LOC_DESCRIPTION, d};
         }
         if (!t.isEmpty()) {
             String head = stripDynamicTail(t);
@@ -284,16 +310,16 @@ final class FlowStep {
 
     /**
      * 输入框默认定位不使用当前输入值（录制时它正是刚输入的内容，回放时通常为空）。
-     * 优先 Accessibility ID（content-desc），其次资源 ID；都没有时保持 LOC_NONE。
+     * 优先资源 ID，其次 Accessibility ID（content-desc）；都没有时保持 LOC_NONE。
      */
     static String[] defaultInputLocator(String description, String resourceId) {
         String d = description == null ? "" : description.trim();
         String r = resourceId == null ? "" : resourceId.trim();
-        if (!d.isEmpty()) {
-            return new String[]{LOC_DESCRIPTION, d};
-        }
         if (!r.isEmpty()) {
             return new String[]{LOC_RESOURCE_ID, r};
+        }
+        if (!d.isEmpty()) {
+            return new String[]{LOC_DESCRIPTION, d};
         }
         return new String[]{LOC_NONE, ""};
     }

@@ -22,6 +22,7 @@ final class FlowStore {
     private static final String WORKFLOWS_FILE = "workflows.json";
     private static final String SCHEDULES_FILE = "schedules.json";
     private static final String REPLAY_FILE = "replay-record.json";
+    private static final String VARIABLES_FILE = "variables.json";
 
     private FlowStore() {
     }
@@ -128,6 +129,23 @@ final class FlowStore {
     static boolean saveSchedules(Context context, List<ScheduleTask> tasks) {
         return write(new File(context.getFilesDir(), SCHEDULES_FILE),
                 FlowJson.schedulesToJson(tasks));
+    }
+
+    static List<FlowVariable> loadVariables(Context context) {
+        String json = read(new File(context.getFilesDir(), VARIABLES_FILE));
+        if (json.isEmpty()) {
+            return new ArrayList<>();
+        }
+        try {
+            return FlowJson.variablesFromJson(json);
+        } catch (RuntimeException e) {
+            return new ArrayList<>();
+        }
+    }
+
+    static boolean saveVariables(Context context, List<FlowVariable> variables) {
+        return write(new File(context.getFilesDir(), VARIABLES_FILE),
+                FlowJson.variablesToJson(variables));
     }
 
     static void saveReplayRecord(Context context, String title, List<String> lines) {

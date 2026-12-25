@@ -489,26 +489,19 @@ final class PageObjectExporter {
         return label + "：" + name;
     }
 
-    /** 输入框/可编辑控件的点击也优先使用录制时保存的 resource-id。 */
+    /** 兼容旧调用：稳定定位统一优先 resource-id，再到无障碍描述。 */
     private static ArrayList<FlowStep.Candidate> locatorCandidates(FlowStep step) {
         ArrayList<FlowStep.Candidate> list = new ArrayList<>(step.effectiveCandidates());
-        boolean preferStable = FlowStep.ACTION_INPUT.equals(step.action)
-                || (FlowStep.ACTION_CLICK.equals(step.action)
-                && step.className != null
-                && (step.className.contains("EditText")
-                || step.className.contains("AutoCompleteTextView")));
-        if (preferStable) {
-            list.sort((left, right) -> Integer.compare(
-                    candidatePriority(left.mode), candidatePriority(right.mode)));
-        }
+        list.sort((left, right) -> Integer.compare(
+                candidatePriority(left.mode), candidatePriority(right.mode)));
         return list;
     }
 
     private static int candidatePriority(String mode) {
-        if (FlowStep.LOC_DESCRIPTION.equals(mode)) {
+        if (FlowStep.LOC_RESOURCE_ID.equals(mode)) {
             return 0;
         }
-        if (FlowStep.LOC_RESOURCE_ID.equals(mode)) {
+        if (FlowStep.LOC_DESCRIPTION.equals(mode)) {
             return 1;
         }
         return 2;
@@ -597,17 +590,17 @@ final class PageObjectExporter {
                 + "        )\n";
     }
 
-    /** 输入框/可编辑控件的点击也优先使用录制时保存的 resource-id。 */
+    /** 兼容旧流程：主定位缺失时按 resource-id → 无障碍描述补全。 */
     private static String[] locatorOf(FlowStep step, String targetPackage) {
         String mode = step.locatorMode == null ? "" : step.locatorMode;
         String value = step.locatorValue == null ? "" : step.locatorValue.trim();
         if (mode.isEmpty() || FlowStep.LOC_NONE.equals(mode) || value.isEmpty()) {
-            if (step.description != null && !step.description.trim().isEmpty()) {
-                mode = FlowStep.LOC_DESCRIPTION;
-                value = step.description.trim();
-            } else if (step.resourceId != null && !step.resourceId.trim().isEmpty()) {
+            if (step.resourceId != null && !step.resourceId.trim().isEmpty()) {
                 mode = FlowStep.LOC_RESOURCE_ID;
                 value = step.resourceId.trim();
+            } else if (step.description != null && !step.description.trim().isEmpty()) {
+                mode = FlowStep.LOC_DESCRIPTION;
+                value = step.description.trim();
             } else {
                 return null;
             }

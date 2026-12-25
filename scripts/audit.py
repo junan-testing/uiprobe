@@ -452,6 +452,17 @@ RULES = [
     rule("功能", "FN-46", "批量导出生成 zip 并按扩展名设置 MIME", "java",
          r"(?s)(?=.*saveZip\()(?=.*ZipOutputStream)(?=.*text/x-python)"
          r"(?=.*application/zip)"),
+
+    # ---------------- v2.13 资源 ID 优先 / 变量管理 ----------------
+    rule("UI", "UI-37", "设置按小标题分类并含变量管理入口", "settings_page",
+         r'(?s)(?=.*sectionLabel\("应用"\))(?=.*sectionLabel\("流程与变量"\))'
+         r"(?=.*变量管理)"),
+    rule("功能", "FN-47", "录制默认定位按 resource-id → 描述 → 文本", "java",
+         r"static String\[\] defaultLocator\([^)]*\)[\s\S]{0,1200}"
+         r"if \(!r\.isEmpty\(\)\)[\s\S]{0,260}if \(!d\.isEmpty\(\)\)"),
+    rule("功能", "FN-48", "变量管理、引用预览与缺失变量标红", "java",
+         r"(?s)(?=.*class VariableLogic)(?=.*class FlowVariable)"
+         r"(?=.*FlowStore\.loadVariables)(?=.*new VariableSpan)"),
 ]
 
 CATS = ["UI", "功能", "兼容性", "易用性", "性能", "安全"]

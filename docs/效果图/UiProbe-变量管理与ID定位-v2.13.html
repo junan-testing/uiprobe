@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>UI探针 v2.13 · 变量管理与 ID 优先定位</title>
+  <style>
+    :root { --bg:#f4f6fb; --card:#fff; --fill:#eef3fa; --ink:#111827; --sub:#5f6b7a;
+      --muted:#98a4b3; --line:#e6ebf2; --accent:#0071ec; --accent-soft:#e8f3ff;
+      --red:#e5484d; --red-soft:#fdecec; --green:#2e9d4d; --shadow:0 18px 46px rgba(17,24,39,.14); }
+    * { box-sizing:border-box; }
+    body { margin:0; padding:32px 20px 52px; background:var(--bg); color:var(--ink);
+      font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Noto Sans CJK SC",sans-serif; }
+    header { max-width:1180px; margin:0 auto 22px; }
+    h1 { margin:0 0 8px; font-size:24px; letter-spacing:-.02em; }
+    .lead { margin:0; color:var(--sub); font-size:14px; line-height:1.7; }
+    .stage { max-width:1180px; margin:0 auto; display:flex; flex-wrap:wrap; gap:26px; justify-content:center; }
+    .item { width:340px; }
+    .caption { margin:0 4px 9px; font-size:14px; font-weight:650; }
+    .caption small { color:var(--sub); font-weight:400; }
+    .phone { width:340px; min-height:680px; border-radius:34px; background:var(--bg);
+      border:1px solid var(--line); box-shadow:var(--shadow); padding:16px 14px 26px; }
+    .status { height:30px; display:flex; justify-content:space-between; align-items:center;
+      color:var(--muted); font-size:11px; padding:0 8px; margin-bottom:4px; }
+    h2 { margin:4px 4px 10px; font-size:22px; font-weight:600; letter-spacing:-.02em; }
+    .section { margin:16px 4px 8px; color:var(--sub); font-size:15px; font-weight:650; }
+    .group { background:var(--card); border-radius:16px; overflow:hidden; margin:0 2px 10px; }
+    .row { display:flex; align-items:center; gap:11px; padding:13px 14px; border-bottom:1px solid var(--line); }
+    .row:last-child { border-bottom:0; }
+    .icon { width:34px; height:34px; border-radius:10px; background:var(--accent-soft);
+      color:var(--accent); display:grid; place-items:center; font-size:15px; flex:none; }
+    .row-main { flex:1; min-width:0; }
+    .title { font-size:16px; font-weight:600; }
+    .sub { color:var(--sub); font-size:12px; margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .value { color:var(--sub); font-size:12px; }
+    .chev { color:var(--muted); font-size:18px; }
+    .card { background:var(--card); border-radius:16px; padding:14px; margin:12px 2px 0; }
+    .card h3 { margin:0 0 6px; font-size:16px; }
+    .card p { margin:0; color:var(--sub); font-size:12px; line-height:1.6; }
+    .button { margin:12px 2px 0; border-radius:14px; background:var(--accent); color:#fff;
+      text-align:center; padding:14px 12px; font-size:15px; font-weight:650; }
+    .field-label { color:var(--sub); font-size:12px; font-weight:650; margin-top:14px; }
+    .field { border:1px solid var(--line); background:var(--card); border-radius:12px;
+      padding:12px; font-size:15px; margin-top:6px; }
+    .field.valid { border-color:rgba(0,113,236,.4); }
+    .field.error { border-color:var(--red); background:var(--red-soft); }
+    .token-ok { color:var(--accent); font-weight:650; }
+    .token-error { color:var(--red); font-weight:700; }
+    .preview { margin-top:8px; padding:9px 11px; border-radius:10px; background:var(--accent-soft);
+      color:var(--accent); font-size:12px; line-height:1.5; }
+    .preview.error { background:var(--red-soft); color:var(--red); }
+    .chips { display:flex; gap:7px; margin-top:8px; flex-wrap:wrap; }
+    .chip { border-radius:999px; padding:7px 10px; background:var(--accent-soft);
+      color:var(--accent); font-size:12px; }
+    .hint { margin-top:8px; color:var(--muted); font-size:11px; line-height:1.5; }
+    .foot { margin-top:16px; color:var(--muted); font-size:11px; line-height:1.5; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>UI探针 v2.13 · 变量管理与 ID 优先定位</h1>
+    <p class="lead">设置页按小标题分类并新增变量管理；输入步骤引用 ${变量名} 时实时预览，缺失或格式错误时标红提示。录制默认优先 resource-id，旧流程加载时自动提升。</p>
+  </header>
+  <main class="stage">
+    <section class="item">
+      <p class="caption">设置首页 <small>（分类小标题 + 变量管理）</small></p>
+      <div class="phone">
+        <div class="status"><span>9:41</span><span>5G · 100%</span></div>
+        <h2>设置</h2>
+        <div class="section">应用</div>
+        <div class="group">
+          <div class="row"><div class="icon">i</div><div class="row-main"><div class="title">版本信息</div><div class="sub">UI探针</div></div><div class="value">v2.13.0</div></div>
+          <div class="row"><div class="icon">≡</div><div class="row-main"><div class="title">操作日志</div><div class="sub">分优先级记录，可查找</div></div><div class="value">0 条</div><div class="chev">›</div></div>
+          <div class="row"><div class="icon">◐</div><div class="row-main"><div class="title">主题与颜色</div><div class="sub">跟随系统 · 雾蓝</div></div><div class="chev">›</div></div>
+        </div>
+        <div class="section">流程与变量</div>
+        <div class="group">
+          <div class="row"><div class="icon">${}</div><div class="row-main"><div class="title">变量管理</div><div class="sub">维护 ${变量名} 的值，供流程输入引用</div></div><div class="value">2 个</div><div class="chev">›</div></div>
+        </div>
+        <div class="section">帮助与隐私</div>
+        <div class="group">
+          <div class="row"><div class="icon">?</div><div class="row-main"><div class="title">使用说明</div><div class="sub">动画演示权限、探查、录制、编辑、回放和导出</div></div><div class="chev">›</div></div>
+          <div class="row"><div class="icon">◈</div><div class="row-main"><div class="title">数据与隐私</div><div class="sub">本机数据、权限用途与删除方式说明</div></div><div class="chev">›</div></div>
+        </div>
+        <div class="section">其他</div>
+        <div class="group">
+          <div class="row"><div class="icon">i</div><div class="row-main"><div class="title">关于</div><div class="sub">更新日志、开源许可与开发者信息</div></div><div class="chev">›</div></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="item">
+      <p class="caption">变量管理 <small>（新建 / 编辑 / 重命名 / 删除）</small></p>
+      <div class="phone">
+        <div class="status"><span>9:41</span><span>5G · 100%</span></div>
+        <h2 style="font-size:18px;text-align:center">变量管理</h2>
+        <div class="card">
+          <h3>一份变量，多处引用</h3>
+          <p>流程输入写 ${keyword} 时引用这里的值。步骤编辑页可直接预览；变量不存在或格式错误会标红。</p>
+        </div>
+        <div class="button">+ 新建变量</div>
+        <div class="group" style="margin-top:12px">
+          <div class="row"><div class="icon">${}</div><div class="row-main"><div class="title">${keyword}</div><div class="sub">值：搜索词</div></div><div class="value">2 处引用</div></div>
+          <div class="row"><div class="icon">${}</div><div class="row-main"><div class="title">${city}</div><div class="sub">值：北京</div></div><div class="value">1 处引用</div></div>
+        </div>
+        <div class="card">
+          <h3>内置变量</h3>
+          <p>${password} 不需要创建，回放时要求输入密码，只用于本次回放且不保存。</p>
+        </div>
+        <div class="foot">变量值保存在应用私有目录；导出代码时变为运行环境变量，密码不导出明文。</div>
+      </div>
+    </section>
+
+    <section class="item">
+      <p class="caption">步骤编辑 <small>（变量预览 + 缺失标红）</small></p>
+      <div class="phone">
+        <div class="status"><span>9:41</span><span>5G · 100%</span></div>
+        <h2 style="font-size:17px;text-align:center">编辑步骤</h2>
+        <div class="field-label">控件 ID（可选）</div>
+        <div class="field">com.example:id/search</div>
+        <div class="chip" style="display:inline-block;margin-top:8px">resource-id 优先</div>
+        <div class="field-label">输入内容</div>
+        <div class="field valid"><span class="token-ok">${keyword}</span></div>
+        <div class="chips"><span class="chip">${keyword}</span><span class="chip">${city}</span></div>
+        <div class="preview">预览：${keyword} = 搜索词</div>
+        <div class="field-label" style="margin-top:18px">输入内容（错误示例）</div>
+        <div class="field error"><span class="token-error">${missing}</span></div>
+        <div class="preview error">变量不存在：${missing}。请到 设置 → 变量管理 创建。</div>
+        <div class="hint">变量需要单独作为整段输入内容；格式错误或混入普通文字时同样标红。回放前会从变量管理预填值。</div>
+        <div class="card" style="margin-top:18px">
+          <h3>录制定位优先级</h3>
+          <p>resource-id → 无障碍描述 → 文本。旧流程加载时也会把已有的 resource-id 提升为首选。</p>
+        </div>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

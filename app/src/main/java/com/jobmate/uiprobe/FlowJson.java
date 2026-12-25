@@ -268,6 +268,7 @@ final class FlowJson {
         s.enabled = !Boolean.FALSE.equals(map.get("enabled"));
         s.needsLocator = Boolean.TRUE.equals(map.get("needsLocator"));
         s.createdAt = number(map, "createdAt");
+        s.normalizeStableLocator();
         return s;
     }
 
@@ -442,6 +443,48 @@ final class FlowJson {
                     t.lastRunAt = number(map, "lastRunAt");
                     t.lastResult = string(map, "lastResult");
                     result.add(t);
+                }
+            }
+        }
+        return result;
+    }
+
+    static String variablesToJson(List<FlowVariable> variables) {
+        StringBuilder out = new StringBuilder();
+        out.append("{\"version\":").append(FORMAT_VERSION).append(",\"variables\":[");
+        for (int i = 0; i < variables.size(); i++) {
+            if (i > 0) out.append(',');
+            FlowVariable v = variables.get(i);
+            out.append('{');
+            appendString(out, "id", v.id).append(',');
+            appendString(out, "name", v.name).append(',');
+            appendString(out, "value", v.value).append(',');
+            out.append("\"createdAt\":").append(v.createdAt).append(',');
+            out.append("\"updatedAt\":").append(v.updatedAt);
+            out.append('}');
+        }
+        out.append("]}");
+        return out.toString();
+    }
+
+    static List<FlowVariable> variablesFromJson(String json) {
+        ArrayList<FlowVariable> result = new ArrayList<>();
+        Object root = new Parser(json).parseValue();
+        if (root instanceof Map) {
+            Object list = ((Map<?, ?>) root).get("variables");
+            if (list instanceof List) {
+                for (Object item : (List<?>) list) {
+                    if (!(item instanceof Map)) continue;
+                    Map<?, ?> map = (Map<?, ?>) item;
+                    FlowVariable v = new FlowVariable();
+                    v.id = string(map, "id");
+                    v.name = string(map, "name");
+                    v.value = string(map, "value");
+                    v.createdAt = number(map, "createdAt");
+                    v.updatedAt = number(map, "updatedAt");
+                    if (!v.name.isEmpty()) {
+                        result.add(v);
+                    }
                 }
             }
         }

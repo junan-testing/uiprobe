@@ -27,6 +27,7 @@ import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
+import java.util.UUID;
 
 /**
  * 设置页（v2.6）：22 页面标题 + 分组内嵌列表（14 卡片、
@@ -70,6 +71,9 @@ final class SettingsPage {
                 break;
             case 8:
                 view = buildDataPrivacyPage();
+                break;
+            case 9:
+                view = buildVariablesPage();
                 break;
             default:
                 view = buildSettingsHome();
@@ -192,7 +196,7 @@ final class SettingsPage {
         try {
             return a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName;
         } catch (Exception e) {
-            return "2.12.0";
+            return "2.13.0";
         }
     }
 
@@ -202,6 +206,8 @@ final class SettingsPage {
         title.setLetterSpacing(-0.01f);
         content.addView(title);
 
+        List<FlowVariable> variables = FlowStore.loadVariables(a);
+        content.addView(a.ui.withTop(a.ui.sectionLabel("应用"), 18));
         LinearLayout group = a.ui.group();
         List<OpLog.Entry> logs = OpLog.readAll(a);
         int errors = OpLog.countLevel(logs, OpLog.ERROR);
@@ -225,8 +231,19 @@ final class SettingsPage {
                     a.settingsSubpage = 2;
                     rebuildSettingsView();
                 }));
-        content.addView(a.ui.withTop(group, 14));
+        content.addView(a.ui.withTop(group, 8));
 
+        content.addView(a.ui.withTop(a.ui.sectionLabel("流程与变量"), 22));
+        LinearLayout variableEntry = a.ui.group();
+        variableEntry.addView(settingsRow(R.drawable.ic_copy, "变量管理",
+                "维护 ${变量名} 的值，供流程输入引用", variables.size() + " 个",
+                false, () -> {
+                    a.settingsSubpage = 9;
+                    rebuildSettingsView();
+                }));
+        content.addView(a.ui.withTop(variableEntry, 8));
+
+        content.addView(a.ui.withTop(a.ui.sectionLabel("帮助与隐私"), 22));
         LinearLayout helpEntry = a.ui.group();
         helpEntry.addView(settingsRow(R.drawable.ic_probe, "使用说明",
                 "动画演示权限、探查、录制、编辑、回放和导出", "", false, () -> {
@@ -239,15 +256,16 @@ final class SettingsPage {
                     a.settingsSubpage = 8;
                     rebuildSettingsView();
                 }));
-        content.addView(a.ui.withTop(helpEntry, 14));
+        content.addView(a.ui.withTop(helpEntry, 8));
 
+        content.addView(a.ui.withTop(a.ui.sectionLabel("其他"), 22));
         LinearLayout aboutEntry = a.ui.group();
         aboutEntry.addView(settingsRow(R.drawable.ic_info, "关于",
                 "更新日志、开源许可与开发者信息", "", false, () -> {
                     a.settingsSubpage = 6;
                     rebuildSettingsView();
                 }));
-        content.addView(a.ui.withTop(aboutEntry, 14));
+        content.addView(a.ui.withTop(aboutEntry, 8));
         return settingsScroll(content);
     }
 
@@ -927,7 +945,7 @@ final class SettingsPage {
                 "悬浮球展开 → 录制 → 在目标 App 正常点击、输入、滑动 → 点停止 → 回主应用命名并选择保存文件夹。",
                 "操作路径：悬浮球 → 录制 → 停止 → 保存");
         addGuideCard(content, "04", "像填空一样编辑步骤", GuideAnimationView.MODE_EDIT,
-                "点步骤卡片或更多操作里的「编辑」。点击/输入只填控件文字、控件 ID 和输入内容；等待只填秒数；启动填包名；滑动选方向和距离。不需要的字段留空即可。",
+                "点步骤卡片或更多操作里的「编辑」。点击/输入只填控件文字、控件 ID 和输入内容；输入内容可写 ${变量名}，变量值在 设置 → 变量管理 维护，不存在或格式错误会标红；等待只填秒数，启动填包名，滑动选方向和距离。",
                 "操作路径：步骤卡片 → 编辑 → 保存");
         addGuideCard(content, "05", "用文件夹整理流程", GuideAnimationView.MODE_FOLDER,
                 "在流程页新建文件夹，长按流程卡右侧的拖拽手柄拖到文件夹，或在流程更多操作里选「移动到」。文件夹始终显示在流程列表上方。",
@@ -1002,7 +1020,7 @@ final class SettingsPage {
         content.addView(a.ui.withTop(cover, 14));
 
         addPrivacyCard(content, "本机处理的数据",
-                "• 流程、文件夹、编排、录制草稿、定时任务、回放记录和操作日志\n"
+                "• 流程、文件夹、编排、变量管理的变量名与值、录制草稿、定时任务、回放记录和操作日志\n"
                         + "• 主题、气泡/面板不透明度、提示条等设置\n"
                         + "• 探查时当前页面可见控件的文字、描述、资源 ID、类型、位置和截图\n\n"
                         + "截图只用于本机界面显示和控件预览，不写入磁盘；这些内容不会上传到服务器。");
@@ -1016,11 +1034,13 @@ final class SettingsPage {
         addPrivacyCard(content, "密码与输入内容",
                 "• 密码框不会记录明文，流程里只保存 ${password} 形式的变量占位\n"
                         + "• 密码变量只在回放过程中短暂保存在内存，操作日志不记录密码值\n"
-                        + "• 普通输入框中的文字会作为流程步骤内容以明文保存在本机；请避免在普通输入框中填写你不希望落盘的敏感信息");
+                        + "• 普通输入框中的文字会作为流程步骤内容以明文保存在本机；请避免在普通输入框中填写你不希望落盘的敏感信息\n"
+                        + "• 变量管理中的值同样是本机明文数据，只用于输入预览和回放预填；请避免保存你不希望落盘的敏感值");
         addPrivacyCard(content, "导出、分享与删除",
                 "• 导出的代码写入 Download/UiProbe，Android 9 及以下写入应用专属下载目录；只有你点击导出才会发生\n"
                         + "• 导出 JSON 或分享文本时，由你选择接收应用；接收方如何使用数据由其隐私政策决定\n"
-                        + "• 可在操作日志右上角清空日志，在流程/编排页删除流程、文件夹或编排；在系统设置里清除应用数据或卸载 UI探针，会清空应用私有数据\n"
+                        + "• 可在操作日志右上角清空日志，在流程/编排页删除流程、文件夹或编排，在变量管理页删除变量；变量删除后，引用它的输入步骤会标红\n"
+                        + "• 在系统设置里清除应用数据或卸载 UI探针，会清空应用私有数据\n"
                         + "• Download/UiProbe 中已经导出的文件、已经发送给其他应用的文件不会随卸载自动删除");
         addPrivacyCard(content, "第三方与网络",
                 "UI探针不包含广告、统计或追踪 SDK。设置页的 Gitee 链接只会在你点击时交给系统浏览器打开；"
@@ -1042,6 +1062,218 @@ final class SettingsPage {
         bodyView.setLineSpacing(0, 1.3f);
         card.addView(a.ui.withTop(bodyView, 6));
         content.addView(a.ui.withTop(card, 12));
+    }
+
+    // ---------- 变量管理 ----------
+
+    View buildVariablesPage() {
+        LinearLayout content = new LinearLayout(a);
+        content.addView(subpageHeader("变量管理", 0));
+
+        LinearLayout intro = a.ui.card();
+        intro.addView(a.ui.text("一份变量，多处引用", 17, R.color.ui_text,
+                a.WEIGHT_BOLD));
+        TextView introBody = a.ui.text(
+                "流程的输入内容写 ${keyword} 时，会引用这里的变量值。"
+                        + "在步骤编辑页可以直接预览变量值；变量不存在或变量名格式错误时会标红提示。",
+                13, R.color.ui_secondary, a.WEIGHT_REGULAR);
+        introBody.setLineSpacing(0, 1.25f);
+        intro.addView(a.ui.withTop(introBody, 6));
+        content.addView(a.ui.withTop(intro, 14));
+
+        Button add = a.ui.makeButton();
+        add.setText("新建变量");
+        add.setTextSize(16);
+        a.ui.stylePill(add, true);
+        a.ui.setPillIcon(add, R.drawable.ic_plus);
+        add.setOnClickListener(v -> promptCreateVariable());
+        LinearLayout.LayoutParams addParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, a.ui.dp(48));
+        addParams.topMargin = a.ui.dp(12);
+        content.addView(add, addParams);
+
+        List<FlowVariable> variables = FlowStore.loadVariables(a);
+        if (variables.isEmpty()) {
+            LinearLayout empty = a.ui.card();
+            empty.addView(a.ui.text("还没有变量", 17, R.color.ui_text, a.WEIGHT_BOLD));
+            empty.addView(a.ui.withTop(a.ui.text(
+                    "点上方「新建变量」，例如变量名 keyword、值 搜索词。",
+                    13, R.color.ui_secondary, a.WEIGHT_REGULAR), 6));
+            content.addView(a.ui.withTop(empty, 12));
+        } else {
+            LinearLayout group = a.ui.group();
+            for (int i = 0; i < variables.size(); i++) {
+                FlowVariable variable = variables.get(i);
+                if (i > 0) {
+                    group.addView(a.ui.divider(56));
+                }
+                int refs = VariableLogic.referenceCount(a.flows, variable.name);
+                String value = variable.value == null || variable.value.isEmpty()
+                        ? "（空）" : variable.value;
+                group.addView(settingsRow(R.drawable.ic_copy, "${" + variable.name + "}",
+                        "值：" + value, refs > 0 ? refs + " 处引用" : "", false,
+                        () -> showVariableMenu(variable)));
+            }
+            content.addView(a.ui.withTop(group, 12));
+        }
+
+        LinearLayout builtin = a.ui.card();
+        builtin.addView(a.ui.text("内置变量", 17, R.color.ui_text, a.WEIGHT_BOLD));
+        TextView builtinBody = a.ui.text(
+                "${password} 不需要创建，回放时会要求输入密码，只用于本次回放且不保存。",
+                13, R.color.ui_secondary, a.WEIGHT_REGULAR);
+        builtinBody.setLineSpacing(0, 1.25f);
+        builtin.addView(a.ui.withTop(builtinBody, 6));
+        content.addView(a.ui.withTop(builtin, 12));
+
+        TextView foot = a.ui.text(
+                "变量值保存在应用私有目录；导出代码时，变量会变成运行环境变量，密码不导出明文。",
+                12, R.color.ui_tertiary, a.WEIGHT_REGULAR);
+        foot.setLineSpacing(0, 1.25f);
+        content.addView(a.ui.withTop(foot, 14));
+        return settingsScroll(content);
+    }
+
+    void promptCreateVariable() {
+        a.promptText("新建变量", "${keyword}", value -> {
+            String name = stripVariableBraces(value);
+            if (!VariableLogic.isStorableName(name)) {
+                a.ui.toastLong(VariableLogic.isBuiltIn(name)
+                        ? "password 是内置密码变量，不需要创建"
+                        : "变量名使用英文字母、数字、下划线，且不能以数字开头");
+                promptCreateVariable();
+                return;
+            }
+            List<FlowVariable> variables = FlowStore.loadVariables(a);
+            if (VariableLogic.findIgnoreCase(variables, name) != null) {
+                a.ui.toastLong("变量 ${" + name + "} 已存在");
+                promptCreateVariable();
+                return;
+            }
+            a.promptText("变量值", "", content -> {
+                List<FlowVariable> latest = FlowStore.loadVariables(a);
+                if (VariableLogic.findIgnoreCase(latest, name) != null) {
+                    a.ui.toastLong("变量已存在");
+                    return;
+                }
+                FlowVariable variable = new FlowVariable();
+                variable.id = UUID.randomUUID().toString();
+                variable.name = name;
+                variable.value = content == null ? "" : content;
+                variable.createdAt = System.currentTimeMillis();
+                variable.touch();
+                latest.add(variable);
+                if (FlowStore.saveVariables(a, latest)) {
+                    a.ui.toast("已创建变量 ${" + name + "}");
+                    rebuildSettingsView();
+                } else {
+                    a.ui.toastLong("保存变量失败");
+                }
+            });
+        });
+    }
+
+    void showVariableMenu(FlowVariable variable) {
+        String[] labels = {"编辑值", "重命名", "删除"};
+        int[] icons = {R.drawable.ic_edit, R.drawable.ic_edit, R.drawable.ic_clear};
+        a.showMoreMenu("${" + variable.name + "}", labels, icons, 2, which -> {
+            if (which == 0) {
+                editVariableValue(variable);
+            } else if (which == 1) {
+                renameVariable(variable);
+            } else {
+                deleteVariable(variable);
+            }
+        });
+    }
+
+    void editVariableValue(FlowVariable variable) {
+        a.promptText("编辑值", variable.value, value -> {
+            List<FlowVariable> variables = FlowStore.loadVariables(a);
+            FlowVariable target = VariableLogic.find(variables, variable.name);
+            if (target == null) {
+                a.ui.toast("变量已不存在");
+                rebuildSettingsView();
+                return;
+            }
+            target.value = value == null ? "" : value;
+            target.touch();
+            if (FlowStore.saveVariables(a, variables)) {
+                a.ui.toast("已更新 ${" + variable.name + "}");
+                rebuildSettingsView();
+            } else {
+                a.ui.toastLong("保存变量失败");
+            }
+        });
+    }
+
+    void renameVariable(FlowVariable variable) {
+        a.promptText("重命名变量", variable.name, value -> {
+            String name = stripVariableBraces(value);
+            if (!VariableLogic.isStorableName(name)) {
+                a.ui.toastLong(VariableLogic.isBuiltIn(name)
+                        ? "password 是内置密码变量"
+                        : "变量名使用英文字母、数字、下划线，且不能以数字开头");
+                return;
+            }
+            List<FlowVariable> variables = FlowStore.loadVariables(a);
+            FlowVariable target = VariableLogic.find(variables, variable.name);
+            if (target == null) {
+                a.ui.toast("变量已不存在");
+                rebuildSettingsView();
+                return;
+            }
+            FlowVariable duplicate = VariableLogic.findIgnoreCase(variables, name);
+            if (duplicate != null && !duplicate.name.equals(variable.name)) {
+                a.ui.toastLong("变量 ${" + name + "} 已存在");
+                return;
+            }
+            int updated = VariableLogic.renameReferences(a.flows, variable.name, name);
+            target.name = name;
+            target.touch();
+            if (!FlowStore.saveVariables(a, variables)) {
+                a.ui.toastLong("保存变量失败");
+                return;
+            }
+            if (updated > 0) {
+                a.flowPage.saveFlows();
+            }
+            a.ui.toast(updated > 0
+                    ? "已重命名，并同步 " + updated + " 处流程引用"
+                    : "已重命名为 ${" + name + "}");
+            rebuildSettingsView();
+        });
+    }
+
+    void deleteVariable(FlowVariable variable) {
+        int refs = VariableLogic.referenceCount(a.flows, variable.name);
+        String message = refs > 0
+                ? "有 " + refs + " 个流程步骤引用 ${" + variable.name
+                + "}。删除后这些引用会在编辑页标红，直到重新创建或改为其他变量。"
+                : "删除后，流程中尚未存在的 ${" + variable.name + "} 引用会显示错误。";
+        AppleDialog.confirm(a, "删除变量 ${" + variable.name + "}", message,
+                "取消", "删除", true, () -> {
+                    List<FlowVariable> variables = FlowStore.loadVariables(a);
+                    for (int i = variables.size() - 1; i >= 0; i--) {
+                        if (variables.get(i).name.equals(variable.name)) {
+                            variables.remove(i);
+                        }
+                    }
+                    if (FlowStore.saveVariables(a, variables)) {
+                        a.ui.toast("已删除变量 ${" + variable.name + "}");
+                        rebuildSettingsView();
+                    } else {
+                        a.ui.toastLong("保存变量失败");
+                    }
+                });
+    }
+
+    private static String stripVariableBraces(String value) {
+        String name = value == null ? "" : value.trim();
+        if (name.startsWith("${") && name.endsWith("}") && name.length() > 3) {
+            name = name.substring(2, name.length() - 1).trim();
+        }
+        return name;
     }
 
     View buildTextPage(String title, String body, int backTo) {

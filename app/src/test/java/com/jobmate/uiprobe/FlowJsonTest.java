@@ -64,8 +64,8 @@ public class FlowJsonTest {
 
         FlowStep click = parsed.steps.get(0);
         assertEquals("消息标签页", click.name);
-        assertEquals(FlowStep.LOC_TEXT, click.locatorMode);
-        assertEquals("消息", click.locatorValue);
+        assertEquals(FlowStep.LOC_RESOURCE_ID, click.locatorMode);
+        assertEquals("com.example:id/tab_msg", click.locatorValue);
         assertEquals(10, click.left);
         assertEquals(70, click.bottom);
         assertEquals("第一步\n换行备注", click.note);
@@ -141,8 +141,8 @@ public class FlowJsonTest {
         Flow parsed = FlowJson.flowFromJson(json);
         FlowStep restored = parsed.steps.get(0);
         assertEquals(2, restored.candidates.size());
-        assertEquals(FlowStep.LOC_DESCRIPTION, restored.candidates.get(0).mode);
-        assertEquals(FlowStep.LOC_RESOURCE_ID, restored.candidates.get(1).mode);
+        assertEquals(FlowStep.LOC_RESOURCE_ID, restored.candidates.get(0).mode);
+        assertEquals(FlowStep.LOC_DESCRIPTION, restored.candidates.get(1).mode);
         assertTrue(restored.hasAnchor());
         assertTrue(restored.hasCoordinateFallback());
         assertEquals(1800, restored.validateTimeoutMs);
@@ -159,8 +159,8 @@ public class FlowJsonTest {
         List<FlowStep.Candidate> candidates = legacy.effectiveCandidates();
 
         assertEquals(3, candidates.size());
-        assertEquals(FlowStep.LOC_TEXT, candidates.get(0).mode);
+        assertEquals(FlowStep.LOC_RESOURCE_ID, candidates.get(0).mode);
         assertEquals(FlowStep.LOC_DESCRIPTION, candidates.get(1).mode);
-        assertEquals(FlowStep.LOC_RESOURCE_ID, candidates.get(2).mode);
+        assertEquals(FlowStep.LOC_TEXT, candidates.get(2).mode);
     }
 }

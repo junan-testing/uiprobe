@@ -167,8 +167,8 @@ public class PageObjectExporterTest {
 
         PageObjectExporter.Bundle bundle = PageObjectExporter.export(flow, ".MainActivity");
 
-        assertTrue(bundle.pageCode.contains("LOC_1_1 = (AppiumBy.ACCESSIBILITY_ID,"));
-        assertTrue(bundle.pageCode.contains("LOC_1_2 = (AppiumBy.ID,"));
+        assertTrue(bundle.pageCode.contains("LOC_1_1 = (AppiumBy.ID,"));
+        assertTrue(bundle.pageCode.contains("LOC_1_2 = (AppiumBy.ACCESSIBILITY_ID,"));
         assertTrue(bundle.pageCode.contains(
                 "self._first_visible(self.LOC_1_1, self.LOC_1_2)"));
     }
@@ -191,11 +191,11 @@ public class PageObjectExporterTest {
         PageObjectExporter.Bundle bundle = PageObjectExporter.export(flow, ".MainActivity");
         String code = bundle.pageCode;
 
-        int desc = code.indexOf("LOC_1_1 = (AppiumBy.ACCESSIBILITY_ID,");
-        int id = code.indexOf("LOC_1_2 = (AppiumBy.ID,");
+        int id = code.indexOf("LOC_1_1 = (AppiumBy.ID,");
+        int desc = code.indexOf("LOC_1_2 = (AppiumBy.ACCESSIBILITY_ID,");
         int uiSelector = code.indexOf("LOC_1_3 = (AppiumBy.ANDROID_UIAUTOMATOR,");
         int xpath = code.indexOf("LOC_1_3_XPATH = (AppiumBy.XPATH,");
-        assertTrue(desc >= 0 && desc < id && id < uiSelector && uiSelector < xpath);
+        assertTrue(id >= 0 && id < desc && desc < uiSelector && uiSelector < xpath);
         assertTrue(code.contains("new UiSelector().text("));
         assertTrue(code.contains(
                 "self._first_visible(self.LOC_1_1, self.LOC_1_2, "

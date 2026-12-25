@@ -782,12 +782,12 @@ public final class UiProbeService extends AccessibilityService {
                         ? "" : NameSet.clean(parent.getText());
                 String mode = "";
                 String value = "";
-                if (!desc.isEmpty()) {
-                    mode = FlowStep.LOC_DESCRIPTION;
-                    value = desc;
-                } else if (!id.isEmpty()) {
+                if (!id.isEmpty()) {
                     mode = FlowStep.LOC_RESOURCE_ID;
                     value = id;
+                } else if (!desc.isEmpty()) {
+                    mode = FlowStep.LOC_DESCRIPTION;
+                    value = desc;
                 } else if (!text.isEmpty()) {
                     mode = FlowStep.LOC_TEXT;
                     value = text;

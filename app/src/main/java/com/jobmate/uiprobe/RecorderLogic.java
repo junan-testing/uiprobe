@@ -15,10 +15,10 @@ final class RecorderLogic {
     private RecorderLogic() {
     }
 
-    /** 录制候选统一按 Accessibility ID → resource-id → 文本兜底排序。 */
+    /** 录制候选统一按 resource-id → Accessibility ID → 文本兜底排序。 */
     static void addRecordedCandidates(FlowStep step, String text, boolean input) {
-        step.addCandidate(FlowStep.LOC_DESCRIPTION, step.description);
         step.addCandidate(FlowStep.LOC_RESOURCE_ID, step.resourceId);
+        step.addCandidate(FlowStep.LOC_DESCRIPTION, step.description);
         if (input || text == null || text.trim().isEmpty()) {
             return;
         }

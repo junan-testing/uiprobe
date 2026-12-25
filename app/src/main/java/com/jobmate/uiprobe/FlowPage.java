@@ -7,7 +7,11 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.provider.Settings;
+import android.text.Editable;
+import android.text.Spanned;
+import android.text.TextWatcher;
 import android.text.TextUtils;
+import android.text.style.ForegroundColorSpan;
 import android.view.Gravity;
 import android.view.DragEvent;
 import android.view.MotionEvent;
@@ -17,6 +21,7 @@ import android.util.DisplayMetrics;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -25,6 +30,7 @@ import android.widget.TextView;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Set;
 import java.util.Locale;
 import java.util.UUID;
@@ -951,6 +957,63 @@ final class FlowPage {
         }
     }
 
+    /**
+     * 输入内容里引用 ${变量名} 时，实时预览定义值；不存在或格式错误标红并提示。
+     * 变量必须独占整段输入内容，和回放/导出的解析规则保持一致。
+     */
+    void bindVariableInput(final EditText input, final TextView status,
+                           final List<FlowVariable> variables) {
+        final boolean[] updating = {false};
+        final Runnable refresh = () -> {
+            if (updating[0]) {
+                return;
+            }
+            updating[0] = true;
+            try {
+                Editable text = input.getText();
+                for (VariableSpan span : text.getSpans(0, text.length(), VariableSpan.class)) {
+                    text.removeSpan(span);
+                }
+                VariableLogic.Check check = VariableLogic.check(text.toString(), variables);
+                if (check.hasReference && check.highlightEnd > check.highlightStart) {
+                    int color = check.error ? a.palette.red
+                            : check.warning ? a.palette.amber : a.palette.accent;
+                    text.setSpan(new VariableSpan(color), check.highlightStart,
+                            Math.min(check.highlightEnd, text.length()),
+                            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                }
+                status.setText(check.message);
+                int statusColor = check.error ? a.palette.red
+                        : check.warning ? a.palette.amber
+                        : check.valid ? a.palette.accentText : a.palette.secondary;
+                status.setTextColor(statusColor);
+            } finally {
+                updating[0] = false;
+            }
+        };
+        input.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+            }
+
+            @Override
+            public void afterTextChanged(Editable s) {
+                refresh.run();
+            }
+        });
+        refresh.run();
+    }
+
+    static final class VariableSpan extends ForegroundColorSpan {
+        VariableSpan(int color) {
+            super(color);
+        }
+    }
+
     private TextView monoText(String value, float size) {
         TextView view = a.ui.text(value, size, R.color.ui_text, a.WEIGHT_REGULAR);
         view.setTypeface(Typeface.MONOSPACE);
@@ -1244,11 +1307,51 @@ final class FlowPage {
                             rebuildFlowView();
                             break;
                         case "转为变量":
-                            a.promptText("变量名", "input", value -> {
-                                step.inputText = FlowStep.toVariable(value);
+                            a.promptText("变量名", "keyword", value -> {
+                                String name = value == null ? "" : value.trim();
+                                if (name.startsWith("${") && name.endsWith("}")
+                                        && name.length() > 3) {
+                                    name = name.substring(2, name.length() - 1).trim();
+                                }
+                                if (!VariableLogic.isValidName(name)) {
+                                    a.ui.toastLong("变量名使用英文字母、数字、下划线，且不能以数字开头");
+                                    return;
+                                }
+                                if (VariableLogic.isBuiltIn(name)) {
+                                    step.inputText = FlowStep.toVariable(name);
+                                    flow.touch();
+                                    saveFlows();
+                                    a.ui.toast("已引用内置变量 ${password}");
+                                    rebuildFlowView();
+                                    return;
+                                }
+                                List<FlowVariable> variables = FlowStore.loadVariables(a);
+                                FlowVariable variable = VariableLogic.find(variables, name);
+                                if (variable == null) {
+                                    FlowVariable sameName = VariableLogic.findIgnoreCase(
+                                            variables, name);
+                                    if (sameName != null) {
+                                        a.ui.toastLong("变量名已存在：${" + sameName.name + "}");
+                                        return;
+                                    }
+                                    variable = new FlowVariable();
+                                    variable.id = UUID.randomUUID().toString();
+                                    variable.name = name;
+                                    variable.value = step.inputText == null ? "" : step.inputText;
+                                    variable.createdAt = System.currentTimeMillis();
+                                    variable.touch();
+                                    variables.add(variable);
+                                    if (!FlowStore.saveVariables(a, variables)) {
+                                        a.ui.toastLong("保存变量失败");
+                                        return;
+                                    }
+                                    a.ui.toast("已转为变量 ${" + name + "}，值已保存到变量管理");
+                                } else {
+                                    a.ui.toast("已转为变量 ${" + name + "}，引用已有值");
+                                }
+                                step.inputText = FlowStep.toVariable(name);
                                 flow.touch();
                                 saveFlows();
-                                a.ui.toast("已转为变量 " + step.inputText + "，回放时输入");
                                 rebuildFlowView();
                             });
                             break;
@@ -1502,8 +1605,48 @@ final class FlowPage {
                 content.addView(inputContent, new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, a.ui.dp(48)));
                 content.addView(a.ui.withTop(a.ui.text(
-                        "写 ${keyword} 这样的变量，回放时会先问你要输入什么。",
+                        "写 ${keyword} 引用变量；值在 设置 → 变量管理 维护，缺失或格式错误会标红。",
                         12, R.color.ui_tertiary, a.WEIGHT_REGULAR), 6));
+                final TextView variableStatus = a.ui.text("", 12, R.color.ui_secondary,
+                        a.WEIGHT_MEDIUM);
+                variableStatus.setLineSpacing(0, 1.15f);
+                content.addView(a.ui.withTop(variableStatus, 6));
+                List<FlowVariable> variables = FlowStore.loadVariables(a);
+                bindVariableInput(inputContent, variableStatus, variables);
+                if (!variables.isEmpty()) {
+                    content.addView(a.ui.withTop(a.ui.text("引用已有变量", 12,
+                            R.color.ui_tertiary, a.WEIGHT_REGULAR), 8));
+                    HorizontalScrollView scroll = new HorizontalScrollView(a);
+                    scroll.setHorizontalScrollBarEnabled(false);
+                    LinearLayout chips = a.ui.row();
+                    for (FlowVariable variable : variables) {
+                        if (!VariableLogic.isStorableName(variable.name)) {
+                            continue;
+                        }
+                        Button chip = a.ui.makeButton();
+                        chip.setText("${" + variable.name + "}");
+                        chip.setTextSize(13);
+                        chip.setMinHeight(a.ui.dp(34));
+                        chip.setMinimumHeight(a.ui.dp(34));
+                        chip.setMinWidth(0);
+                        chip.setMinimumWidth(0);
+                        chip.setPadding(a.ui.dp(12), 0, a.ui.dp(12), 0);
+                        a.ui.stylePill(chip, false);
+                        chip.setOnClickListener(v -> {
+                            inputContent.setText(FlowStep.toVariable(variable.name));
+                            inputContent.setSelection(inputContent.getText().length());
+                        });
+                        LinearLayout.LayoutParams chipParams = new LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.WRAP_CONTENT, a.ui.dp(34));
+                        if (chips.getChildCount() > 0) {
+                            chipParams.setMarginStart(a.ui.dp(6));
+                        }
+                        chips.addView(chip, chipParams);
+                    }
+                    scroll.addView(chips);
+                    content.addView(scroll, new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, a.ui.dp(38)));
+                }
             } else {
                 inputContent = null;
             }

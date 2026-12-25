@@ -98,7 +98,7 @@ public final class MainActivity extends Activity {
     AppSettings settings;
     AppSettings.Palette palette;
     Boolean lastA11yEnabled;
-    int settingsSubpage; // 0 首页 1 日志 2 主题 3 更新日志 4 开源许可 5 Apache 全文 6 关于 7 使用说明 8 数据与隐私
+    int settingsSubpage; // 0 首页 1 日志 2 主题 3 更新日志 4 开源许可 5 Apache 全文 6 关于 7 使用说明 8 数据与隐私 9 变量管理
     int logLevelFilter = -1;
     String logKeyword = "";
     int currentTab = TAB_PROBE;
@@ -659,19 +659,28 @@ public final class MainActivity extends Activity {
             LinearLayout content = new LinearLayout(this);
             content.setOrientation(LinearLayout.VERTICAL);
             Map<String, EditText> inputs = new HashMap<>();
+            List<FlowVariable> managedVariables = FlowStore.loadVariables(this);
             for (String name : vars) {
-                TextView label = ui.text("${" + name + "}", 13, R.color.ui_secondary,
+                FlowVariable managed = VariableLogic.find(managedVariables, name);
+                boolean isPassword = "password".equals(name);
+                TextView label = ui.text(
+                        "${" + name + "}" + (managed == null && !isPassword ? "（未定义）" : ""),
+                        13, R.color.ui_secondary,
                         WEIGHT_MEDIUM);
                 label.setTypeface(Typeface.MONOSPACE);
+                if (managed == null && !isPassword) {
+                    label.setTextColor(palette.red);
+                }
                 if (content.getChildCount() > 0) {
                     content.addView(ui.withTop(label, 10));
                 } else {
                     content.addView(label);
                 }
-                EditText input = editText("");
-                input.setHint("password".equals(name) ? "输入密码（仅本次回放使用）" : "输入变量值");
+                EditText input = editText(isPassword ? ""
+                        : managed == null ? "" : managed.value);
+                input.setHint(isPassword ? "输入密码（仅本次回放使用）" : "输入变量值");
                 input.setHintTextColor(palette.tertiary);
-                if ("password".equals(name)) {
+                if (isPassword) {
                     input.setInputType(android.text.InputType.TYPE_CLASS_TEXT
                             | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
                 }
@@ -680,7 +689,7 @@ public final class MainActivity extends Activity {
                         ViewGroup.LayoutParams.MATCH_PARENT, ui.dp(48)));
             }
             AppleDialog.alert(this, "回放「" + title + "」",
-                    "回放需要输入以下变量，只用于本次回放、不保存", content,
+                    "变量值来自「变量管理」，本次可修改、不会写回；password 不保存。", content,
                     new String[]{"取消", "开始回放"},
                     new int[]{AppleDialog.BTN_NORMAL, AppleDialog.BTN_BOLD},
                     index -> {
@@ -1097,7 +1106,12 @@ public final class MainActivity extends Activity {
     // ---------- 文案：更新日志 / 开源许可 ----------
 
     static final String CHANGELOG_TEXT =
-            "v2.12.0（2026-12-26）\n"
+            "v2.13.0（2026-12-26）\n"
+            + "· 录制默认定位改为 resource-id → 无障碍描述 → 文本，旧流程加载时自动提升 resource-id\n"
+            + "· 设置首页增加分类小标题：应用、流程与变量、帮助与隐私、其他\n"
+            + "· 新增变量管理：新建、编辑值、重命名并同步流程引用、删除\n"
+            + "· 输入步骤可引用 ${变量} / 转为变量，编辑时预览变量值，缺失或格式错误自动标红提示；回放前预填变量值\n\n"
+            + "v2.12.0（2026-12-26）\n"
             + "· 文件夹批量导出改为 zip 压缩包，保留 pages/、testcases/、README.md 结构\n"
             + "· 导出文件按扩展名设置 MIME，.py / .md / .zip 不再显示为 TXT\n"
             + "· 文件夹更多操作新增「导出」「查看导出文件」；导出目录快捷打开 Download/UiProbe\n\n"

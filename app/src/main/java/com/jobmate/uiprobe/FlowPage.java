@@ -30,6 +30,7 @@ import java.util.UUID;
 final class FlowPage {
     final MainActivity a;
     View flowRoot;
+    boolean codeExportOpen;
 
     FlowPage(MainActivity activity) {
         this.a = activity;
@@ -47,6 +48,16 @@ final class FlowPage {
                 }
             }
             a.openFlow = refreshed;
+        }
+        if (a.openFlow == null) {
+            codeExportOpen = false;
+        }
+        if (codeExportOpen && a.openFlow != null) {
+            a.flowView = buildCodeExportPage(a.openFlow);
+            a.contentFrame.removeAllViews();
+            a.contentFrame.addView(a.flowView, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            return;
         }
         a.flowView = a.openFlow == null ? buildFlowList() : buildFlowDetail(a.openFlow);
         a.contentFrame.removeAllViews();
@@ -202,6 +213,7 @@ final class FlowPage {
             item.addView(a.ui.withTop(flowActions, 12));
             item.setOnClickListener(v -> {
                 a.openFlow = flow;
+                codeExportOpen = false;
                 a.history.clear();
                 rebuildFlowView();
             });
@@ -221,10 +233,12 @@ final class FlowPage {
     }
 
     void showFlowMenu(Flow flow) {
-        String[] labels = {"回放", "设定时任务", "重命名", "复制", "导出 JSON", "删除"};
+        String[] labels = {"回放", "设定时任务", "重命名", "复制", "导出 JSON",
+                "导出自动化代码", "删除"};
         int[] icons = {R.drawable.ic_play, R.drawable.ic_clock, R.drawable.ic_edit,
-                R.drawable.ic_copy, R.drawable.ic_share, R.drawable.ic_clear};
-        a.showMoreMenu(flow.name, labels, icons, 5, which -> {
+                R.drawable.ic_copy, R.drawable.ic_share, R.drawable.ic_open,
+                R.drawable.ic_clear};
+        a.showMoreMenu(flow.name, labels, icons, 6, which -> {
             switch (which) {
                 case 0:
                     a.startReplay(flow.name, a.enabledSteps(flow));
@@ -258,6 +272,9 @@ final class FlowPage {
                 case 4:
                     exportFlow(flow);
                     break;
+                case 5:
+                    openCodeExport(flow);
+                    break;
                 default:
                     deleteFlow(flow);
             }
@@ -286,6 +303,7 @@ final class FlowPage {
                     a.flows.remove(flow);
                     if (a.openFlow == flow) {
                         a.openFlow = null;
+                        codeExportOpen = false;
                     }
                     saveFlows();
                     rebuildFlowView();
@@ -310,6 +328,7 @@ final class FlowPage {
         back.setContentDescription("返回流程列表");
         back.setOnClickListener(v -> {
             a.openFlow = null;
+            codeExportOpen = false;
             rebuildFlowView();
         });
         LinearLayout.LayoutParams backParams = new LinearLayout.LayoutParams(
@@ -351,7 +370,7 @@ final class FlowPage {
                 a.showScheduleDialog(ScheduleTask.TARGET_FLOW, flow.id, flow.name));
         actions.addView(schedule);
         Button export = smallPill("导出", false, R.drawable.ic_share);
-        export.setOnClickListener(v -> exportFlow(flow));
+        export.setOnClickListener(v -> showExportOptions(flow));
         LinearLayout.LayoutParams exportParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, a.ui.dp(44));
         exportParams.setMarginStart(a.ui.dp(8));
@@ -381,6 +400,168 @@ final class FlowPage {
         foot.setGravity(Gravity.CENTER);
         page.addView(a.ui.withTop(foot, 16));
         return scrollPage(page);
+    }
+
+    View buildCodeExportPage(Flow flow) {
+        PageObjectExporter.Bundle bundle = PageObjectExporter.export(
+                flow, resolveAppActivity(flow.targetPackage));
+        LinearLayout page = new LinearLayout(a);
+        page.setOrientation(LinearLayout.VERTICAL);
+
+        LinearLayout nav = a.ui.row();
+        ImageView back = new ImageView(a);
+        back.setImageResource(R.drawable.ic_back);
+        back.setColorFilter(a.palette.accent);
+        back.setPadding(a.ui.dp(8), a.ui.dp(8), a.ui.dp(8), a.ui.dp(8));
+        back.setContentDescription("返回流程详情");
+        back.setOnClickListener(v -> {
+            codeExportOpen = false;
+            rebuildFlowView();
+        });
+        LinearLayout.LayoutParams backParams = new LinearLayout.LayoutParams(
+                a.ui.dp(40), a.ui.dp(40));
+        backParams.setMarginStart(-a.ui.dp(8));
+        nav.addView(back, backParams);
+        TextView title = a.ui.text("导出自动化代码", 22, R.color.ui_text,
+                a.WEIGHT_MEDIUM);
+        title.setLetterSpacing(-0.01f);
+        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        titleParams.setMarginStart(a.ui.dp(2));
+        nav.addView(title, titleParams);
+        page.addView(nav);
+        page.addView(a.ui.withTop(a.ui.text(
+                "Page Object · appium-po-framework", 13, R.color.ui_secondary,
+                a.WEIGHT_REGULAR), 4));
+
+        LinearLayout actions = a.ui.row();
+        Button copyAll = smallPill("复制全部", true, R.drawable.ic_copy);
+        copyAll.setOnClickListener(v -> a.probePage.copy(
+                "自动化代码导出", bundle.allText()));
+        actions.addView(copyAll);
+        Button share = smallPill("分享文本", false, R.drawable.ic_share);
+        share.setOnClickListener(v -> shareExportBundle(flow, bundle));
+        LinearLayout.LayoutParams shareParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, a.ui.dp(44));
+        shareParams.setMarginStart(a.ui.dp(8));
+        actions.addView(share, shareParams);
+        page.addView(a.ui.withTop(actions, 12));
+
+        page.addView(a.ui.withTop(a.ui.sectionLabel("文件放到这里"), 22));
+        LinearLayout pathCard = a.ui.card();
+        TextView paths = monoText(
+                "appium-po-framework/\n"
+                        + "├─ pages/\n"
+                        + "│  └─ " + bundle.pageFileName + "   ← 新文件\n"
+                        + "├─ testcases/\n"
+                        + "│  └─ " + bundle.testFileName + "   ← 新文件\n"
+                        + "└─ config/\n"
+                        + "   └─ environment.ini              ← 修改配置",
+                12);
+        pathCard.addView(paths);
+        pathCard.addView(a.ui.withTop(a.ui.text(
+                "pages/ 放页面对象，testcases/ 放设备用例；环境配置在 config/environment.ini 里改。",
+                13, R.color.ui_secondary, a.WEIGHT_REGULAR), 8));
+        pathCard.addView(a.ui.withTop(copyButton("复制路径说明",
+                "文件路径", "pages/" + bundle.pageFileName + "\n"
+                        + "testcases/" + bundle.testFileName + "\n"
+                        + "config/environment.ini"), 10));
+        page.addView(a.ui.withTop(pathCard, 8));
+
+        page.addView(a.ui.withTop(a.ui.sectionLabel("需要改的配置"), 22));
+        LinearLayout configCard = a.ui.card();
+        configCard.addView(monoText(bundle.configSnippet, 12));
+        configCard.addView(a.ui.withTop(a.ui.text(
+                "FULL_RESET=true 时请在 APP 里填 APK 绝对路径；APP 留空时请把 FULL_RESET 设为 false。",
+                13, R.color.ui_secondary, a.WEIGHT_REGULAR), 8));
+        configCard.addView(a.ui.withTop(copyButton("复制配置片段",
+                "Appium 配置", bundle.configSnippet), 10));
+        page.addView(a.ui.withTop(configCard, 8));
+
+        page.addView(a.ui.withTop(a.ui.sectionLabel("使用说明"), 22));
+        LinearLayout guideCard = a.ui.card();
+        TextView guide = a.ui.text(bundle.guide, 13, R.color.ui_text,
+                a.WEIGHT_REGULAR);
+        guide.setLineSpacing(0, 1.3f);
+        guide.setTextIsSelectable(true);
+        guideCard.addView(guide);
+        page.addView(a.ui.withTop(guideCard, 8));
+
+        page.addView(a.ui.withTop(a.ui.sectionLabel("页面对象代码"), 22));
+        LinearLayout pageCard = codeCard("pages/" + bundle.pageFileName,
+                bundle.pageCode, "页面对象");
+        page.addView(a.ui.withTop(pageCard, 8));
+
+        page.addView(a.ui.withTop(a.ui.sectionLabel("pytest 用例"), 22));
+        LinearLayout testCard = codeCard("testcases/" + bundle.testFileName,
+                bundle.testCode, "测试用例");
+        page.addView(a.ui.withTop(testCard, 8));
+
+        if (!bundle.warnings.isEmpty()) {
+            page.addView(a.ui.withTop(a.ui.sectionLabel("待补全"), 22));
+            LinearLayout warnCard = a.ui.card();
+            for (String warning : bundle.warnings) {
+                TextView row = a.ui.text("• " + warning, 13, R.color.ui_secondary,
+                        a.WEIGHT_REGULAR);
+                row.setLineSpacing(0, 1.25f);
+                warnCard.addView(a.ui.withTop(row, 4));
+            }
+            page.addView(a.ui.withTop(warnCard, 8));
+        }
+        return scrollPage(page);
+    }
+
+    private TextView monoText(String value, float size) {
+        TextView view = a.ui.text(value, size, R.color.ui_text, a.WEIGHT_REGULAR);
+        view.setTypeface(Typeface.MONOSPACE);
+        view.setLineSpacing(0, 1.25f);
+        view.setTextIsSelectable(true);
+        return view;
+    }
+
+    private LinearLayout codeCard(String title, String code, String copyLabel) {
+        LinearLayout card = a.ui.card();
+        card.addView(a.ui.text(title, 15, R.color.ui_text, a.WEIGHT_BOLD));
+        TextView body = monoText(code, 11.5f);
+        card.addView(a.ui.withTop(body, 8));
+        card.addView(a.ui.withTop(copyButton("复制" + copyLabel,
+                copyLabel, code), 10));
+        return card;
+    }
+
+    private Button copyButton(String label, String copyLabel, String value) {
+        Button button = smallPill(label, false, R.drawable.ic_copy);
+        button.setOnClickListener(v -> a.probePage.copy(copyLabel, value));
+        return button;
+    }
+
+    private String resolveAppActivity(String packageName) {
+        if (packageName == null || packageName.isEmpty()) {
+            return "";
+        }
+        try {
+            Intent launch = a.getPackageManager().getLaunchIntentForPackage(packageName);
+            if (launch != null && launch.getComponent() != null) {
+                return launch.getComponent().getClassName();
+            }
+        } catch (RuntimeException ignored) {
+            // 包可见性受限时保留占位，由用户填写。
+        }
+        return "";
+    }
+
+    private void shareExportBundle(Flow flow, PageObjectExporter.Bundle bundle) {
+        Intent share = new Intent(Intent.ACTION_SEND);
+        share.setType("text/plain");
+        share.putExtra(Intent.EXTRA_SUBJECT, flow.name + " Page Object 代码");
+        share.putExtra(Intent.EXTRA_TEXT, bundle.allText());
+        try {
+            a.startActivity(Intent.createChooser(share, "分享自动化代码"));
+            OpLog.info(a, "导出自动化代码「" + flow.name + "」");
+        } catch (RuntimeException e) {
+            a.probePage.copy("自动化代码导出", bundle.allText());
+            a.ui.toast("没有可分享的应用，代码已复制到剪贴板");
+        }
     }
 
     View buildStepCard(Flow flow, int index, LinearLayout stepsBox) {
@@ -816,6 +997,23 @@ final class FlowPage {
             a.probePage.copy("流程 JSON", json);
             a.ui.toast("没有可分享的应用，JSON 已复制到剪贴板");
         }
+    }
+
+    void showExportOptions(Flow flow) {
+        a.showActionSheet("导出", new String[]{"导出 JSON 备份", "导出自动化代码"},
+                new int[]{R.drawable.ic_share, R.drawable.ic_open}, -1, index -> {
+                    if (index == 0) {
+                        exportFlow(flow);
+                    } else {
+                        openCodeExport(flow);
+                    }
+                });
+    }
+
+    void openCodeExport(Flow flow) {
+        a.openFlow = flow;
+        codeExportOpen = true;
+        rebuildFlowView();
     }
 
     void startRecordingFlow(Flow resumeDraft) {

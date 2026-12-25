@@ -18,10 +18,12 @@ public class AppSettingsOpLogTest {
         settings.mode = AppSettings.MODE_DARK;
         settings.accentIndex = 3;
         settings.bubbleOpacity = 55;
+        settings.panelOpacity = 70;
         AppSettings restored = AppSettings.deserialize(settings.serialize());
         assertEquals(AppSettings.MODE_DARK, restored.mode);
         assertEquals(3, restored.accentIndex);
         assertEquals(55, restored.bubbleOpacity);
+        assertEquals(70, restored.panelOpacity);
         assertEquals(AppSettings.ACCENTS[3], restored.accent());
     }
 
@@ -31,10 +33,17 @@ public class AppSettingsOpLogTest {
         assertEquals(AppSettings.MODE_SYSTEM, restored.mode);
         assertEquals(AppSettings.ACCENTS.length - 1, restored.accentIndex);
         assertEquals(AppSettings.OPACITY_MIN, restored.bubbleOpacity);
+        assertEquals(AppSettings.OPACITY_MIN, restored.panelOpacity);
         AppSettings broken = AppSettings.deserialize("not-a-number");
         assertEquals(AppSettings.MODE_SYSTEM, broken.mode);
         assertEquals(90, broken.bubbleOpacity);
+        assertEquals(90, broken.panelOpacity);
         assertEquals(90, AppSettings.deserialize("").bubbleOpacity);
+        assertEquals(90, AppSettings.deserialize("").panelOpacity);
+        assertEquals(85, AppSettings.deserialize("1,2,55,85").panelOpacity);
+        assertEquals(AppSettings.OPACITY_MIN,
+                AppSettings.deserialize("1,2,55,1").panelOpacity);
+        assertEquals(55, AppSettings.deserialize("1,2,55").panelOpacity);
         assertEquals(AppSettings.OPACITY_MAX, AppSettings.clampOpacity(500));
     }
 

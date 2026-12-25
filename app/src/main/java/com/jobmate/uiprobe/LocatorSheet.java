@@ -39,7 +39,6 @@ final class LocatorSheet {
     private int index;
     private String tab = "locator";
     private Dialog dialog;
-    private TextView subView;
     private TextView hierarchyView;
     private TextView countView;
     private Button prevButton;
@@ -114,9 +113,6 @@ final class LocatorSheet {
         TextView title = a.ui.text("定位与代码", 22, R.color.ui_text, a.WEIGHT_BOLD);
         title.setLetterSpacing(-0.01f);
         titleBox.addView(title);
-        subView = a.ui.text("", 13, R.color.ui_secondary, a.WEIGHT_REGULAR);
-        subView.setLineSpacing(0, 1.08f);
-        titleBox.addView(a.ui.withTop(subView, 2));
         hierarchyView = a.ui.text("", 11, R.color.ui_tertiary, a.WEIGHT_REGULAR);
         hierarchyView.setLineSpacing(0, 1.12f);
         titleBox.addView(a.ui.withTop(hierarchyView, 3));
@@ -264,8 +260,6 @@ final class LocatorSheet {
     private void render() {
         UiNode node = current();
         UiLocator locator = node.locator();
-        String type = shortClass(node.className);
-        subView.setText(node.name + (type.isEmpty() ? "" : " · " + type));
         hierarchyView.setText("层级："
                 + (locator == null || locator.ancestorPath.isEmpty()
                 ? "无" : locator.ancestorPath.replace(" > ", " › ")));
@@ -282,14 +276,6 @@ final class LocatorSheet {
             buildLocator(node, locator);
         }
         bodyScroll.scrollTo(0, 0);
-    }
-
-    private String shortClass(String className) {
-        if (className == null || className.isEmpty()) {
-            return "";
-        }
-        int dot = className.lastIndexOf('.');
-        return dot >= 0 ? className.substring(dot + 1) : className;
     }
 
     private void buildLocator(UiNode node, UiLocator locator) {

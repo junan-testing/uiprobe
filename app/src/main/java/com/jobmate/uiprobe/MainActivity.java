@@ -972,7 +972,12 @@ public final class MainActivity extends Activity {
     // ---------- 文案：更新日志 / 开源许可 ----------
 
     static final String CHANGELOG_TEXT =
-            "v2.5.3（2026-12-25）\n"
+            "v2.6.0（2026-12-25）\n"
+            + "· 新增「导出自动化代码」：保留 JSON 导出，生成 Page Object、pytest、配置与文件路径说明\n"
+            + "· 面板独立窗口：打开面板不移动悬浮球；手动拖到边缘吸附并折叠；回放期间不自动贴边\n"
+            + "· 探查控件名单行省略；定位抽屉移除文本内容/组件类型；设置页关于页重组与边距修正\n"
+            + "· 主题页移除图标风格，新增面板不透明度与真实气泡/面板预览\n\n"
+            + "v2.5.3（2026-12-25）\n"
             + "· 悬浮窗点击「开始录制」或「停止」后立即贴边收起，避免面板遮挡目标应用\n\n"
             + "v2.5.2（2026-12-25）\n"
             + "· 修复回放点击回归：普通点击恢复全节点查找，输入框上的点击与输入步骤才使用可编辑节点与稳定属性\n"
@@ -1090,7 +1095,7 @@ public final class MainActivity extends Activity {
                 mainParams.setMarginStart(ui.dp(12));
                 TextView title = ui.text("", 17, R.color.ui_text, WEIGHT_BOLD);
                 title.setLetterSpacing(-0.01f);
-                title.setMaxLines(2);
+                title.setSingleLine(true);
                 title.setEllipsize(TextUtils.TruncateAt.END);
                 LinearLayout titleRow = new LinearLayout(MainActivity.this);
                 titleRow.setOrientation(LinearLayout.HORIZONTAL);

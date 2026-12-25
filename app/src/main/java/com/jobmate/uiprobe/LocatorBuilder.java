@@ -329,7 +329,8 @@ final class LocatorBuilder {
                 .replace("\r", "\\r") + "\"";
     }
 
-    private static String xpathLiteral(String value) {
+    /** 生成 XPath 字符串字面量；导出 Page Object 时复用同一转义规则。 */
+    static String xpathLiteral(String value) {
         if (!value.contains("'")) {
             return "'" + value + "'";
         }

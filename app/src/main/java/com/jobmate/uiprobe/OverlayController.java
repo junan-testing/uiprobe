@@ -78,12 +78,12 @@ final class OverlayController implements RecordingSession.Listener {
         if (!attached || root == null) {
             return;
         }
-        float alpha = AppSettings.load(context).bubbleOpacity / 100f;
+        AppSettings settings = AppSettings.load(context);
         if (ball != null) {
-            ball.setAlpha(alpha);
+            ball.setAlpha(settings.bubbleOpacity / 100f);
         }
         if (panel != null) {
-            panel.setAlpha(alpha);
+            panel.setAlpha(settings.panelOpacity / 100f);
             panel.setBackground(panelDrawable());
         }
         refresh();
@@ -106,6 +106,8 @@ final class OverlayController implements RecordingSession.Listener {
 
     private LinearLayout root;
     private WindowManager.LayoutParams params;
+    private WindowManager.LayoutParams panelParams;
+    private boolean panelFocusable;
     private FrameLayout ball;
     private View ring;
     private View ballCore;
@@ -133,13 +135,13 @@ final class OverlayController implements RecordingSession.Listener {
     /** 失败/变量提示显示中：定时刷新不能冲掉提示与输入框。 */
     private boolean promptActive;
 
-    /** 无操作 5 秒：收起面板并贴边半隐藏；不中断录制/回放/定时。 */
+    /** 无操作 5 秒：收起面板并贴边半隐藏；不中断录制，回放期间不自动触发。 */
     private final Runnable dockRunnable = () -> {
         if (!attached || root == null) {
             return;
         }
         if (OverlayLogic.shouldDock(System.currentTimeMillis(),
-                lastInteractionMs, promptActive)) {
+                lastInteractionMs, promptActive, replaying)) {
             dock();
         } else {
             scheduleDockCheck();
@@ -190,31 +192,54 @@ final class OverlayController implements RecordingSession.Listener {
             return;
         }
         root = buildView();
-        refreshAppearance();
+        panel = buildPanelView();
+        panel.setVisibility(View.GONE);
+        panelParams = new WindowManager.LayoutParams(
+                1,
+                1,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+                        | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
+                PixelFormat.TRANSLUCENT);
+        panelParams.gravity = Gravity.TOP | Gravity.START;
+        panelParams.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN;
         params = new WindowManager.LayoutParams(
                 WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                         | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
-                        | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
-                        | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                 PixelFormat.TRANSLUCENT);
         params.gravity = Gravity.TOP | Gravity.START;
         int width = context.getResources().getDisplayMetrics().widthPixels;
         params.x = Math.max(dp(8), width - dp(72));
         params.y = dp(160);
         try {
+            // 面板窗口先挂载、球窗口后挂载，保证重叠时悬浮球始终在上层。
+            windowManager.addView(panel, panelParams);
             windowManager.addView(root, params);
             attached = true;
         } catch (RuntimeException e) {
             attached = false;
+            try {
+                if (panel != null && panel.getParent() != null) {
+                    windowManager.removeView(panel);
+                }
+                if (root != null && root.getParent() != null) {
+                    windowManager.removeView(root);
+                }
+            } catch (RuntimeException ignored) {
+            }
             return;
         }
         RecordingSession.setListener(this);
         handler.post(ticker);
         touchInteraction();
-        refresh();
+        refreshAppearance();
     }
 
     void hide() {
@@ -229,8 +254,18 @@ final class OverlayController implements RecordingSession.Listener {
                 // 窗口已被系统移除时忽略。
             }
         }
+        if (attached && panel != null) {
+            try {
+                windowManager.removeView(panel);
+            } catch (RuntimeException ignored) {
+                // 面板窗口可能已被系统移除。
+            }
+        }
         attached = false;
+        panelFocusable = false;
         root = null;
+        panel = null;
+        panelParams = null;
     }
 
     boolean isAttached() {
@@ -279,15 +314,9 @@ final class OverlayController implements RecordingSession.Listener {
     }
 
     private void expandPanel() {
-        undock();
         expanded = true;
         touchInteraction();
-        // 面板宽固定 300dp，直接按面板宽夹回屏幕内；不能用 root.getWidth()，
-        // 展开瞬间它仍是 58dp 球宽，会把面板放到屏幕外。
-        int screenWidth = context.getResources().getDisplayMetrics().widthPixels;
-        params.x = OverlayLogic.clampX(screenWidth, dp(300), params.x, dp(8));
         refresh();
-        updateLayout();
     }
 
     private void collapsePanel() {
@@ -312,7 +341,6 @@ final class OverlayController implements RecordingSession.Listener {
         replayPaused = paused;
         expanded = true;
         handler.post(() -> {
-            undock();
             touchInteraction();
             refresh();
         });
@@ -321,7 +349,10 @@ final class OverlayController implements RecordingSession.Listener {
     void clearReplayState() {
         replaying = false;
         replayStatus = "";
-        handler.post(this::refresh);
+        handler.post(() -> {
+            touchInteraction();
+            refresh();
+        });
     }
 
     /** 回放失败提示：面板内重试/跳过/停止，不静默乱点。 */
@@ -329,7 +360,6 @@ final class OverlayController implements RecordingSession.Listener {
         handler.post(() -> {
             expanded = true;
             promptActive = true;
-            undock();
             touchInteraction();
             rebuildPanel();
             panelBody.removeAllViews();
@@ -366,6 +396,7 @@ final class OverlayController implements RecordingSession.Listener {
             stopParams.setMarginStart(dp(8));
             row.addView(stop, stopParams);
             panelBody.addView(withTop(row, 8));
+            syncPanelWindow();
             refreshBall();
         });
     }
@@ -376,7 +407,6 @@ final class OverlayController implements RecordingSession.Listener {
         handler.post(() -> {
             expanded = true;
             promptActive = true;
-            undock();
             touchInteraction();
             rebuildPanel();
             panelBody.removeAllViews();
@@ -427,6 +457,7 @@ final class OverlayController implements RecordingSession.Listener {
             okParams.setMarginStart(dp(8));
             actions.addView(confirm, okParams);
             panelBody.addView(withTop(actions, 12));
+            syncPanelWindow();
             setFocusable(true);
             input.requestFocus();
             refreshBall();
@@ -434,41 +465,54 @@ final class OverlayController implements RecordingSession.Listener {
     }
 
     private void setFocusable(boolean focusable) {
-        if (params == null) {
+        panelFocusable = focusable;
+        if (panelParams == null || !attached || panel == null) {
             return;
         }
         if (focusable) {
-            params.flags &= ~WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
-            params.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE;
+            panelParams.flags &= ~WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
+            panelParams.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE;
         } else {
-            params.flags |= WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
-            params.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN;
+            panelParams.flags |= WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
+            panelParams.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN;
         }
-        updateLayout();
+        updatePanelWindow();
     }
 
     // ---------- 视图构建 ----------
+
+    private LinearLayout buildPanelView() {
+        LinearLayout view = new LinearLayout(context);
+        view.setOrientation(LinearLayout.VERTICAL);
+        view.setPadding(dp(14), dp(8), dp(14), dp(14));
+        view.setBackground(panelDrawable());
+        view.setOnTouchListener((v, event) -> {
+            int action = event.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN) {
+                touchInteraction();
+            } else if (action == MotionEvent.ACTION_OUTSIDE
+                    && expanded && !promptActive) {
+                float rawX = event.getRawX();
+                float rawY = event.getRawY();
+                float ballX = params == null ? -1 : params.x;
+                float ballY = params == null ? -1 : params.y;
+                boolean onBall = params != null
+                        && rawX >= ballX && rawX <= ballX + dp(58)
+                        && rawY >= ballY && rawY <= ballY + dp(58);
+                if (!onBall) {
+                    collapsePanel();
+                }
+            }
+            return false;
+        });
+        view.setElevation(dp(16));
+        return view;
+    }
 
     private LinearLayout buildView() {
         LinearLayout container = new LinearLayout(context);
         container.setOrientation(LinearLayout.VERTICAL);
         container.setGravity(Gravity.END);
-
-        panel = new LinearLayout(context);
-        panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setPadding(dp(14), dp(8), dp(14), dp(14));
-        panel.setBackground(panelDrawable());
-        panel.setOnTouchListener((v, event) -> {
-            if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
-                touchInteraction();
-            }
-            return false;
-        });
-        panel.setElevation(dp(16));
-        LinearLayout.LayoutParams panelParams = new LinearLayout.LayoutParams(
-                dp(300), LinearLayout.LayoutParams.WRAP_CONTENT);
-        panelParams.bottomMargin = dp(10);
-        container.addView(panel, panelParams);
 
         // 46dp 状态色小球 + 呼吸光晕，图标随状态切换
         ball = new FrameLayout(context);
@@ -510,6 +554,7 @@ final class OverlayController implements RecordingSession.Listener {
         recordCountView = null;
         panel.setVisibility(expanded ? View.VISIBLE : View.GONE);
         if (!expanded) {
+            syncPanelWindow();
             return;
         }
         View grabber = new View(context);
@@ -568,6 +613,83 @@ final class OverlayController implements RecordingSession.Listener {
         } else {
             buildRecordBody();
             maybeShowBubbleTip();
+        }
+        syncPanelWindow();
+    }
+
+    /**
+     * 面板使用独立悬浮窗口，位置只相对悬浮球计算；壳窗口只负责球。
+     * 这样打开/关闭面板不会改变球窗口的 x/y，也不会把球推到屏幕另一侧。
+     */
+    private void syncPanelWindow() {
+        if (!attached || panel == null || panelParams == null || params == null) {
+            return;
+        }
+        int screenWidth = context.getResources().getDisplayMetrics().widthPixels;
+        int screenHeight = context.getResources().getDisplayMetrics().heightPixels;
+        if (!expanded) {
+            panel.setVisibility(View.GONE);
+            panelParams.width = 1;
+            panelParams.height = 1;
+            panelParams.x = 0;
+            panelParams.y = 0;
+            panelParams.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                    | WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
+            panelParams.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN;
+            updatePanelWindow();
+            return;
+        }
+
+        panel.setVisibility(View.VISIBLE);
+        int panelWidth = Math.max(dp(200), Math.min(dp(300), screenWidth - dp(16)));
+        panelParams.width = panelWidth;
+        panelParams.height = WindowManager.LayoutParams.WRAP_CONTENT;
+        panelParams.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+        if (panelFocusable) {
+            panelParams.flags &= ~WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
+            panelParams.softInputMode =
+                    WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE;
+        } else {
+            panelParams.flags |= WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
+            panelParams.softInputMode =
+                    WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN;
+        }
+
+        panel.measure(View.MeasureSpec.makeMeasureSpec(
+                        panelWidth, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        int panelHeight = panel.getMeasuredHeight();
+        int margin = dp(8);
+        int gap = dp(10);
+        int ballSize = dp(58);
+        int ballX = params.x;
+        int ballY = params.y;
+        int x = ballX + ballSize / 2 < screenWidth / 2
+                ? ballX : ballX + ballSize - panelWidth;
+        x = Math.max(margin, Math.min(x, Math.max(margin,
+                screenWidth - panelWidth - margin)));
+
+        int above = ballY - gap - panelHeight;
+        int below = ballY + ballSize + gap;
+        int y = above;
+        if (y < margin) {
+            y = below;
+        }
+        int maxY = Math.max(margin, screenHeight - panelHeight - margin);
+        y = Math.max(margin, Math.min(y, maxY));
+        panelParams.x = x;
+        panelParams.y = y;
+        updatePanelWindow();
+    }
+
+    private void updatePanelWindow() {
+        if (!attached || panel == null || panelParams == null) {
+            return;
+        }
+        try {
+            windowManager.updateViewLayout(panel, panelParams);
+        } catch (RuntimeException ignored) {
+            // 面板窗口在刷新瞬间可能被系统移除。
         }
     }
 
@@ -895,10 +1017,19 @@ final class OverlayController implements RecordingSession.Listener {
     private void snapToEdge(LinearLayout container) {
         int screenWidth = context.getResources().getDisplayMetrics().widthPixels;
         int viewWidth = dp(58);
-        params.x = OverlayLogic.clampX(screenWidth, viewWidth,
-                params.x + viewWidth / 2 < screenWidth / 2
-                        ? dp(8) : screenWidth - viewWidth - dp(8), dp(8));
+        int margin = dp(8);
+        int threshold = dp(16);
+        if (params.x <= threshold
+                || params.x + viewWidth >= screenWidth - threshold) {
+            dock();
+            return;
+        }
+        docked = false;
+        params.x = OverlayLogic.clampX(screenWidth, viewWidth, params.x, margin);
         updateLayout();
+        if (expanded) {
+            syncPanelWindow();
+        }
     }
 
     private void updateLayout() {

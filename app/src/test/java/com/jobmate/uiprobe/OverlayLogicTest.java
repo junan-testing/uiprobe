@@ -20,6 +20,7 @@ public class OverlayLogicTest {
     @Test
     public void promptActiveNeverDocks() {
         assertFalse(OverlayLogic.shouldDock(1_000_000L, 0L, true));
+        assertFalse(OverlayLogic.shouldDock(1_000_000L, 0L, false, true));
     }
 
     @Test

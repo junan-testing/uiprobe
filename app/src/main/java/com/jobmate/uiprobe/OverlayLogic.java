@@ -14,10 +14,19 @@ final class OverlayLogic {
     /**
      * 是否该贴边收起：距上次与悬浮窗交互已满 5 秒。
      * 提示（回放失败/变量输入）显示中不收起，避免冲掉待处理操作；
-     * 录制/回放本身不阻止收起（收起不中断任务）。
+     * 录制本身不阻止收起（收起不中断任务）；回放期间保持面板完整展开。
      */
     static boolean shouldDock(long nowMs, long lastInteractionMs, boolean promptActive) {
-        if (promptActive) {
+        return shouldDock(nowMs, lastInteractionMs, promptActive, false);
+    }
+
+    /**
+     * 回放期间面板保持完整展开，避免贴边半隐藏挡住回放操作。
+     * promptActive 仍优先于回放状态。
+     */
+    static boolean shouldDock(long nowMs, long lastInteractionMs,
+                              boolean promptActive, boolean replaying) {
+        if (promptActive || replaying) {
             return false;
         }
         return nowMs - lastInteractionMs >= IDLE_DOCK_MS;

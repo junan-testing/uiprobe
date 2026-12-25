@@ -6,7 +6,7 @@ import android.content.res.Configuration;
 
 /**
  * 主题与外观设置（v2.4.0，《海投助手设计规范》v2.17.0）：浅色 / 深色两套语义 token、
- * 六套主题预设（雾蓝/黛青/暮紫/松石/琥珀/石墨）、悬浮气泡不透明度。全部持久化，纯逻辑可单测。
+ * 六套主题预设（雾蓝/黛青/暮紫/松石/琥珀/石墨）、气泡与面板不透明度。全部持久化，纯逻辑可单测。
  */
 final class AppSettings {
     static final int MODE_SYSTEM = 0;
@@ -26,6 +26,7 @@ final class AppSettings {
     int mode = MODE_SYSTEM;
     int accentIndex = 0;
     int bubbleOpacity = 90;
+    int panelOpacity = 90;
 
     int accent() {
         return ACCENTS[clampAccent(accentIndex)];
@@ -55,7 +56,8 @@ final class AppSettings {
     }
 
     String serialize() {
-        return mode + "," + clampAccent(accentIndex) + "," + clampOpacity(bubbleOpacity);
+        return mode + "," + clampAccent(accentIndex) + "," + clampOpacity(bubbleOpacity)
+                + "," + clampOpacity(panelOpacity);
     }
 
     static AppSettings deserialize(String raw) {
@@ -74,6 +76,12 @@ final class AppSettings {
             }
             if (parts.length > 2) {
                 settings.bubbleOpacity = clampOpacity(Integer.parseInt(parts[2].trim()));
+            }
+            if (parts.length > 3) {
+                settings.panelOpacity = clampOpacity(Integer.parseInt(parts[3].trim()));
+            } else if (parts.length > 2) {
+                // v2.6 之前面板与气泡共用 bubbleOpacity；迁移时保留旧外观。
+                settings.panelOpacity = settings.bubbleOpacity;
             }
         } catch (NumberFormatException ignored) {
             return new AppSettings();

@@ -29,10 +29,9 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * 设置页（v2.5）：22 页面标题 + 分组内嵌列表（14 卡片、
+ * 设置页（v2.6）：22 页面标题 + 分组内嵌列表（14 卡片、
  * 52+ 行高、17/13 排版、19dp 图标）、日志页（搜索 + 分段 + 计数 + 危险清空确认）、
- * 主题页（明暗分段、6 套预设、气泡不透明度、恢复默认）、开源许可页（Apache-2.0 +
- * Iconsax Free 许可 + 隐私）与离线协议全文页。
+ * 主题页（明暗分段、6 套预设、气泡/面板不透明度）、关于页、开源许可页与离线协议全文页。
  */
 final class SettingsPage {
     final MainActivity a;
@@ -51,13 +50,16 @@ final class SettingsPage {
                 view = buildThemePage();
                 break;
             case 3:
-                view = buildTextPage("更新日志", a.CHANGELOG_TEXT, 0);
+                view = buildTextPage("更新日志", a.CHANGELOG_TEXT, 6);
                 break;
             case 4:
                 view = buildLicensePage();
                 break;
             case 5:
                 view = buildTextPage("Apache License 2.0", apacheText(), 4);
+                break;
+            case 6:
+                view = buildAboutPage();
                 break;
             default:
                 view = buildSettingsHome();
@@ -97,7 +99,7 @@ final class SettingsPage {
                      boolean danger, Runnable onClick) {
         LinearLayout item = a.ui.row();
         item.setMinimumHeight(a.ui.dp(56));
-        item.setPadding(0, a.ui.dp(10), 0, a.ui.dp(10));
+        item.setPadding(a.ui.dp(16), a.ui.dp(10), a.ui.dp(16), a.ui.dp(10));
         FrameLayout iconBox = new FrameLayout(a);
         int tint = danger ? a.palette.red : a.palette.accent;
         int box = danger ? a.ui.withAlpha(a.palette.red, 0x21) : a.palette.tonal;
@@ -153,7 +155,7 @@ final class SettingsPage {
         try {
             return a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName;
         } catch (Exception e) {
-            return "2.5.3";
+            return "2.6.0";
         }
     }
 
@@ -162,9 +164,6 @@ final class SettingsPage {
         TextView title = a.ui.text("设置", 22, R.color.ui_text, a.WEIGHT_MEDIUM);
         title.setLetterSpacing(-0.01f);
         content.addView(title);
-        content.addView(a.ui.withTop(a.ui.text(
-                "v" + appVersion() + " · 本地工具，不联网", 14,
-                R.color.ui_secondary, a.WEIGHT_REGULAR), 6));
 
         LinearLayout group = a.ui.group();
         List<OpLog.Entry> logs = OpLog.readAll(a);
@@ -172,14 +171,14 @@ final class SettingsPage {
         group.addView(settingsRow(R.drawable.ic_info, "版本信息", "UI 辅助测试",
                 "v" + appVersion(), false,
                 () -> a.ui.toast("当前版本 v" + appVersion() + "，已是最新")));
-        group.addView(a.ui.divider(16));
+        group.addView(a.ui.divider(56));
         group.addView(settingsRow(R.drawable.ic_log, "操作日志", "分优先级记录，可查找",
                 errors > 0 ? errors + " 条错误" : logs.size() + " 条", false,
                 () -> {
                     a.settingsSubpage = 1;
                     rebuildSettingsView();
                 }));
-        group.addView(a.ui.divider(16));
+        group.addView(a.ui.divider(56));
         group.addView(settingsRow(R.drawable.ic_palette, "主题与颜色",
                 AppSettings.MODE_LABELS[a.settings.mode] + " · "
                         + AppSettings.ACCENT_NAMES[a.settings.accentIndex]
@@ -191,7 +190,20 @@ final class SettingsPage {
                 }));
         content.addView(a.ui.withTop(group, 14));
 
-        content.addView(a.ui.withTop(a.ui.sectionLabel("关于 UI 辅助测试"), 22));
+        LinearLayout aboutEntry = a.ui.group();
+        aboutEntry.addView(settingsRow(R.drawable.ic_info, "关于",
+                "更新日志、开源许可与开发者信息", "", false, () -> {
+                    a.settingsSubpage = 6;
+                    rebuildSettingsView();
+                }));
+        content.addView(a.ui.withTop(aboutEntry, 14));
+        return settingsScroll(content);
+    }
+
+    View buildAboutPage() {
+        LinearLayout content = new LinearLayout(a);
+        content.addView(subpageHeader("关于", 0));
+
         LinearLayout about = a.ui.group();
         about.addView(settingsRow(R.drawable.ic_clock, "更新日志", null,
                 "v" + appVersion(), false,
@@ -199,28 +211,28 @@ final class SettingsPage {
                     a.settingsSubpage = 3;
                     rebuildSettingsView();
                 }));
-        about.addView(a.ui.divider(16));
+        about.addView(a.ui.divider(56));
         about.addView(settingsRow(R.drawable.ic_star, "给 UI 辅助测试点个 Star", null, "",
                 false, () -> openUrl("https://gitee.com/lyh53/appium-ui-probe",
                         "正在打开 Gitee，感谢 Star")));
-        about.addView(a.ui.divider(16));
+        about.addView(a.ui.divider(56));
         about.addView(settingsRow(R.drawable.ic_license, "开源协议", "本应用以 Apache-2.0 开源",
                 "Apache-2.0", false, () -> {
                     a.settingsSubpage = 4;
                     rebuildSettingsView();
                 }));
-        about.addView(a.ui.divider(16));
+        about.addView(a.ui.divider(56));
         about.addView(settingsRow(R.drawable.ic_license, "开源许可",
                 "本应用协议与 Iconsax 图标许可", "", false, () -> {
                     a.settingsSubpage = 4;
                     rebuildSettingsView();
                 }));
-        about.addView(a.ui.divider(16));
+        about.addView(a.ui.divider(56));
         about.addView(settingsRow(R.drawable.ic_user, "开发者", null, "JunAn", false, null));
-        about.addView(a.ui.divider(16));
+        about.addView(a.ui.divider(56));
         about.addView(settingsRow(R.drawable.ic_git, "Gitee 主页", "gitee.com/lyh53", "",
                 false, () -> openUrl("https://gitee.com/lyh53", "正在打开 Gitee 主页")));
-        content.addView(a.ui.withTop(about, 8));
+        content.addView(a.ui.withTop(about, 14));
 
         TextView foot = a.ui.text("版本 v" + appVersion() + " · 数据仅保存在本机",
                 12, R.color.ui_tertiary, a.WEIGHT_REGULAR);
@@ -542,13 +554,7 @@ final class SettingsPage {
         accentCard.addView(swatches);
         content.addView(a.ui.withTop(accentCard, 8));
 
-        content.addView(a.ui.withTop(a.ui.sectionLabel("图标风格"), 22));
-        LinearLayout iconGroup = a.ui.group();
-        iconGroup.addView(settingsRow(R.drawable.ic_palette, "图标风格",
-                "Iconsax Free · Bulk 双色填充（24px 网格）", "", false, null));
-        content.addView(a.ui.withTop(iconGroup, 8));
-
-        content.addView(a.ui.withTop(a.ui.sectionLabel("悬浮气泡不透明度"), 22));
+        content.addView(a.ui.withTop(a.ui.sectionLabel("气泡不透明度"), 22));
         LinearLayout opacityCard = a.ui.card();
         TextView percent = a.ui.text(a.settings.bubbleOpacity + "%", 15,
                 R.color.ui_secondary, a.WEIGHT_BOLD);
@@ -556,19 +562,18 @@ final class SettingsPage {
         opacityCard.addView(percent);
         FrameLayout preview = new FrameLayout(a);
         preview.setBackground(a.ui.round(a.palette.fill, 14));
-        TextView bubble = a.ui.text("探查", 13, R.color.ui_on_accent, a.WEIGHT_BOLD);
-        bubble.setGravity(Gravity.CENTER);
-        bubble.setBackground(a.ui.circle(a.palette.accent));
+        preview.setMinimumHeight(a.ui.dp(86));
+        FrameLayout bubble = bubblePreview();
         bubble.setAlpha(a.settings.bubbleOpacity / 100f);
         FrameLayout.LayoutParams bubbleParams = new FrameLayout.LayoutParams(
-                a.ui.dp(46), a.ui.dp(46), Gravity.END | Gravity.BOTTOM);
-        bubbleParams.setMargins(0, a.ui.dp(18), a.ui.dp(16), a.ui.dp(14));
+                a.ui.dp(58), a.ui.dp(58), Gravity.END | Gravity.BOTTOM);
+        bubbleParams.setMargins(0, a.ui.dp(12), a.ui.dp(16), a.ui.dp(14));
         preview.addView(bubble, bubbleParams);
         opacityCard.addView(a.ui.withTop(preview, 8));
         SeekBar seek = new SeekBar(a);
         seek.setMax(AppSettings.OPACITY_MAX - AppSettings.OPACITY_MIN);
         seek.setProgress(a.settings.bubbleOpacity - AppSettings.OPACITY_MIN);
-        seek.setContentDescription("悬浮气泡不透明度");
+        seek.setContentDescription("气泡不透明度");
         seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
             public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
@@ -593,6 +598,50 @@ final class SettingsPage {
         opacityCard.addView(a.ui.withTop(seek, 10));
         content.addView(a.ui.withTop(opacityCard, 8));
 
+        content.addView(a.ui.withTop(a.ui.sectionLabel("面板不透明度"), 22));
+        LinearLayout panelOpacityCard = a.ui.card();
+        TextView panelPercent = a.ui.text(a.settings.panelOpacity + "%", 15,
+                R.color.ui_secondary, a.WEIGHT_BOLD);
+        panelPercent.setGravity(Gravity.END);
+        panelOpacityCard.addView(panelPercent);
+        FrameLayout panelPreviewFrame = new FrameLayout(a);
+        panelPreviewFrame.setBackground(a.ui.round(a.palette.fill, 14));
+        panelPreviewFrame.setMinimumHeight(a.ui.dp(168));
+        LinearLayout panelPreview = panelPreviewView();
+        panelPreview.setAlpha(a.settings.panelOpacity / 100f);
+        FrameLayout.LayoutParams panelPreviewParams = new FrameLayout.LayoutParams(
+                a.ui.dp(300), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
+        panelPreviewParams.setMargins(0, a.ui.dp(12), 0, a.ui.dp(12));
+        panelPreviewFrame.addView(panelPreview, panelPreviewParams);
+        panelOpacityCard.addView(a.ui.withTop(panelPreviewFrame, 8));
+        SeekBar panelSeek = new SeekBar(a);
+        panelSeek.setMax(AppSettings.OPACITY_MAX - AppSettings.OPACITY_MIN);
+        panelSeek.setProgress(a.settings.panelOpacity - AppSettings.OPACITY_MIN);
+        panelSeek.setContentDescription("面板不透明度");
+        panelSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                a.settings.panelOpacity = AppSettings.clampOpacity(
+                        progress + AppSettings.OPACITY_MIN);
+                panelPercent.setText(a.settings.panelOpacity + "%");
+                panelPreview.setAlpha(a.settings.panelOpacity / 100f);
+            }
+
+            @Override
+            public void onStartTrackingTouch(SeekBar bar) {
+            }
+
+            @Override
+            public void onStopTrackingTouch(SeekBar bar) {
+                a.settings.save(a);
+                UiProbeService.applyAppearance();
+                OpLog.debug(a, "面板不透明度设为 " + a.settings.panelOpacity + "%");
+                a.ui.toast("面板不透明度已设为 " + a.settings.panelOpacity + "%");
+            }
+        });
+        panelOpacityCard.addView(a.ui.withTop(panelSeek, 10));
+        content.addView(a.ui.withTop(panelOpacityCard, 8));
+
         Button reset = a.ui.makeButton();
         reset.setText("恢复默认");
         reset.setTextSize(16);
@@ -601,15 +650,82 @@ final class SettingsPage {
                 ViewGroup.LayoutParams.MATCH_PARENT, a.ui.dp(50));
         resetParams.topMargin = a.ui.dp(18);
         reset.setOnClickListener(v -> AppleDialog.confirm(a, "恢复默认外观？",
-                "明暗模式、主题色与气泡不透明度将恢复为默认值。", "取消", "恢复默认", false,
+                "明暗模式、主题色、气泡与面板不透明度将恢复为默认值。", "取消", "恢复默认", false,
                 () -> {
                     a.settings.mode = AppSettings.MODE_SYSTEM;
                     a.settings.accentIndex = 0;
                     a.settings.bubbleOpacity = 90;
+                    a.settings.panelOpacity = 90;
                     applyAppearance("已恢复默认外观");
                 }));
         content.addView(reset, resetParams);
         return settingsScroll(content);
+    }
+
+    /** 与悬浮窗悬浮球保持同一尺寸、图标、描边与光晕。 */
+    private FrameLayout bubblePreview() {
+        FrameLayout ball = new FrameLayout(a);
+        View ring = new View(a);
+        ring.setBackground(a.ui.circle(
+                (a.palette.accent & 0x00FFFFFF) | 0x40000000));
+        ring.setAlpha(0.42f);
+        ball.addView(ring, new FrameLayout.LayoutParams(a.ui.dp(58), a.ui.dp(58)));
+        View core = new View(a);
+        GradientDrawable coreBg = a.ui.circle(a.palette.accent);
+        coreBg.setStroke(a.ui.dp(2), 0xE6FFFFFF);
+        core.setBackground(coreBg);
+        ball.addView(core, new FrameLayout.LayoutParams(
+                a.ui.dp(46), a.ui.dp(46), Gravity.CENTER));
+        ImageView icon = new ImageView(a);
+        icon.setImageResource(R.drawable.ic_probe);
+        icon.setColorFilter(0xFFFFFFFF);
+        ball.addView(icon, new FrameLayout.LayoutParams(
+                a.ui.dp(23), a.ui.dp(23), Gravity.CENTER));
+        return ball;
+    }
+
+    /** 面板不透明度的静态预览，使用与悬浮窗一致的玻璃底、圆角与按钮结构。 */
+    private LinearLayout panelPreviewView() {
+        LinearLayout panel = new LinearLayout(a);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(a.ui.dp(14), a.ui.dp(8), a.ui.dp(14), a.ui.dp(14));
+        panel.setBackground(a.ui.outlined(a.palette.glass, 24, a.palette.glassBorder));
+
+        View grabber = new View(a);
+        grabber.setBackground(a.ui.round(a.palette.tertiary, 999));
+        LinearLayout.LayoutParams grabberParams = new LinearLayout.LayoutParams(
+                a.ui.dp(36), a.ui.dp(4));
+        grabberParams.gravity = Gravity.CENTER_HORIZONTAL;
+        grabberParams.setMargins(0, a.ui.dp(2), 0, a.ui.dp(9));
+        panel.addView(grabber, grabberParams);
+
+        LinearLayout tabs = new LinearLayout(a);
+        tabs.setOrientation(LinearLayout.HORIZONTAL);
+        tabs.setBackground(a.ui.round(a.palette.fill, 12));
+        tabs.setPadding(a.ui.dp(3), a.ui.dp(3), a.ui.dp(3), a.ui.dp(3));
+        TextView probeTab = a.ui.text("探查", 13, R.color.ui_accent_text,
+                a.WEIGHT_BOLD);
+        probeTab.setGravity(Gravity.CENTER);
+        probeTab.setBackground(a.ui.round(a.palette.segmentOn, 9));
+        tabs.addView(probeTab, new LinearLayout.LayoutParams(0, a.ui.dp(38), 1f));
+        TextView recordTab = a.ui.text("录制", 13, R.color.ui_secondary,
+                a.WEIGHT_REGULAR);
+        recordTab.setGravity(Gravity.CENTER);
+        tabs.addView(recordTab, new LinearLayout.LayoutParams(0, a.ui.dp(38), 1f));
+        panel.addView(a.ui.withTop(tabs, 3));
+
+        TextView status = a.ui.text("● 已就绪    36 个控件", 13,
+                R.color.ui_secondary, a.WEIGHT_REGULAR);
+        panel.addView(a.ui.withTop(status, 12));
+        Button freeze = a.ui.makeButton();
+        freeze.setText("冻结探查");
+        freeze.setTextSize(14);
+        a.ui.stylePill(freeze, true);
+        LinearLayout.LayoutParams freezeParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, a.ui.dp(42));
+        freezeParams.topMargin = a.ui.dp(10);
+        panel.addView(freeze, freezeParams);
+        return panel;
     }
 
     /** 保存外观并整体重建界面，悬浮窗同步生效。 */
@@ -631,7 +747,7 @@ final class SettingsPage {
 
     View buildLicensePage() {
         LinearLayout content = new LinearLayout(a);
-        content.addView(subpageHeader("开源许可", 0));
+        content.addView(subpageHeader("开源许可", 6));
 
         content.addView(a.ui.withTop(a.ui.sectionLabel("本应用开源协议"), 16));
         LinearLayout licenseCard = a.ui.card();

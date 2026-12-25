@@ -210,6 +210,9 @@ final class RecordingSession {
             if (!recording || paused || draft == null) {
                 return;
             }
+            if (RecorderLogic.isUnusableClick(step)) {
+                return;
+            }
             if (step.id.isEmpty()) {
                 step.id = UUID.randomUUID().toString();
             }

@@ -29,6 +29,7 @@ final class FlowStep {
     static final String PASSWORD_PLACEHOLDER = "${password}";
     /** 启动应用后，给“允许打开其他应用”等系统确认留出的默认等待。 */
     static final String LAUNCH_APPROVAL_WAIT_MS = "3000";
+    static final String LAUNCH_APPROVAL_WAIT_NAME = "等待同意打开 APP";
 
     String id = "";
     String name = "";
@@ -179,7 +180,7 @@ final class FlowStep {
     static FlowStep launchApprovalWait(String packageName) {
         FlowStep wait = new FlowStep();
         wait.action = ACTION_WAIT;
-        wait.name = "等待同意打开 APP";
+        wait.name = LAUNCH_APPROVAL_WAIT_NAME;
         wait.packageName = packageName == null ? "" : packageName;
         wait.inputText = LAUNCH_APPROVAL_WAIT_MS;
         return wait;

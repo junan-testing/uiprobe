@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 public class ReplayLogicTest {
 
@@ -77,6 +78,106 @@ public class ReplayLogicTest {
                 List.of(launch, existingWait, click));
         assertEquals(3, unchanged.size());
         assertEquals(FlowStep.ACTION_WAIT, unchanged.get(1).action);
+    }
+
+    @Test
+    public void replayCleanupDropsInputMethodAndRecordingArtifacts() {
+        FlowStep launch = flowStep(FlowStep.ACTION_LAUNCH, "com.demo.app");
+        ArrayList<FlowStep> steps = new ArrayList<>();
+        steps.add(launch);
+        steps.add(FlowStep.launchApprovalWait("com.demo.app"));
+        FlowStep zeroScroll = flowStep(FlowStep.ACTION_SCROLL, "com.demo.app");
+        zeroScroll.inputText = "向上滑动约 0px";
+        steps.add(zeroScroll);
+        FlowStep emptyClick = flowStep(FlowStep.ACTION_CLICK, "com.demo.app");
+        emptyClick.needsLocator = true;
+        steps.add(emptyClick);
+        FlowStep fieldClick = flowStep(FlowStep.ACTION_CLICK, "com.demo.app");
+        fieldClick.locatorMode = FlowStep.LOC_TEXT;
+        fieldClick.locatorValue = "医学软件";
+        fieldClick.resourceId = "com.demo:id/et_search";
+        steps.add(fieldClick);
+        steps.add(flowStep(FlowStep.ACTION_LAUNCH,
+                "com.sohu.inputmethod.sogou.xiaomi"));
+        steps.add(FlowStep.launchApprovalWait("com.sohu.inputmethod.sogou.xiaomi"));
+        FlowStep input = flowStep(FlowStep.ACTION_INPUT, "com.demo.app");
+        input.locatorMode = FlowStep.LOC_RESOURCE_ID;
+        input.locatorValue = "com.demo:id/et_search";
+        steps.add(input);
+        steps.add(flowStep(FlowStep.ACTION_LAUNCH, "com.demo.app"));
+        steps.add(FlowStep.launchApprovalWait("com.demo.app"));
+        FlowStep mine = flowStep(FlowStep.ACTION_CLICK, "com.demo.app");
+        mine.locatorMode = FlowStep.LOC_TEXT;
+        mine.locatorValue = "我的";
+        steps.add(mine);
+
+        List<FlowStep> prepared = ReplayLogic.prepareForReplay(
+                steps, Set.of("com.sohu.inputmethod.sogou.xiaomi"));
+
+        assertEquals(5, prepared.size());
+        assertEquals(FlowStep.ACTION_LAUNCH, prepared.get(0).action);
+        assertEquals(FlowStep.ACTION_WAIT, prepared.get(1).action);
+        assertEquals("医学软件", prepared.get(2).locatorValue);
+        assertEquals(FlowStep.ACTION_INPUT, prepared.get(3).action);
+        assertEquals("我的", prepared.get(4).locatorValue);
+    }
+
+    @Test
+    public void replayCleanupKeepsRealAppSwitches() {
+        ArrayList<FlowStep> steps = new ArrayList<>();
+        steps.add(flowStep(FlowStep.ACTION_LAUNCH, "com.demo.a"));
+        steps.add(flowStep(FlowStep.ACTION_LAUNCH, "com.demo.b"));
+        steps.add(flowStep(FlowStep.ACTION_LAUNCH, "com.demo.a"));
+
+        List<FlowStep> prepared = ReplayLogic.prepareForReplay(steps, Set.of());
+
+        assertEquals(3, prepared.size());
+        assertEquals("com.demo.a", prepared.get(0).inputText);
+        assertEquals("com.demo.b", prepared.get(1).inputText);
+        assertEquals("com.demo.a", prepared.get(2).inputText);
+    }
+
+    @Test
+    public void replayCleanupKeepsExplicitSameAppRelaunchWithoutIme() {
+        ArrayList<FlowStep> steps = new ArrayList<>();
+        steps.add(flowStep(FlowStep.ACTION_LAUNCH, "com.demo.a"));
+        FlowStep click = flowStep(FlowStep.ACTION_CLICK, "com.demo.a");
+        click.locatorMode = FlowStep.LOC_TEXT;
+        click.locatorValue = "开始";
+        steps.add(click);
+        steps.add(flowStep(FlowStep.ACTION_LAUNCH, "com.demo.a"));
+
+        List<FlowStep> prepared = ReplayLogic.prepareForReplay(steps, Set.of());
+
+        assertEquals(3, prepared.size());
+        assertEquals("com.demo.a", prepared.get(0).inputText);
+        assertEquals(FlowStep.ACTION_CLICK, prepared.get(1).action);
+        assertEquals("com.demo.a", prepared.get(2).inputText);
+    }
+
+    @Test
+    public void zeroDistanceAndUnusableClickAreRecognized() {
+        assertTrue(ReplayLogic.isZeroDistanceNote("向上滑动约 0px"));
+        assertFalse(ReplayLogic.isZeroDistanceNote("向上滑动约 600px"));
+        assertFalse(ReplayLogic.isZeroDistanceNote("滑动"));
+
+        FlowStep click = flowStep(FlowStep.ACTION_CLICK, "com.demo.app");
+        assertTrue(RecorderLogic.isUnusableClick(click));
+        click.left = 10;
+        click.top = 10;
+        click.right = 40;
+        click.bottom = 40;
+        assertFalse(RecorderLogic.isUnusableClick(click));
+    }
+
+    private static FlowStep flowStep(String action, String packageName) {
+        FlowStep step = new FlowStep();
+        step.action = action;
+        step.packageName = packageName;
+        if (FlowStep.ACTION_LAUNCH.equals(action)) {
+            step.inputText = packageName;
+        }
+        return step;
     }
 
     @Test

@@ -201,7 +201,7 @@ final class ReplayEngine {
     }
 
     private void click(FlowStep step, boolean longClick) {
-        AccessibilityNodeInfo node = findInputNode(step);
+        AccessibilityNodeInfo node = findClickNode(step);
         if (node != null) {
             AccessibilityNodeInfo target = clickableAncestor(node, longClick);
             int action = longClick
@@ -250,7 +250,7 @@ final class ReplayEngine {
                     });
             return;
         }
-        AccessibilityNodeInfo node = findNode(step);
+        AccessibilityNodeInfo node = findInputNode(step);
         if (node == null) {
             retryOrFail(step, "未找到输入框「" + step.locatorValue + "」");
             return;
@@ -360,6 +360,15 @@ final class ReplayEngine {
             node = findNode(fallback, true);
         }
         return node;
+    }
+
+    /** 输入框上的点击也用可编辑节点兜底；普通点击沿用原有全量查找。 */
+    private AccessibilityNodeInfo findClickNode(FlowStep step) {
+        String cls = step.className == null ? "" : step.className;
+        if (cls.contains("EditText") || cls.contains("AutoCompleteTextView")) {
+            return findInputNode(step);
+        }
+        return findNode(step);
     }
 
     private AccessibilityNodeInfo search(AccessibilityNodeInfo node, FlowStep step, int depth,

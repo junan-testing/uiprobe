@@ -18,6 +18,8 @@ import android.view.KeyEvent;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
+import android.view.inputmethod.InputMethodInfo;
+import android.view.inputmethod.InputMethodManager;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -54,6 +56,7 @@ public final class UiProbeService extends AccessibilityService {
 
     private OverlayController overlay;
     private final RecordingForeground recordingForeground = new RecordingForeground();
+    private Set<String> inputMethodPackages = new HashSet<>();
 
     static boolean isRunning() {
         return instance != null;
@@ -160,6 +163,7 @@ public final class UiProbeService extends AccessibilityService {
             Feedback.toast(this, "回放进行中，先停止回放再录制");
             return;
         }
+        refreshInputMethodPackages();
         boolean freshRecording = resumeDraft == null;
         RecordingSession.start(this, resumeDraft);
         if (freshRecording) {
@@ -276,6 +280,18 @@ public final class UiProbeService extends AccessibilityService {
         if (RecordingSession.isRecording()) {
             Feedback.toast(this, "录制进行中，先停止录制再回放");
             return false;
+        }
+        refreshInputMethodPackages();
+        int beforeCleanup = steps.size();
+        steps = ReplayLogic.prepareForReplay(steps, inputMethodPackages);
+        if (steps.isEmpty()) {
+            Feedback.toastLong(this, "清理无效步骤后没有可回放内容");
+            return false;
+        }
+        int cleaned = beforeCleanup - steps.size();
+        if (cleaned > 0) {
+            OpLog.info(this, "回放前跳过 " + cleaned + " 个无效或输入法步骤");
+            Feedback.toast(this, "已跳过 " + cleaned + " 个无效或输入法步骤");
         }
         ensureOverlay();
         replayScheduleTaskId = scheduleTaskId;
@@ -449,6 +465,10 @@ public final class UiProbeService extends AccessibilityService {
         }
         switch (type) {
             case AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED:
+                // 输入法窗口出现/收起不等于启动了输入法应用，不记启动步骤。
+                if (inputMethodPackages.contains(packageName)) {
+                    break;
+                }
                 if (recordingForeground.onForeground(packageName)) {
                     FlowStep launch = new FlowStep();
                     launch.action = FlowStep.ACTION_LAUNCH;
@@ -470,6 +490,9 @@ public final class UiProbeService extends AccessibilityService {
             case AccessibilityEvent.TYPE_VIEW_SCROLLED: {
                 FlowStep step = stepFromEvent(event, FlowStep.ACTION_SCROLL);
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    if (event.getScrollDeltaX() == 0 && event.getScrollDeltaY() == 0) {
+                        return;
+                    }
                     step.inputText = RecorderLogic.scrollNote(
                             event.getScrollDeltaX(), event.getScrollDeltaY());
                 } else {
@@ -509,6 +532,7 @@ public final class UiProbeService extends AccessibilityService {
         AccessibilityNodeInfo source = event.getSource();
         String text = "";
         String hint = "";
+        boolean editableSource = false;
         if (source != null) {
             Rect bounds = new Rect();
             source.getBoundsInScreen(bounds);
@@ -524,6 +548,7 @@ public final class UiProbeService extends AccessibilityService {
             step.resourceId = id == null ? "" : id.trim();
             CharSequence cls = source.getClassName();
             step.className = cls == null ? "" : cls.toString();
+            editableSource = source.isEditable();
             hint = NameSet.clean(source.getHintText());
             if (FlowStep.ACTION_INPUT.equals(action)) {
                 step.componentName = !step.description.isEmpty() ? step.description
@@ -544,8 +569,11 @@ public final class UiProbeService extends AccessibilityService {
                 step.componentName = text;
             }
         }
-        // 输入步不能拿“刚输入的当前值”做定位：回放时输入框通常是空的。
-        String[] locator = FlowStep.ACTION_INPUT.equals(action)
+        // 输入框/可编辑控件不能拿“刚输入的当前值”做定位：回放时内容通常已经变化。
+        boolean stableEditableTarget = FlowStep.ACTION_INPUT.equals(action)
+                || (editableSource && (FlowStep.ACTION_CLICK.equals(action)
+                || FlowStep.ACTION_LONG_CLICK.equals(action)));
+        String[] locator = stableEditableTarget
                 ? FlowStep.defaultInputLocator(step.description, step.resourceId)
                 : FlowStep.defaultLocator(text, step.description, step.resourceId);
         step.locatorMode = locator[0];
@@ -671,6 +699,23 @@ public final class UiProbeService extends AccessibilityService {
                 && (getPackageName().equals(packageName)
                 || "com.android.systemui".equals(packageName)
                 || ignoredPackages.contains(packageName));
+    }
+
+    private void refreshInputMethodPackages() {
+        HashSet<String> packages = new HashSet<>();
+        InputMethodManager manager =
+                (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+        if (manager != null) {
+            List<InputMethodInfo> methods = manager.getEnabledInputMethodList();
+            if (methods != null) {
+                for (InputMethodInfo method : methods) {
+                    if (method != null && method.getPackageName() != null) {
+                        packages.add(method.getPackageName());
+                    }
+                }
+            }
+        }
+        inputMethodPackages = packages;
     }
 
     private void walk(

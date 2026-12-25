@@ -271,7 +271,9 @@ RULES = [
     rule("功能", "FN-30", "定位抽屉含最简候选、单属性与 Python 三页签", "java",
          r"class LocatorSheet[\s\S]{0,22000}LocatorPython\.uiSelector"),
     rule("功能", "FN-31", "输入步骤默认定位不复用当前输入值（资源 ID / 描述优先）", "java",
-         r"ACTION_INPUT\.equals\(action\)[\s\S]{0,120}defaultInputLocator"),
+         r"ACTION_INPUT\.equals\(action\)[\s\S]{0,400}defaultInputLocator\("),
+    rule("功能", "FN-32", "普通点击继续走全节点查找（不复用输入框的可编辑过滤）", "engine",
+         r"private void click\(FlowStep step, boolean longClick\)\s*\{\s*AccessibilityNodeInfo node = findClickNode\(step\);"),
     rule("易用性", "EU-15", "步骤排序/删除有撤销栈", "java", r"class History"),
     rule("性能", "PF-15", "局部小图从共享截图绘制（文档约束）", "docs", r"共享的整屏截图"),
 

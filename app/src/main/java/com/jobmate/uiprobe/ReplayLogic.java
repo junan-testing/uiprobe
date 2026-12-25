@@ -92,6 +92,97 @@ final class ReplayLogic {
         return result;
     }
 
+    /**
+     * 回放前清理录屏伪影（只处理本次回放的内存列表，不改已保存流程）：
+     * - 输入法包触发的假“启动应用”及紧随其后的自动等待；
+     * - 输入法收起后，目标应用重新获得窗口事件产生的同应用重复启动；
+     * - 没有任何定位也没有 bounds 的空点击；
+     * - 距离为 0px 的滚动伪影。
+     */
+    static List<FlowStep> prepareForReplay(List<FlowStep> source, Set<String> inputMethods) {
+        ArrayList<FlowStep> result = new ArrayList<>();
+        if (source == null) {
+            return result;
+        }
+        String lastLaunchPackage = "";
+        boolean imeTransition = false;
+        for (int i = 0; i < source.size(); i++) {
+            FlowStep step = source.get(i);
+            if (step == null) {
+                continue;
+            }
+            if (FlowStep.ACTION_LAUNCH.equals(step.action)) {
+                String packageName = launchPackage(step);
+                boolean inputMethodLaunch = packageName.isEmpty()
+                        || (inputMethods != null && inputMethods.contains(packageName));
+                if (inputMethodLaunch) {
+                    imeTransition = true;
+                    if (i + 1 < source.size() && isApprovalWait(source.get(i + 1))) {
+                        i++;
+                    }
+                    continue;
+                }
+                if (imeTransition && packageName.equals(lastLaunchPackage)) {
+                    if (i + 1 < source.size() && isApprovalWait(source.get(i + 1))) {
+                        i++;
+                    }
+                    continue;
+                }
+                if (!packageName.equals(lastLaunchPackage)) {
+                    imeTransition = false;
+                }
+                lastLaunchPackage = packageName;
+                result.add(step);
+                continue;
+            }
+            if (RecorderLogic.isUnusableClick(step)) {
+                continue;
+            }
+            if ((FlowStep.ACTION_SCROLL.equals(step.action)
+                    || FlowStep.ACTION_SWIPE.equals(step.action))
+                    && isZeroDistanceNote(step.inputText)) {
+                continue;
+            }
+            result.add(step);
+        }
+        return result;
+    }
+
+    private static String launchPackage(FlowStep step) {
+        return !step.inputText.isEmpty() ? step.inputText.trim() : step.packageName.trim();
+    }
+
+    private static boolean isApprovalWait(FlowStep step) {
+        return FlowStep.ACTION_WAIT.equals(step.action)
+                && FlowStep.LAUNCH_APPROVAL_WAIT_NAME.equals(step.name);
+    }
+
+    /** 只识别录制生成的「向上滑动约 0px」这类明确零距离说明。 */
+    static boolean isZeroDistanceNote(String note) {
+        if (note == null) {
+            return false;
+        }
+        String text = note.trim();
+        if (!text.contains("约") || !text.endsWith("px")) {
+            return false;
+        }
+        int i = text.indexOf("约") + 1;
+        while (i < text.length() - 2 && !Character.isDigit(text.charAt(i))) {
+            i++;
+        }
+        if (i >= text.length() - 2) {
+            return false;
+        }
+        int value = 0;
+        boolean seen = false;
+        while (i < text.length() - 2 && Character.isDigit(text.charAt(i))) {
+            value = value * 10 + (text.charAt(i) - '0');
+            seen = true;
+            i++;
+        }
+        return seen && value == 0;
+    }
+
     /** 解析输入内容：变量从 values 取，缺失返回 null（调用方需提示输入）。 */
     static String resolveInput(String inputText, Map<String, String> values) {
         String name = variableName(inputText);

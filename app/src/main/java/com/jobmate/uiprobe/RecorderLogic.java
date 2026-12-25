@@ -66,6 +66,21 @@ final class RecorderLogic {
                 && a.hasBounds();
     }
 
+    /** 没有定位也没有 bounds 的点击，回放时没有任何可用目标，不记录这种空事件。 */
+    static boolean isUnusableClick(FlowStep step) {
+        if (step == null
+                || (!FlowStep.ACTION_CLICK.equals(step.action)
+                && !FlowStep.ACTION_LONG_CLICK.equals(step.action))) {
+            return false;
+        }
+        boolean noLocator = step.locatorMode == null
+                || step.locatorMode.isEmpty()
+                || FlowStep.LOC_NONE.equals(step.locatorMode)
+                || step.locatorValue == null
+                || step.locatorValue.isEmpty();
+        return noLocator && !step.hasBounds();
+    }
+
     /** 滚动说明形如「向下滑动约 600px」，合并时累加像素数。 */
     static String mergeScrollNote(String previous, String next) {
         int prevPx = extractPixels(previous);

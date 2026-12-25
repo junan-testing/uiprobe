@@ -32,7 +32,15 @@ final class FlowStore {
             return new ArrayList<>();
         }
         try {
-            return FlowJson.flowsFromJson(json);
+            List<Flow> flows = FlowJson.flowsFromJson(json);
+            for (Flow flow : flows) {
+                List<FlowStep> cleaned = ReplayLogic.cleanSystemOverlayArtifacts(flow.steps);
+                if (cleaned.size() != flow.steps.size()) {
+                    flow.steps.clear();
+                    flow.steps.addAll(cleaned);
+                }
+            }
+            return flows;
         } catch (RuntimeException e) {
             return new ArrayList<>();
         }

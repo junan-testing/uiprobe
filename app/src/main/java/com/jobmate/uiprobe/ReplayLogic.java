@@ -176,6 +176,49 @@ final class ReplayLogic {
                 || p.endsWith(".systemui.plugin");
     }
 
+    /**
+     * 清理录制时误入的系统 UI 插件启动及其造成的同应用重复启动。
+     * 不改输入法伪启动等其它策略；返回新列表，调用方决定是否回写。
+     */
+    static ArrayList<FlowStep> cleanSystemOverlayArtifacts(List<FlowStep> source) {
+        ArrayList<FlowStep> result = new ArrayList<>();
+        if (source == null) {
+            return result;
+        }
+        String lastLaunchPackage = "";
+        boolean overlayTransition = false;
+        for (int i = 0; i < source.size(); i++) {
+            FlowStep step = source.get(i);
+            if (step == null) {
+                continue;
+            }
+            if (!FlowStep.ACTION_LAUNCH.equals(step.action)) {
+                result.add(step);
+                continue;
+            }
+            String packageName = launchPackage(step);
+            if (isSystemOverlayPackage(packageName)) {
+                overlayTransition = true;
+                if (i + 1 < source.size() && isApprovalWait(source.get(i + 1))) {
+                    i++;
+                }
+                continue;
+            }
+            if (overlayTransition && packageName.equals(lastLaunchPackage)) {
+                if (i + 1 < source.size() && isApprovalWait(source.get(i + 1))) {
+                    i++;
+                }
+                continue;
+            }
+            if (!packageName.equals(lastLaunchPackage)) {
+                overlayTransition = false;
+            }
+            lastLaunchPackage = packageName;
+            result.add(step);
+        }
+        return result;
+    }
+
     private static String launchPackage(FlowStep step) {
         return !step.inputText.isEmpty() ? step.inputText.trim() : step.packageName.trim();
     }

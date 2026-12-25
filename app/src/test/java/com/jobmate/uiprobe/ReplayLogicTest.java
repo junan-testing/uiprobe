@@ -195,6 +195,28 @@ public class ReplayLogicTest {
     }
 
     @Test
+    public void loadTimeCleanupRemovesOnlySystemOverlayArtifacts() {
+        ArrayList<FlowStep> steps = new ArrayList<>();
+        steps.add(flowStep(FlowStep.ACTION_LAUNCH, "tv.danmaku.bili"));
+        steps.add(FlowStep.launchApprovalWait("tv.danmaku.bili"));
+        steps.add(flowStep(FlowStep.ACTION_CLICK, "tv.danmaku.bili"));
+        steps.add(flowStep(FlowStep.ACTION_LAUNCH, "miui.systemui.plugin"));
+        steps.add(FlowStep.launchApprovalWait("miui.systemui.plugin"));
+        steps.add(flowStep(FlowStep.ACTION_CLICK, "tv.danmaku.bili"));
+        steps.add(flowStep(FlowStep.ACTION_LAUNCH, "tv.danmaku.bili"));
+        steps.add(FlowStep.launchApprovalWait("tv.danmaku.bili"));
+        steps.add(flowStep(FlowStep.ACTION_INPUT, "tv.danmaku.bili"));
+
+        List<FlowStep> cleaned = ReplayLogic.cleanSystemOverlayArtifacts(steps);
+
+        assertEquals(5, cleaned.size());
+        assertEquals(FlowStep.ACTION_LAUNCH, cleaned.get(0).action);
+        assertEquals(FlowStep.ACTION_CLICK, cleaned.get(2).action);
+        assertEquals(FlowStep.ACTION_CLICK, cleaned.get(3).action);
+        assertEquals(FlowStep.ACTION_INPUT, cleaned.get(4).action);
+    }
+
+    @Test
     public void zeroDistanceAndUnusableClickAreRecognized() {
         assertTrue(ReplayLogic.isZeroDistanceNote("向上滑动约 0px"));
         assertFalse(ReplayLogic.isZeroDistanceNote("向上滑动约 600px"));

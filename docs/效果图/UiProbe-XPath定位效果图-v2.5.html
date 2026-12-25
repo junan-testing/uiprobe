@@ -1,0 +1,480 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UiProbe v2.5 · XPath / UiSelector 定位候选效果图</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: #e7e8ec; color: #1d1d1f;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text",
+                 "Helvetica Neue", "Noto Sans CJK SC", Inter, Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .topbar {
+    position: sticky; top: 0; z-index: 30;
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    padding: 12px 20px; background: rgba(255,255,255,.82);
+    -webkit-backdrop-filter: blur(22px) saturate(180%);
+    backdrop-filter: blur(22px) saturate(180%);
+    border-bottom: .5px solid rgba(0,0,0,.12);
+  }
+  .topbar h1 { font-size: 17px; font-weight: 650; margin: 0; letter-spacing: -.01em; }
+  .tag { font-size: 12px; color: #6e6e73; padding: 3px 9px; border-radius: 999px; background: rgba(0,0,0,.06); }
+  .spacer { flex: 1; }
+  .seg { display: flex; align-items: center; gap: 4px; padding: 4px; border-radius: 999px; background: rgba(0,0,0,.06); }
+  .seg button, .theme-btn {
+    border: 0; font-family: inherit; font-size: 13px; font-weight: 600;
+    height: 32px; padding: 0 12px; border-radius: 999px;
+    background: transparent; color: #1d1d1f; cursor: pointer; white-space: nowrap;
+  }
+  .seg button.on { background: #0071EC; color: #fff; box-shadow: 0 2px 8px rgba(0,113,236,.25); }
+  .theme-btn { background: rgba(0,0,0,.06); }
+  .layout { display: flex; gap: 28px; align-items: flex-start; max-width: 1240px; margin: 0 auto; padding: 24px; }
+  .side { width: 286px; flex: 0 0 286px; }
+  .panel {
+    background: #fff; border-radius: 16px; padding: 14px 16px; margin-bottom: 14px;
+    box-shadow: 0 1px 2px rgba(0,0,0,.06), 0 0 0 .5px rgba(0,0,0,.06);
+  }
+  .panel h3 { margin: 0 0 10px; font-size: 13px; font-weight: 650; color: #6e6e73; letter-spacing: .02em; }
+  .panel p { margin: 0 0 8px; font-size: 12.5px; line-height: 19px; color: #4a4a4f; }
+  .panel p:last-child { margin-bottom: 0; }
+  .notes { margin: 0; padding-left: 16px; font-size: 12.5px; line-height: 18px; color: #4a4a4f; }
+  .notes li { margin-bottom: 6px; }
+  .notes b { color: #1d1d1f; }
+  .legend { display: flex; gap: 8px; align-items: flex-start; font-size: 12px; line-height: 17px; color: #6e6e73; }
+  .legend + .legend { margin-top: 8px; }
+  .swatch { flex: 0 0 auto; width: 14px; height: 14px; border-radius: 4px; background: #d7dbe3; border: 1px dashed #8e8e93; margin-top: 1px; }
+  .swatch.demo { background: rgba(0,113,236,.12); border: 1px solid rgba(0,113,236,.35); }
+  .stage { flex: 1; display: flex; flex-direction: column; align-items: center; }
+  .phone-shell {
+    width: 413px; max-width: 100%; height: 872px; border-radius: 62px; padding: 10px;
+    background: linear-gradient(160deg, #2c2c30, #17171a);
+    box-shadow: 0 30px 70px rgba(0,0,0,.24), inset 0 0 0 1.5px #3a3a40;
+  }
+  .phone {
+    position: relative; width: 100%; height: 100%; overflow: hidden; border-radius: 52px;
+    --bg: #F4F6FB; --cell: #FFFFFF; --cell2: #EEF3FA;
+    --label: #111827; --label2: #5F6B7A; --label3: #A3ADBC;
+    --sep: #E6EBF2; --tint: #0071EC; --tint-soft: rgba(0,113,236,.13);
+    --fill: #EEF3FA; --green: #34C759; --amber: #E08600; --amber-soft: rgba(224,134,0,.08);
+    --link: #0062CE; --glass: rgba(255,255,255,.92); --glass-border: #E6EBF2;
+    --shadow: 0 10px 30px rgba(17,24,39,.10);
+    background: var(--bg); color: var(--label); font-size: 15px;
+  }
+  .phone[data-theme="dark"] {
+    --bg: #0B0E14; --cell: #171B24; --cell2: #222936;
+    --label: #F5F7FB; --label2: #A9B2C2; --label3: #566174;
+    --sep: #2A303C; --tint: #0A84FF; --tint-soft: rgba(10,132,255,.18);
+    --fill: #222936; --green: #30D158; --amber: #FF9F0A; --amber-soft: rgba(255,159,10,.10);
+    --link: #3F9EFF; --glass: rgba(23,27,36,.92); --glass-border: #2A303C;
+    --shadow: 0 10px 30px rgba(0,0,0,.36);
+  }
+  .statusbar {
+    position: absolute; inset: 0 0 auto 0; height: 44px; z-index: 5;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 24px; font-size: 13px; font-weight: 650; color: var(--label);
+  }
+  .statusbar .island {
+    position: absolute; left: 50%; top: 10px; transform: translateX(-50%);
+    width: 104px; height: 25px; border-radius: 999px; background: #141416;
+  }
+  .status-icons { display: flex; align-items: center; gap: 5px; }
+  .status-icons i { display: block; width: 14px; height: 9px; border: 1.5px solid currentColor; border-radius: 2px; position: relative; }
+  .status-icons i::after { content: ""; position: absolute; left: 2px; top: 2px; width: 8px; height: 3px; background: currentColor; border-radius: 1px; }
+  .screen {
+    position: absolute; inset: 44px 0 88px; overflow-y: auto; padding: 8px 16px 24px;
+    scrollbar-width: none;
+  }
+  .screen::-webkit-scrollbar { display: none; }
+  .lt { font-size: 34px; line-height: 41px; font-weight: 760; letter-spacing: -.02em; }
+  .sub { margin-top: 6px; font-size: 15px; line-height: 21px; color: var(--label2); }
+  .status-strip {
+    margin-top: 14px; display: grid; grid-template-columns: 1fr .5px 1fr .5px 1fr;
+    background: var(--cell); border-radius: 14px; padding: 3px 0;
+  }
+  .st { text-align: center; padding: 8px 2px; cursor: pointer; }
+  .st b { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; font-weight: 600; }
+  .st em { display: block; margin-top: 3px; font-style: normal; font-size: 11px; color: var(--green); font-weight: 600; }
+  .dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--green); }
+  .strip-divider { background: var(--sep); }
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    border: 0; font-family: inherit; font-weight: 650; cursor: pointer; white-space: nowrap;
+    min-height: 44px; border-radius: 14px; padding: 0 14px; font-size: 15px;
+  }
+  .btn.primary { background: var(--tint); color: #fff; box-shadow: 0 6px 16px var(--tint-soft); }
+  .btn.soft { background: var(--fill); color: var(--link); font-size: 13px; min-height: 40px; border-radius: 12px; padding: 0 11px; }
+  .btn.soft:active, .btn.primary:active { transform: scale(.98); }
+  .btn.block { width: 100%; height: 50px; margin-top: 12px; }
+  .btn svg, .copy-btn svg { width: 18px; height: 18px; flex: 0 0 auto; }
+  .card { background: var(--cell); border-radius: 14px; padding: 12px 14px; margin-top: 14px; }
+  .app-card { display: flex; align-items: center; gap: 12px; padding: 11px 14px; margin-top: 14px; }
+  .cap { font-size: 12px; color: var(--label2); }
+  .mono { font-family: "SF Mono", ui-monospace, Menlo, Consolas, monospace; font-size: 13px; line-height: 19px; color: var(--label); word-break: break-all; }
+  .app-card .mono { font-size: 15px; margin-top: 2px; }
+  .sec-row { display: flex; align-items: center; gap: 8px; margin-top: 20px; margin-bottom: 8px; }
+  .sec-title { font-size: 20px; line-height: 26px; font-weight: 760; color: var(--label); }
+  .muted { color: var(--label2); font-size: 15px; font-weight: 400; margin-left: 4px; }
+  .spacer { flex: 1; }
+  .node {
+    background: var(--cell); border-radius: 14px; padding: 14px 16px 11px; margin-top: 12px;
+    cursor: pointer; box-shadow: 0 1px 2px rgba(17,24,39,.03);
+  }
+  .node:active { opacity: .86; }
+  .node-top { display: flex; gap: 12px; align-items: flex-start; }
+  .crop {
+    flex: 0 0 94px; width: 94px; height: 56px; border-radius: 10px; overflow: hidden;
+    background: var(--fill); border: .5px solid var(--sep); position: relative;
+  }
+  .crop-stage { position: absolute; inset: 0; background: linear-gradient(135deg, #dbe7f8, #f8fafc); }
+  .phone[data-theme="dark"] .crop-stage { background: linear-gradient(135deg, #263548, #17202f); }
+  .crop-bar {
+    position: absolute; left: 14px; right: 8px; top: 17px; height: 21px;
+    border-radius: 5px; background: #fff; border: 1.5px solid #007AFF;
+    box-shadow: 0 0 0 8px rgba(17,24,39,.12);
+    color: #6b7280; font-size: 8px; line-height: 18px; padding-left: 5px; overflow: hidden;
+    white-space: nowrap;
+  }
+  .phone[data-theme="dark"] .crop-bar { background: #202a3a; color: #b8c2d1; }
+  .crop-btn {
+    position: absolute; left: 24px; right: 18px; top: 17px; height: 22px;
+    border-radius: 5px; background: #007AFF; border: 1.5px solid #fff;
+    color: #fff; font-size: 8px; line-height: 19px; text-align: center;
+    box-shadow: 0 0 0 8px rgba(17,24,39,.12);
+  }
+  .crop-shadow { position: absolute; inset: 0; background: linear-gradient(90deg, transparent 62%, rgba(0,0,0,.12)); pointer-events: none; }
+  .node-main { flex: 1; min-width: 0; }
+  .node-name { font-size: 17px; line-height: 22px; font-weight: 650; letter-spacing: -.01em; word-break: break-all; }
+  .node-val { font-size: 15px; line-height: 20px; color: var(--label2); margin-top: 2px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 7px; }
+  .chip { font-size: 11px; line-height: 16px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--fill); color: var(--label2); }
+  .chip.tint { background: var(--tint-soft); color: var(--tint); }
+  .attrs { margin-top: 11px; padding-top: 6px; border-top: .5px solid var(--sep); }
+  .attr { display: flex; gap: 10px; padding: 4px 0; font-size: 14px; line-height: 19px; }
+  .attr .k { flex: 0 0 62px; font-size: 13px; line-height: 19px; color: var(--label2); }
+  .attr .v { flex: 1; min-width: 0; color: var(--label); word-break: break-all; }
+  .attr .v.mono { font-size: 12.5px; line-height: 19px; }
+  .node-foot { display: flex; align-items: center; gap: 7px; margin-top: 6px; padding-top: 6px; border-top: .5px solid var(--sep); font-size: 12px; color: var(--label3); }
+  .node-foot .hint { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .node-foot .idx { font-variant-numeric: tabular-nums; color: var(--label3); }
+  .locator { margin-top: 10px; padding-top: 10px; border-top: .5px solid var(--sep); }
+  .locator-title { display: flex; align-items: center; gap: 7px; margin-bottom: 7px; }
+  .locator-title b { font-size: 13px; font-weight: 700; color: var(--label); }
+  .loc-row { margin-top: 8px; }
+  .loc-head { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+  .loc-key { font-size: 12px; font-weight: 700; color: var(--label2); }
+  .badge { font-size: 10.5px; line-height: 16px; font-weight: 650; padding: 2px 6px; border-radius: 5px; white-space: nowrap; }
+  .badge.ok { background: rgba(52,199,89,.14); color: #207b38; }
+  .phone[data-theme="dark"] .badge.ok { color: #58d77a; background: rgba(48,209,88,.14); }
+  .badge.warn { background: var(--amber-soft); color: var(--amber); }
+  .copy-btn {
+    margin-left: auto; width: 44px; height: 44px; min-width: 44px; border: 0; border-radius: 12px;
+    background: transparent; color: var(--tint); display: inline-flex; align-items: center; justify-content: center;
+    cursor: pointer;
+  }
+  .copy-btn:active { background: var(--tint-soft); transform: scale(.96); }
+  .loc-code {
+    display: block; background: var(--fill); border-radius: 8px; padding: 8px 9px;
+    font-family: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+    font-size: 12px; line-height: 18px; color: var(--label); word-break: break-all;
+    border: .5px solid var(--sep);
+  }
+  .loc-sub { margin-top: 5px; font-size: 11px; line-height: 16px; color: var(--label3); }
+  .ann { margin-top: 8px; padding-left: 10px; border-left: 2px solid var(--sep); font-size: 11px; line-height: 17px; color: var(--label3); word-break: break-all; }
+  .ann b { color: var(--label2); font-weight: 600; }
+  .footer-note { margin-top: 14px; text-align: center; font-size: 12px; line-height: 17px; color: var(--label3); }
+  .tabbar {
+    position: absolute; left: 14px; right: 14px; bottom: 12px; z-index: 10; height: 62px;
+    display: flex; justify-content: space-around; align-items: center; padding: 5px 8px;
+    border-radius: 999px; border: .5px solid var(--glass-border); background: var(--glass);
+    -webkit-backdrop-filter: blur(22px) saturate(160%); backdrop-filter: blur(22px) saturate(160%);
+    box-shadow: 0 6px 22px rgba(17,24,39,.12);
+  }
+  .tab { width: 64px; display: flex; flex-direction: column; align-items: center; gap: 2px; color: var(--label3); font-size: 10px; font-weight: 600; }
+  .tab svg { width: 23px; height: 23px; }
+  .tab.on { color: var(--tint); }
+  .tab.on .tab-ico { background: var(--tint-soft); }
+  .tab-ico { width: 38px; height: 24px; display: flex; align-items: center; justify-content: center; border-radius: 999px; }
+  .sheet-layer { position: absolute; inset: 0; z-index: 20; display: flex; flex-direction: column; justify-content: flex-end; }
+  .sheet-scrim { position: absolute; inset: 0; background: rgba(0,0,0,.28); backdrop-filter: blur(2px); }
+  .sheet {
+    position: relative; width: 100%; max-height: 72%; overflow-y: auto; padding: 8px 16px 24px;
+    background: var(--cell); color: var(--label); border-radius: 22px 22px 0 0;
+    box-shadow: 0 -16px 40px rgba(0,0,0,.20);
+  }
+  .sheet-grab { width: 38px; height: 5px; border-radius: 999px; background: var(--sep); margin: 0 auto 10px; }
+  .sheet-head { display: flex; align-items: flex-start; gap: 12px; }
+  .sheet-title { font-size: 22px; line-height: 28px; font-weight: 760; letter-spacing: -.01em; }
+  .sheet-sub { margin-top: 2px; font-size: 13px; line-height: 18px; color: var(--label2); word-break: break-all; }
+  .sheet-done { margin-left: auto; border: 0; background: transparent; color: var(--tint); font-family: inherit; font-size: 15px; font-weight: 650; min-height: 44px; padding: 0 2px 0 12px; cursor: pointer; }
+  .sheet-note { margin: 10px 0 3px; padding: 9px 11px; border-radius: 10px; background: var(--fill); color: var(--label2); font-size: 12px; line-height: 17px; }
+  .sheet .loc-row { margin-top: 11px; }
+  .sheet .loc-code { font-size: 12.5px; }
+  .toast {
+    position: absolute; left: 50%; bottom: 92px; transform: translateX(-50%) translateY(10px);
+    opacity: 0; pointer-events: none; z-index: 50; background: rgba(17,24,39,.92); color: #fff;
+    font-size: 13px; font-weight: 550; line-height: 18px; padding: 9px 14px; border-radius: 12px;
+    white-space: nowrap; transition: opacity .18s ease, transform .18s ease;
+  }
+  .toast.on { opacity: 1; transform: translateX(-50%) translateY(0); }
+  .caption { max-width: 470px; margin-top: 14px; text-align: center; font-size: 13px; line-height: 19px; color: #5c5c61; }
+  .caption b { color: #1d1d1f; }
+  .demo-tag { display: inline-block; font-size: 10px; line-height: 14px; padding: 1px 5px; border-radius: 4px; color: var(--label2); background: var(--fill); border: .5px solid var(--sep); vertical-align: 1px; margin-left: 3px; }
+  @media (max-width: 840px) {
+    .layout { display: block; padding: 16px; }
+    .side { width: auto; margin-top: 0; }
+    .stage { margin-top: 16px; }
+    .phone-shell { transform-origin: top center; }
+  }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <h1>UiProbe · XPath 定位候选</h1>
+  <span class="tag">v2.5 效果图</span>
+  <div class="spacer"></div>
+  <div class="seg" id="variants">
+    <button data-v="A" onclick="setVariant('A')">A 卡片内</button>
+    <button data-v="B" class="on" onclick="setVariant('B')">B 底部抽屉</button>
+    <button data-v="C" onclick="setVariant('C')">C 快捷复制</button>
+  </div>
+  <button class="theme-btn" id="themeBtn" onclick="toggleTheme()">深色预览</button>
+</header>
+
+<main class="layout">
+  <aside class="side">
+    <div class="panel">
+      <h3>方案</h3>
+      <p><b>A 卡片内</b>：XPath / UiSelector 直接铺在属性下方，复制最快，但卡片明显变长。</p>
+      <p><b>B 底部抽屉（推荐）</b>：卡片只新增「定位」按钮，详细候选和祖先路径在底部抽屉中查看与复制。</p>
+      <p><b>C 快捷复制</b>：底栏直接放「XPath」「UiSelector」两个按钮，一键复制；空间紧凑，但看不到祖先路径和唯一性说明。</p>
+    </div>
+    <div class="panel">
+      <h3>数据口径</h3>
+      <ul class="notes">
+        <li><b>唯一</b>：在本次捕获的无障碍树中唯一。</li>
+        <li><b>按位置</b>：同一属性出现多个，结尾用序号兜底，较脆弱。</li>
+        <li>输入框不使用当前输入值生成候选。</li>
+        <li>XPath 只使用 <code>resource-id</code>、<code>content-desc</code>、<code>text</code>、<code>class</code>。</li>
+        <li>最终要在 Appium 的页面源里再验证一次。</li>
+      </ul>
+    </div>
+    <div class="panel">
+      <h3>标注</h3>
+      <div class="legend"><span class="swatch"></span><span>示意截图：卡片顶部局部小图的占位画面</span></div>
+      <div class="legend"><span class="swatch demo"></span><span>演示数据：商品、包名和 XPath 均为示意</span></div>
+    </div>
+  </aside>
+
+  <section class="stage">
+    <div class="phone-shell">
+      <div class="phone" id="phone" data-theme="light">
+        <div class="statusbar">
+          <span>9:41</span>
+          <span class="island"></span>
+          <span class="status-icons"><i></i><i></i><i></i></span>
+        </div>
+        <div class="screen" id="screen"></div>
+        <nav class="tabbar" id="tabbar"></nav>
+        <div id="layer"></div>
+        <div class="toast" id="toast"></div>
+      </div>
+    </div>
+    <div class="caption" id="caption"></div>
+  </section>
+</main>
+
+<script>
+const ICONS = {
+  probe: '<path d="M12 22c5.523 0 10-4.477 10-10S17.523 2 12 2 2 6.477 2 12s4.477 10 10 10Z" fill="currentColor" opacity=".4"/><path d="M12 19.75c-4.27 0-7.75-3.48-7.75-7.75 0-1.36.36-2.69 1.03-3.86.21-.36.67-.48 1.02-.28l6.07 3.49c.36.21.48.66.28 1.02-.21.36-.66.48-1.02.28L6.25 9.56c-.32.77-.49 1.6-.49 2.44 0 3.45 2.8 6.25 6.25 6.25s6.25-2.8 6.25-6.25a6.252 6.252 0 0 0-10-5 .75.75 0 0 1-.9-1.2 7.715 7.715 0 0 1 4.65-1.55c4.27 0 7.75 3.48 7.75 7.75s-3.49 7.75-7.76 7.75Z" fill="currentColor"/>',
+  flow: '<path d="M14.19.969H5.81C2.17.969 0 3.139 0 6.779v8.38c0 3.64 2.17 5.81 5.81 5.81h8.38c3.64 0 5.81-2.17 5.81-5.81v-8.38c0-3.64-2.17-5.81-5.81-5.81Z" fill="currentColor" opacity=".4"/><path d="M16.31 7.84c0 .41-.33.75-.75.75h-5.25c-.41 0-.75-.34-.75-.75s.34-.75.75-.75h5.25c.42 0 .75.34.75.75ZM7.97 6.867l-2.25 2.25c-.15.15-.34.22-.53.22s-.39-.07-.53-.22l-.75-.75c-.3-.29-.3-.77 0-1.06.29-.29.76-.29 1.06 0l.22.22 1.72-1.72c.29-.29.76-.29 1.06 0 .29.29.29.77 0 1.06ZM16.31 14.84c0 .41-.33.75-.75.75h-5.25c-.41 0-.75-.34-.75-.75s.34-.75.75-.75h5.25c.42 0 .75.34.75.75ZM7.97 13.867l-2.25 2.25c-.15.15-.34.22-.53.22s-.39-.07-.53-.22l-.75-.75c-.3-.29-.3-.77 0-1.06.29-.29.76-.29 1.06 0l.22.22 1.72-1.72c.29-.29.76-.29 1.06 0 .29.29.29.77 0 1.06Z" fill="currentColor"/>',
+  workflow: '<path d="M5.25 8.5a3.25 3.25 0 1 0 0-6.5 3.25 3.25 0 0 0 0 6.5ZM5 22a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM19 22a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z" fill="currentColor"/><path d="M19.17 15.978a6.929 6.929 0 0 0-6.54-4.65h-.03l-3.53.01c-1.52.02-2.88-1.01-3.29-2.49v-1.85c0-.42-.34-.76-.77-.76s-.76.34-.76.76v11.22c0 .42.34.76.76.76s.77-.34.77-.76v-6.62c.88.78 2.03 1.26 3.28 1.26h.02l3.53-.01h.02c2.29 0 4.34 1.45 5.09 3.62.11.32.41.51.72.51.08 0 .17-.01.25-.04.41-.12.62-.56.48-.96Z" fill="currentColor" opacity=".4"/>',
+  settings: '<path d="M2 12.881v-1.76c0-1.04.85-1.9 1.9-1.9 1.81 0 2.55-1.28 1.64-2.85-.52-.9-.21-2.07.7-2.59l1.73-.99c.79-.47 1.81-.19 2.28.6l.11.19c.9 1.57 2.38 1.57 3.29 0l.11-.19c.47-.79 1.49-1.07 2.28-.6l1.73.99c.91.52 1.22 1.69.7 2.59-.91 1.57-.17 2.85 1.64 2.85 1.04 0 1.9.85 1.9 1.9v1.76c0 1.04-.85 1.9-1.9 1.9-1.81 0-2.55 1.28-1.64 2.85.52.91.21 2.07-.7 2.59l-1.73.99c-.79.47-1.81.19-2.28-.6l-.11-.19c-.9-1.57-2.38-1.57-3.29 0l-.11.19c-.47.79-1.49 1.07-2.28.6l-1.73-.99a1.899 1.899 0 0 1-.7-2.59c.91-1.57.17-2.85-1.64-2.85-1.05 0-1.9-.86-1.9-1.9Z" fill="currentColor" opacity=".4"/><path d="M12 15.25a3.25 3.25 0 1 0 0-6.5 3.25 3.25 0 0 0 0 6.5Z" fill="currentColor"/>',
+  copy: '<path d="M16 12.9v4.2c0 3.5-1.4 4.9-4.9 4.9H6.9C3.4 22 2 20.6 2 17.1v-4.2C2 9.4 3.4 8 6.9 8h4.2c3.5 0 4.9 1.4 4.9 4.9Z" fill="currentColor"/><path d="M17.1 2h-4.2C9.45 2 8.05 3.37 8.01 6.75h3.09c4.2 0 6.15 1.95 6.15 6.15v3.09c3.38-.04 4.75-1.44 4.75-4.89V6.9C22 3.4 20.6 2 17.1 2Z" fill="currentColor" opacity=".4"/>'
+};
+const svg = (name) => '<svg viewBox="0 0 24 24" aria-hidden="true">' + ICONS[name] + '</svg>';
+
+const NODES = [
+  {
+    name: '搜索商品', value: '运动鞋', chips: [['可点击', true], ['EditText', false]],
+    id: 'com.demo.shop:id/search', cls: 'android.widget.EditText',
+    bounds: '[24,312][360,388]', click: '是', edit: '是', crop: 'search',
+    xpath: "//*[@resource-id='com.demo.shop:id/search']", xpathStable: true,
+    selector: 'new UiSelector().resourceId("com.demo.shop:id/search")', selectorStable: true,
+    ancestors: 'FrameLayout > LinearLayout > FrameLayout'
+  },
+  {
+    name: '加入购物车', value: '加入购物车', chips: [['可点击', true], ['Button', false]],
+    id: '', cls: 'android.widget.Button',
+    bounds: '[236,538][360,598]', click: '是', edit: '否', crop: 'button',
+    xpath: "//*[@resource-id='com.demo.shop:id/item_card' and @content-desc='商品 A']//*[@text='加入购物车']",
+    xpathStable: true,
+    selector: 'new UiSelector().text("加入购物车").instance(0)', selectorStable: false,
+    ancestors: 'FrameLayout > LinearLayout > RecyclerView'
+  }
+];
+
+const state = { variant: 'B', sheet: 0, theme: 'light' };
+const variantNotes = {
+  A: '方案 A：卡片内直接显示 XPath、UiSelector 和祖先路径；复制最快，卡片明显变高。',
+  B: '方案 B（推荐）：卡片保留原布局，只增加「定位」操作；点开底部抽屉查看和复制完整候选。',
+  C: '方案 C：卡片底栏直接提供「XPath」「UiSelector」快捷复制，一触即得，但不展示祖先路径与唯一性说明。'
+};
+
+function esc(value) {
+  return String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+function badge(stable) {
+  return '<span class="badge ' + (stable ? 'ok' : 'warn') + '">'
+    + (stable ? '当前页唯一' : '按位置') + '</span>';
+}
+
+function locatorRows(node, withAncestors, index) {
+  return '<div class="loc-row"><div class="loc-head"><span class="loc-key">XPath</span>'
+    + badge(node.xpathStable)
+    + '<button class="copy-btn" aria-label="复制 XPath" onclick="event.stopPropagation();copyNode(' + index
+    + ',\'xpath\')">' + svg('copy') + '</button></div>'
+    + '<code class="loc-code">' + esc(node.xpath) + '</code></div>'
+    + '<div class="loc-row"><div class="loc-head"><span class="loc-key">UiSelector</span>'
+    + badge(node.selectorStable)
+    + '<button class="copy-btn" aria-label="复制 UiSelector" onclick="event.stopPropagation();copyNode(' + index
+    + ',\'selector\')">' + svg('copy') + '</button></div>'
+    + '<code class="loc-code">' + esc(node.selector) + '</code></div>'
+    + (withAncestors
+      ? '<div class="loc-sub"><b>祖先路径</b>：' + esc(node.ancestors) + '</div>'
+      : '');
+}
+
+function cropHTML(kind) {
+  if (kind === 'search') {
+    return '<div class="crop"><div class="crop-stage"></div><div class="crop-bar">搜索商品</div><div class="crop-shadow"></div></div>';
+  }
+  return '<div class="crop"><div class="crop-stage"></div><div class="crop-btn">加入购物车</div><div class="crop-shadow"></div></div>';
+}
+
+function nodeHTML(node, index) {
+  const chips = node.chips.map(c => '<span class="chip ' + (c[1] ? 'tint' : '') + '">' + c[0] + '</span>').join('');
+  let action = '';
+  if (state.variant === 'A') {
+    action = '<div class="locator"><div class="locator-title"><b>定位候选</b>'
+      + '<span class="badge ok">当前页树计算结果</span></div>'
+      + locatorRows(node, true, index) + '</div>';
+  } else if (state.variant === 'B') {
+    action = '<button class="btn soft" onclick="event.stopPropagation();openSheet(' + index + ')">定位</button>';
+  } else {
+    action = '<button class="btn soft" onclick="event.stopPropagation();copyNode(' + index + ',\'xpath\')">XPath</button>'
+      + '<button class="btn soft" onclick="event.stopPropagation();copyNode(' + index + ',\'selector\')">UiSelector</button>';
+  }
+  return '<div class="node" onclick="copyValue(\'完整定位信息\',\'控件信息\')">'
+    + '<div class="node-top">' + cropHTML(node.crop)
+    + '<div class="node-main"><div class="node-name">' + node.name + '</div>'
+    + '<div class="node-val">值：' + node.value + '</div>'
+    + '<div class="chips">' + chips + '</div></div></div>'
+    + '<div class="attrs">'
+    + '<div class="attr"><span class="k">资源 ID</span><span class="v mono">' + (node.id || '无') + '</span></div>'
+    + '<div class="attr"><span class="k">类名</span><span class="v mono">' + node.cls + '</span></div>'
+    + '<div class="attr"><span class="k">位置</span><span class="v mono">' + node.bounds + '</span></div>'
+    + '<div class="attr"><span class="k">可点击</span><span class="v">' + node.click + '</span></div>'
+    + '<div class="attr"><span class="k">可输入</span><span class="v">' + node.edit + '</span></div>'
+    + '</div>' + (state.variant === 'A' ? action : '')
+    + '<div class="node-foot"><span class="hint">点按复制定位信息</span>'
+    + '<span class="idx">' + (index + 1) + ' / 2</span>'
+    + (state.variant === 'A' ? '' : action) + '</div>'
+    + '</div>';
+}
+
+function sheetHTML() {
+  if (state.variant !== 'B' || state.sheet === null) return '';
+  const node = NODES[state.sheet];
+  return '<div class="sheet-layer"><div class="sheet-scrim" onclick="closeSheet()"></div>'
+    + '<div class="sheet"><div class="sheet-grab"></div>'
+    + '<div class="sheet-head"><div><div class="sheet-title">定位候选</div>'
+    + '<div class="sheet-sub">' + esc(node.name) + (node.value ? ' · 值：' + esc(node.value) : '') + '</div></div>'
+    + '<button class="sheet-done" onclick="closeSheet()">完成</button></div>'
+    + '<div class="sheet-note">根据当前无障碍节点树生成。先确认“当前页唯一”，再到 Appium 的页面源中验证。</div>'
+    + locatorRows(node, true, state.sheet)
+    + '<div class="sheet-note" style="margin-top:12px">输入框当前输入值不会用于生成定位候选；若标记为“按位置”，写自动化时优先换成稳定的 ID 或祖先限定。</div>'
+    + '</div></div>';
+}
+
+function render() {
+  const screen = document.getElementById('screen');
+  const layer = document.getElementById('layer');
+  const tabbar = document.getElementById('tabbar');
+  const caption = document.getElementById('caption');
+
+  screen.innerHTML = '<div class="lt">UI 辅助测试</div>'
+    + '<div class="sub">探查控件、录制操作流程，供 Appium 定位与自动化使用</div>'
+    + '<div class="status-strip"><div class="st"><b><span class="dot"></span>无障碍</b><em>已就绪</em></div><div class="strip-divider"></div>'
+    + '<div class="st"><b><span class="dot"></span>悬浮窗</b><em>已就绪</em></div><div class="strip-divider"></div>'
+    + '<div class="st"><b><span class="dot"></span>后台运行</b><em>已就绪</em></div></div>'
+    + '<button class="btn primary block">' + svg('probe') + ' 显示悬浮窗，开始探查</button>'
+    + '<div class="card app-card"><div style="flex:1;min-width:0"><div class="cap">当前应用</div>'
+    + '<div class="mono">com.demo.shop</div></div><button class="btn soft" onclick="copyValue(\'com.demo.shop\',\'包名\')">' + svg('copy') + ' 复制</button></div>'
+    + '<div class="sec-row"><div class="sec-title">控件 <span class="muted">2 项</span></div><div class="spacer"></div>'
+    + '<button class="btn soft" onclick="copyValue(\'全部控件信息\',\'控件信息\')">复制全部</button></div>'
+    + NODES.map(nodeHTML).join('')
+    + '<div class="footer-note">点击控件复制定位信息 · 仅读取当前屏幕，不滚动、不保存</div>';
+
+  tabbar.innerHTML = [['probe', '探查'], ['flow', '流程'], ['workflow', '工作流'], ['settings', '设置']]
+    .map(t => '<div class="tab ' + (t[0] === 'probe' ? 'on' : '') + '"><div class="tab-ico">' + svg(t[0]) + '</div>' + t[1] + '</div>').join('');
+  layer.innerHTML = sheetHTML();
+  caption.innerHTML = variantNotes[state.variant] + '<br><span class="demo-tag">示意数据</span> 商品、包名与控制树为演示内容。';
+  document.getElementById('phone').dataset.theme = state.theme;
+  document.querySelectorAll('#variants button').forEach(button => {
+    button.classList.toggle('on', button.dataset.v === state.variant);
+  });
+  requestAnimationFrame(() => {
+    const first = screen.querySelector('.node');
+    if (first) screen.scrollTop = Math.max(0, first.offsetTop - 6);
+  });
+}
+
+function setVariant(variant) {
+  state.variant = variant;
+  state.sheet = variant === 'B' ? 0 : null;
+  render();
+}
+
+function toggleTheme() {
+  state.theme = state.theme === 'light' ? 'dark' : 'light';
+  document.getElementById('themeBtn').textContent = state.theme === 'light' ? '深色预览' : '浅色预览';
+  document.getElementById('phone').dataset.theme = state.theme;
+}
+
+function openSheet(index) {
+  state.sheet = index;
+  render();
+}
+
+function closeSheet() {
+  state.sheet = null;
+  render();
+}
+
+function copyNode(index, field) {
+  const node = NODES[index];
+  if (!node) return;
+  if (field === 'xpath') copyValue(node.xpath, 'XPath');
+  else copyValue(node.selector, 'UiSelector');
+}
+
+let toastTimer;
+function copyValue(value, label) {
+  try { navigator.clipboard && navigator.clipboard.writeText(value); } catch (ignore) {}
+  const toast = document.getElementById('toast');
+  toast.textContent = '已复制 · ' + label;
+  toast.classList.add('on');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toast.classList.remove('on'), 1300);
+}
+
+render();
+</script>
+</body>
+</html>

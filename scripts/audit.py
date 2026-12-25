@@ -255,6 +255,8 @@ RULES = [
     rule("功能", "FN-25", "步骤五种定位编辑", "java", r"showEditLocatorDialog"),
     rule("功能", "FN-26", "预览可回放一遍（工作流/流程回放入口）", "java", r"startReplay\("),
     rule("功能", "FN-27", "录制中断草稿可恢复/丢弃", "java", r"FlowStore\.loadDraft\("),
+    rule("功能", "FN-28", "完整无障碍树生成 XPath / UiSelector 候选（唯一性与祖先上下文）", "java",
+         r"class LocatorBuilder[\s\S]{0,4000}xpathStable"),
     rule("易用性", "EU-15", "步骤排序/删除有撤销栈", "java", r"class History"),
     rule("性能", "PF-15", "局部小图从共享截图绘制（文档约束）", "docs", r"共享的整屏截图"),
 
@@ -331,7 +333,8 @@ RULES = [
     rule("安全", "SC-04", "录制密码只写变量占位", "service", r"FlowStep\.recordedInput\(\s*password"),
     rule("安全", "SC-05", "回放密码值只进内存不落盘", "engine", r"variables\.put\(name, entered\)"),
     rule("安全", "SC-06", "操作日志声明不记录密码", "java", r"绝不记录密码"),
-    rule("安全", "SC-07", "私有目录 + MODE_PRIVATE 存储", "java", r"MODE_PRIVATE[\s\S]{0,12000}getFilesDir\(\)"),
+    rule("安全", "SC-07", "私有偏好 + 私有文件目录存储", "java",
+         r"(?s)(?=.*MODE_PRIVATE)(?=.*new File\(context\.getFilesDir\(\))"),
     rule("安全", "SC-08", "服务/定时接收器不导出", "manifest",
          r'android:name=".ScheduleReceiver"[\s\S]{0,120}android:exported="false"'),
     rule("安全", "SC-09", "PendingIntent 使用不可变标记", "java", r"PendingIntent\.FLAG_IMMUTABLE"),

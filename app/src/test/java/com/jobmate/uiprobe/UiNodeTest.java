@@ -86,4 +86,25 @@ public class UiNodeTest {
         assertTrue(node.label.endsWith("…"));
         assertEquals(24, node.label.codePointCount(0, node.label.length()));
     }
+
+    @Test
+    public void locatorDoesNotChangeExistingFormatOrSnapshotKey() {
+        UiNode node = UiNode.from(
+                "登录", "登录按钮", null,
+                "com.demo:id/btn_login", "android.widget.Button",
+                false, true, 10, 20, 110, 70
+        );
+        String format = node.format();
+        String key = node.key();
+
+        node.attachLocator(new UiLocator(
+                "//*[@resource-id='com.demo:id/btn_login']",
+                "new UiSelector().resourceId(\"com.demo:id/btn_login\")",
+                "FrameLayout > LinearLayout", true, true
+        ));
+
+        assertNotNull(node.locator());
+        assertEquals(format, node.format());
+        assertEquals(key, node.key());
+    }
 }

@@ -16,6 +16,7 @@ final class UiNode {
     final int right;
     final int bottom;
     final String label;
+    private UiLocator locator;
 
     private UiNode(
             String name, String value, String description, String resourceId, String className,
@@ -91,6 +92,15 @@ final class UiNode {
 
     String key() {
         return format() + " | editable=" + editable;
+    }
+
+    /** 仅由服务在本次采集的节点树上附加；不参与 format/key，兼容旧流程数据。 */
+    void attachLocator(UiLocator value) {
+        locator = value;
+    }
+
+    UiLocator locator() {
+        return locator;
     }
 
     private static String shortName(String value) {

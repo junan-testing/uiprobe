@@ -12,6 +12,7 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.util.Log;
 import android.view.Display;
 import android.view.KeyEvent;
 import android.view.accessibility.AccessibilityEvent;
@@ -623,6 +624,14 @@ public final class UiProbeService extends AccessibilityService {
         }
 
         ArrayList<UiNode> nodes = new ArrayList<>(unique.values());
+        if (!UiSnapshot.freezeState().isFrozen()) {
+            try {
+                attachLocators(nodes, active, windows, target, width, height);
+            } catch (RuntimeException error) {
+                // 定位候选是探查增强项，失败时保留原有控件列表。
+                Log.w("UiProbe", "locator generation failed", error);
+            }
+        }
         String key = makeKey(target, width, height, nodes);
         if (UiSnapshot.publishNodes(target, nodes, width, height, key)) {
             failedShotKey = null;
@@ -687,6 +696,114 @@ public final class UiProbeService extends AccessibilityService {
         }
         CharSequence value = node.getPackageName();
         return value == null ? null : value.toString();
+    }
+
+    /**
+     * 额外遍历一次当前包名的应用窗口来建立完整树，用于祖先上下文和唯一性判断。
+     * 显示用控件列表仍走原来的 walk，避免这层增强改变既有筛选与排序。
+     */
+    private void attachLocators(
+            List<UiNode> nodes, AccessibilityNodeInfo active,
+            List<AccessibilityWindowInfo> windows, String target, int width, int height
+    ) {
+        if (nodes.isEmpty()) {
+            return;
+        }
+        ProbeTree tree = new ProbeTree();
+        Map<String, ProbeTree.Node> byKey = new HashMap<>();
+        int[] treeCount = {0};
+        Rect screen = new Rect(0, 0, width, height);
+        int activeWindowId = active == null ? -1 : active.getWindowId();
+
+        if (active != null) {
+            addTreeNode(active, tree, null, 0, treeCount, byKey, screen);
+        }
+        if (windows != null) {
+            for (AccessibilityWindowInfo window : windows) {
+                if (window.getType() != AccessibilityWindowInfo.TYPE_APPLICATION) {
+                    continue;
+                }
+                if (active != null && window.getId() == activeWindowId) {
+                    continue;
+                }
+                AccessibilityNodeInfo root = window.getRoot();
+                if (root == null || !target.equals(packageOf(root))) {
+                    continue;
+                }
+                addTreeNode(root, tree, null, 0, treeCount, byKey, screen);
+            }
+        }
+
+        LocatorBuilder builder = new LocatorBuilder(tree);
+        for (UiNode node : nodes) {
+            ProbeTree.Node treeNode = byKey.get(node.key());
+            if (treeNode == null) {
+                continue;
+            }
+            UiLocator locator = builder.build(treeNode);
+            if (locator != null) {
+                node.attachLocator(locator);
+            }
+        }
+    }
+
+    private void addTreeNode(
+            AccessibilityNodeInfo node, ProbeTree tree, ProbeTree.Node parent, int childIndex,
+            int[] count, Map<String, ProbeTree.Node> byKey, Rect screen
+    ) {
+        if (node == null || count[0] >= MAX_NODES) {
+            return;
+        }
+        int depth = parent == null ? 0 : parent.depth + 1;
+        if (depth > MAX_DEPTH) {
+            return;
+        }
+        count[0]++;
+
+        boolean editable = node.isEditable();
+        CharSequence rawText = node.isPassword() ? null : node.getText();
+        CharSequence rawDescription = node.getContentDescription();
+        CharSequence rawHint = node.getHintText();
+        CharSequence rawClassName = node.getClassName();
+        String className = rawClassName == null ? "" : rawClassName.toString().trim();
+        String idRaw = node.getViewIdResourceName();
+        String resourceId = idRaw == null ? "" : idRaw.trim();
+
+        Rect bounds = new Rect();
+        node.getBoundsInScreen(bounds);
+        String matchKey = null;
+        if (Rect.intersects(bounds, screen)) {
+            UiNode item = UiNode.from(
+                    rawText,
+                    rawDescription,
+                    rawHint,
+                    idRaw,
+                    rawClassName == null ? null : rawClassName.toString(),
+                    editable,
+                    node.isClickable(),
+                    bounds.left,
+                    bounds.top,
+                    bounds.right,
+                    bounds.bottom
+            );
+            if (item != null) {
+                matchKey = item.key();
+            }
+        }
+
+        ProbeTree.Node current = tree.add(
+                parent, childIndex,
+                className, resourceId,
+                NameSet.clean(rawText), NameSet.clean(rawDescription), editable
+        );
+        if (matchKey != null) {
+            byKey.putIfAbsent(matchKey, current);
+        }
+
+        int children = node.getChildCount();
+        for (int i = 0; i < children && count[0] < MAX_NODES; i++) {
+            addTreeNode(node.getChild(i), tree, current, i, count, byKey, screen);
+        }
     }
 
     private static String makeKey(String target, int width, int height, List<UiNode> nodes) {

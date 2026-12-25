@@ -1,12 +1,15 @@
 package com.jobmate.uiprobe;
 
 import android.annotation.TargetApi;
+import android.app.Activity;
 import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Context;
+import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
+import android.provider.DocumentsContract;
 import android.provider.MediaStore;
 
 import java.io.File;
@@ -36,6 +39,60 @@ final class CodeDownloader {
             return null;
         }
         return saveToAppDownloads(context, root, files);
+    }
+
+    /**
+     * 快捷打开批量导出目录。Android 10+ 打开公共 Download 目录；
+     * 旧系统打开应用专属外部下载目录。优先直接打开目录，没有文件管理器
+     * 支持目录 URI 时退回系统目录选择器并定位到该目录。
+     */
+    static boolean openExportDirectory(Context context, String rootDir) {
+        if (context == null) {
+            return false;
+        }
+        String root = safeRoot(rootDir);
+        String relative;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            relative = Environment.DIRECTORY_DOWNLOADS + "/" + root;
+        } else {
+            File base = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+            File external = Environment.getExternalStorageDirectory();
+            if (base == null || external == null) {
+                return false;
+            }
+            String basePath = base.getAbsolutePath();
+            String externalPath = external.getAbsolutePath();
+            if (!basePath.startsWith(externalPath + File.separator)) {
+                return false;
+            }
+            relative = basePath.substring(externalPath.length() + 1)
+                    + "/" + root;
+        }
+        Uri directory = DocumentsContract.buildDocumentUri(
+                "com.android.externalstorage.documents", "primary:" + relative);
+        Intent open = new Intent(Intent.ACTION_VIEW);
+        open.setDataAndType(directory, "vnd.android.document/directory");
+        open.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        if (!(context instanceof Activity)) {
+            open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        }
+        try {
+            context.startActivity(open);
+            return true;
+        } catch (RuntimeException ignored) {
+            Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+            picker.putExtra(DocumentsContract.EXTRA_INITIAL_URI, directory);
+            picker.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            if (!(context instanceof Activity)) {
+                picker.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            }
+            try {
+                context.startActivity(picker);
+                return true;
+            } catch (RuntimeException failed) {
+                return false;
+            }
+        }
     }
 
     @TargetApi(Build.VERSION_CODES.Q)

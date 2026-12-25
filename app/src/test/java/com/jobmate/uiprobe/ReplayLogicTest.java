@@ -156,6 +156,45 @@ public class ReplayLogicTest {
     }
 
     @Test
+    public void replayCleanupDropsSystemUiPluginLaunchAndDuplicateReturnLaunch() {
+        ArrayList<FlowStep> steps = new ArrayList<>();
+        steps.add(flowStep(FlowStep.ACTION_LAUNCH, "tv.danmaku.bili"));
+        steps.add(FlowStep.launchApprovalWait("tv.danmaku.bili"));
+        FlowStep skip = flowStep(FlowStep.ACTION_CLICK, "tv.danmaku.bili");
+        skip.locatorMode = FlowStep.LOC_TEXT_STARTS;
+        skip.locatorValue = "跳过";
+        steps.add(skip);
+        steps.add(flowStep(FlowStep.ACTION_LAUNCH, "miui.systemui.plugin"));
+        steps.add(FlowStep.launchApprovalWait("miui.systemui.plugin"));
+        FlowStep tab = flowStep(FlowStep.ACTION_CLICK, "tv.danmaku.bili");
+        tab.locatorMode = FlowStep.LOC_TEXT;
+        tab.locatorValue = "小北眼中的软件测试";
+        steps.add(tab);
+        steps.add(flowStep(FlowStep.ACTION_LAUNCH, "tv.danmaku.bili"));
+        steps.add(FlowStep.launchApprovalWait("tv.danmaku.bili"));
+        steps.add(flowStep(FlowStep.ACTION_INPUT, "tv.danmaku.bili"));
+
+        List<FlowStep> prepared = ReplayLogic.prepareForReplay(steps, Set.of());
+
+        assertEquals(5, prepared.size());
+        assertEquals(FlowStep.ACTION_LAUNCH, prepared.get(0).action);
+        assertEquals("tv.danmaku.bili", prepared.get(0).inputText);
+        assertEquals(FlowStep.ACTION_CLICK, prepared.get(2).action);
+        assertEquals(FlowStep.ACTION_CLICK, prepared.get(3).action);
+        assertEquals("小北眼中的软件测试", prepared.get(3).locatorValue);
+        assertEquals(FlowStep.ACTION_INPUT, prepared.get(4).action);
+    }
+
+    @Test
+    public void systemUiOverlayPackagesAreRecognized() {
+        assertTrue(ReplayLogic.isSystemOverlayPackage("miui.systemui.plugin"));
+        assertTrue(ReplayLogic.isSystemOverlayPackage("com.android.systemui"));
+        assertTrue(ReplayLogic.isSystemOverlayPackage("com.miui.systemui"));
+        assertFalse(ReplayLogic.isSystemOverlayPackage("tv.danmaku.bili"));
+        assertFalse(ReplayLogic.isSystemOverlayPackage("com.demo.app"));
+    }
+
+    @Test
     public void zeroDistanceAndUnusableClickAreRecognized() {
         assertTrue(ReplayLogic.isZeroDistanceNote("向上滑动约 0px"));
         assertFalse(ReplayLogic.isZeroDistanceNote("向上滑动约 600px"));

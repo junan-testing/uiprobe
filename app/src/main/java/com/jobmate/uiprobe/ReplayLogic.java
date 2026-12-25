@@ -3,6 +3,7 @@ package com.jobmate.uiprobe;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -106,6 +107,7 @@ final class ReplayLogic {
         }
         String lastLaunchPackage = "";
         boolean imeTransition = false;
+        boolean overlayTransition = false;
         for (int i = 0; i < source.size(); i++) {
             FlowStep step = source.get(i);
             if (step == null) {
@@ -122,7 +124,15 @@ final class ReplayLogic {
                     }
                     continue;
                 }
-                if (imeTransition && packageName.equals(lastLaunchPackage)) {
+                if (isSystemOverlayPackage(packageName)) {
+                    overlayTransition = true;
+                    if (i + 1 < source.size() && isApprovalWait(source.get(i + 1))) {
+                        i++;
+                    }
+                    continue;
+                }
+                if ((imeTransition || overlayTransition)
+                        && packageName.equals(lastLaunchPackage)) {
                     if (i + 1 < source.size() && isApprovalWait(source.get(i + 1))) {
                         i++;
                     }
@@ -130,6 +140,7 @@ final class ReplayLogic {
                 }
                 if (!packageName.equals(lastLaunchPackage)) {
                     imeTransition = false;
+                    overlayTransition = false;
                 }
                 lastLaunchPackage = packageName;
                 result.add(step);
@@ -146,6 +157,23 @@ final class ReplayLogic {
             result.add(step);
         }
         return result;
+    }
+
+    /**
+     * 录制时某些系统 UI / 插件窗口会以新包名出现，它们不是可启动应用。
+     * 典型例子：MIUI 点击跳过广告或弹层后出现 miui.systemui.plugin，
+     * 随后回到目标应用时又产生一条同包名重复启动。这些包不应当生成/保留启动步骤。
+     */
+    static boolean isSystemOverlayPackage(String packageName) {
+        if (packageName == null) {
+            return false;
+        }
+        String p = packageName.trim().toLowerCase(Locale.ROOT);
+        return p.equals("com.android.systemui")
+                || p.equals("com.miui.systemui")
+                || p.equals("miui.systemui.plugin")
+                || p.startsWith("miui.systemui.")
+                || p.endsWith(".systemui.plugin");
     }
 
     private static String launchPackage(FlowStep step) {

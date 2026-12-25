@@ -219,7 +219,7 @@ final class FlowStep {
             case LOC_TEXT_CONTAINS:
                 return "文本包含";
             case LOC_DESCRIPTION:
-                return "无障碍 ID";
+                return "描述";
             case LOC_RESOURCE_ID:
                 return "资源 ID";
             default:

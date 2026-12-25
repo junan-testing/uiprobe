@@ -17,7 +17,7 @@ public class StrategyParsingTest {
         assertEquals(FlowStep.LOC_RESOURCE_ID, byId.mode);
         assertEquals("com.demo:id/go", byId.value);
 
-        FlowStep.Candidate byDesc = FlowPage.parseCandidateLine("无障碍ID=搜索");
+        FlowStep.Candidate byDesc = FlowPage.parseCandidateLine("描述=搜索");
         assertNotNull(byDesc);
         assertEquals(FlowStep.LOC_DESCRIPTION, byDesc.mode);
         assertEquals("搜索", byDesc.value);
@@ -36,5 +36,16 @@ public class StrategyParsingTest {
         assertEquals("搜索", candidates.get(0).value);
         assertEquals(FlowStep.LOC_TEXT_STARTS, candidates.get(1).mode);
         assertEquals("搜索", candidates.get(1).value);
+    }
+
+    @Test
+    public void waitSecondsEditorRoundTripAndLimits() {
+        assertEquals("3", FlowPage.waitSecondsText("3000"));
+        assertEquals("1.5", FlowPage.waitSecondsText("1500"));
+        assertEquals(Long.valueOf(3000), FlowPage.parseWaitSeconds("3"));
+        assertEquals(Long.valueOf(500), FlowPage.parseWaitSeconds("0.5"));
+        assertNull(FlowPage.parseWaitSeconds("0"));
+        assertNull(FlowPage.parseWaitSeconds("61"));
+        assertNull(FlowPage.parseWaitSeconds("abc"));
     }
 }

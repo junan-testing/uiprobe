@@ -81,7 +81,7 @@ public class FlowStepTest {
     @Test
     public void imeEnterActionHasLabel() {
         assertEquals("回车", FlowStep.actionLabel(FlowStep.ACTION_IME_ENTER));
-        assertEquals("无障碍 ID", FlowStep.locatorModeLabel(FlowStep.LOC_DESCRIPTION));
+        assertEquals("描述", FlowStep.locatorModeLabel(FlowStep.LOC_DESCRIPTION));
     }
 
     @Test

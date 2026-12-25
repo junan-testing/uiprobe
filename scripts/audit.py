@@ -169,6 +169,9 @@ SCOPES = {
     "main": read("app/src/main/java/com/jobmate/uiprobe/MainActivity.java"),
     "service": read("app/src/main/java/com/jobmate/uiprobe/UiProbeService.java"),
     "overlay": read("app/src/main/java/com/jobmate/uiprobe/OverlayController.java"),
+    "feedback": read("app/src/main/java/com/jobmate/uiprobe/Feedback.java"),
+    "probe_page": read("app/src/main/java/com/jobmate/uiprobe/ProbePage.java"),
+    "replay_logic": read("app/src/main/java/com/jobmate/uiprobe/ReplayLogic.java"),
     "engine": read("app/src/main/java/com/jobmate/uiprobe/ReplayEngine.java"),
     "settings": read("app/src/main/java/com/jobmate/uiprobe/AppSettings.java"),
     "settings_page": read("app/src/main/java/com/jobmate/uiprobe/SettingsPage.java"),
@@ -280,7 +283,8 @@ RULES = [
          r"gitee\.com/lyh53[\s\S]{0,900}JunAn|给工具点 Star"),
     rule("功能", "FN-23", "流程 JSON 带 format version 便于迁移", "java", r"FORMAT_VERSION = \d+"),
     rule("功能", "FN-24", "手动插入非点击步骤", "java", r"showAddStepDialog"),
-    rule("功能", "FN-25", "步骤五种定位编辑", "java", r"showEditLocatorDialog"),
+    rule("功能", "FN-25", "步骤简化编辑（文字/控件ID/等待/滑动/启动）", "java",
+         r"showSimpleStepEditor"),
     rule("功能", "FN-26", "预览可回放一遍（工作流/流程回放入口）", "java", r"startReplay\("),
     rule("功能", "FN-27", "录制中断草稿可恢复/丢弃", "java", r"FlowStore\.loadDraft\("),
     rule("功能", "FN-28", "完整无障碍树生成 XPath / UiSelector 候选（唯一性与祖先上下文）", "java",
@@ -415,6 +419,22 @@ RULES = [
     rule("功能", "FN-41", "悬浮窗回放模块有选择列表与开始回放回调", "overlay",
          r"(?s)(?=.*segmentButton\(\"回放\")(?=.*buildReplayListBody)"
          r"(?=.*onStartReplay\(selectedReplayFlowId\))(?=.*showNotice)"),
+
+    # ---------------- v2.10 简化步骤编辑 / 无 logo 提示 / 录制启动治理 ----------------
+    rule("UI", "UI-31", "统一提示条不显示品牌 logo", "feedback",
+         r"(?s)(?=.*showPrompt\()(?=.*TYPE_APPLICATION_OVERLAY)(?!.*R\.drawable\.ic_brand)"),
+    rule("UI", "UI-32", "步骤简化编辑且界面不再显示无障碍 ID", "flow_page",
+         r"(?s)(?=.*showSimpleStepEditor)(?=.*等待时间)(?=.*控件 ID（可选）)"
+         r"(?!.*无障碍\s*ID)"),
+    rule("UI", "UI-33", "悬浮窗出现后探查按钮置灰并禁用", "probe_page",
+         r"(?s)(?=.*updateOverlayButtonState)(?=.*setEnabled\(!shown\))"
+         r"(?=.*setAlpha\(shown \? 0\.45f : 1f\))"),
+    rule("功能", "FN-42", "录制和回放忽略系统 UI 插件伪启动", "replay_logic",
+         r"(?s)(?=.*isSystemOverlayPackage)(?=.*overlayTransition)(?=.*miui\.systemui\.plugin)"),
+    rule("功能", "FN-43", "批量导出提供查看导出文件入口", "flow_page",
+         r"(?s)(?=.*查看导出文件)(?=.*openExportDirectory)"),
+    rule("功能", "FN-44", "窗口变化只在可启动包上记录启动步骤", "service",
+         r"(?s)(?=.*isLaunchableApp)(?=.*recordingForeground\.onForeground)"),
 ]
 
 CATS = ["UI", "功能", "兼容性", "易用性", "性能", "安全"]

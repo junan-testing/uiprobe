@@ -21,7 +21,6 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.TextView;
-import android.widget.Toast;
 
 import java.text.SimpleDateFormat;
 import java.util.Date;
@@ -37,6 +36,7 @@ final class ProbePage {
     final MainActivity a;
     LinearLayout header;
     ListView listView;
+    Button overlayButton;
 
     ProbePage(MainActivity activity) {
         this.a = activity;
@@ -65,15 +65,15 @@ final class ProbePage {
         a.statusCards.setPadding(0, a.ui.dp(3), 0, a.ui.dp(3));
         header.addView(a.ui.withTop(a.statusCards, 14));
 
-        Button showOverlay = a.ui.makeButton();
-        showOverlay.setText("显示悬浮窗，开始探查");
-        a.ui.stylePill(showOverlay, true);
-        a.ui.setPillIcon(showOverlay, R.drawable.ic_probe);
-        showOverlay.setOnClickListener(v -> showOverlayBall());
+        overlayButton = a.ui.makeButton();
+        overlayButton.setText("显示悬浮窗，开始探查");
+        a.ui.stylePill(overlayButton, true);
+        a.ui.setPillIcon(overlayButton, R.drawable.ic_probe);
+        overlayButton.setOnClickListener(v -> showOverlayBall());
         LinearLayout.LayoutParams ctaParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, a.ui.dp(50));
         ctaParams.topMargin = a.ui.dp(12);
-        header.addView(showOverlay, ctaParams);
+        header.addView(overlayButton, ctaParams);
 
         a.frozenBanner = a.ui.card();
         a.frozenText = a.ui.text("", 13, R.color.ui_text, a.WEIGHT_MEDIUM);
@@ -288,6 +288,19 @@ final class ProbePage {
                 openBatterySettings();
             }
         }), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        updateOverlayButtonState();
+    }
+
+    /** 悬浮窗已经出现后，主按钮置灰禁用，避免重复点击。 */
+    void updateOverlayButtonState() {
+        if (overlayButton == null) {
+            return;
+        }
+        boolean shown = UiProbeService.isOverlayShown();
+        overlayButton.setEnabled(!shown);
+        overlayButton.setAlpha(shown ? 0.45f : 1f);
+        overlayButton.setText(shown ? "悬浮窗已显示" : "显示悬浮窗，开始探查");
+        overlayButton.setContentDescription(shown ? "悬浮窗已显示" : "显示悬浮窗，开始探查");
     }
 
     View statusDivider() {
@@ -354,6 +367,7 @@ final class ProbePage {
     void showOverlayBall() {
         a.ensureAccessibility(() -> a.ensureOverlay(() -> {
             if (UiProbeService.showOverlay()) {
+                updateOverlayButtonState();
                 a.ui.toast("悬浮窗已显示，切到目标应用点悬浮球冻结探查");
                 a.moveTaskToBack(true);
             } else {
@@ -382,7 +396,7 @@ final class ProbePage {
         }
         ClipboardManager clipboard = (ClipboardManager) a.getSystemService(Context.CLIPBOARD_SERVICE);
         clipboard.setPrimaryClip(ClipData.newPlainText(label, value));
-        Toast.makeText(a, R.string.copied, Toast.LENGTH_SHORT).show();
+        Feedback.toast(a, a.getString(R.string.copied));
     }
 
     boolean showCrop(UiSnapshot.State state, UiNode node) {

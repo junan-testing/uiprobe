@@ -80,6 +80,11 @@ public final class UiProbeService extends AccessibilityService {
         return instance.overlay != null && instance.overlay.isAttached();
     }
 
+    static boolean isOverlayShown() {
+        return instance != null && instance.overlay != null
+                && instance.overlay.isAttached();
+    }
+
     private void ensureOverlay() {
         if (overlay == null) {
             overlay = new OverlayController(this, new OverlayController.Callback() {
@@ -591,6 +596,11 @@ public final class UiProbeService extends AccessibilityService {
         }
         switch (type) {
             case AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED:
+                // MIUI 等系统的插件/弹层不是用户可启动的应用；若不跳过，会误生成
+                // 「启动 miui.systemui.plugin」，返回目标应用时还会重复生成启动步骤。
+                if (!isLaunchableApp(packageName)) {
+                    break;
+                }
                 if (recordingForeground.onForeground(packageName)) {
                     FlowStep launch = new FlowStep();
                     launch.action = FlowStep.ACTION_LAUNCH;
@@ -931,7 +941,21 @@ public final class UiProbeService extends AccessibilityService {
         return packageName != null
                 && (getPackageName().equals(packageName)
                 || "com.android.systemui".equals(packageName)
+                || ReplayLogic.isSystemOverlayPackage(packageName)
                 || ignoredPackages.contains(packageName));
+    }
+
+    /** 只有带 Launcher 入口的包才记为“启动应用”，系统插件/弹层不记。 */
+    private boolean isLaunchableApp(String packageName) {
+        if (packageName == null || packageName.isEmpty()) {
+            return false;
+        }
+        try {
+            Intent launch = getPackageManager().getLaunchIntentForPackage(packageName);
+            return launch != null && launch.getComponent() != null;
+        } catch (RuntimeException e) {
+            return false;
+        }
     }
 
     private void refreshInputMethodPackages() {

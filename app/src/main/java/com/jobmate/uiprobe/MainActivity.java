@@ -589,7 +589,7 @@ public final class MainActivity extends Activity {
             String[] labels = new String[saveFolders.size() + 1];
             int[] icons = new int[labels.length];
             labels[0] = "流程页面";
-            icons[0] = R.drawable.ic_folder;
+            icons[0] = R.drawable.ic_flow;
             for (int i = 0; i < saveFolders.size(); i++) {
                 labels[i + 1] = saveFolders.get(i).name;
                 icons[i + 1] = R.drawable.ic_folder;

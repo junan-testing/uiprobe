@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>UiProbe v2.10 · 简化步骤编辑 / 无 logo 提示</title>
+  <style>
+    :root {
+      --bg: #f4f6fb; --card: #fff; --fill: #eef3fa; --ink: #111827;
+      --sub: #5f6b7a; --muted: #9aa6b5; --line: #e6ebf2; --accent: #0071ec;
+      --accent-soft: #e8f3ff; --shadow: 0 18px 46px rgba(17,24,39,.14);
+    }
+    body.dark {
+      --bg: #0b0e14; --card: #171b24; --fill: #222936; --ink: #f3f4f6;
+      --sub: #aab3c2; --muted: #7f8a9b; --line: #2d3442; --accent: #58a8ff;
+      --accent-soft: #17324d; --shadow: 0 18px 46px rgba(0,0,0,.4);
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 32px 20px 52px; background: var(--bg); color: var(--ink);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Noto Sans CJK SC", sans-serif; }
+    header { max-width: 1460px; margin: 0 auto 22px; }
+    h1 { margin: 0 0 8px; font-size: 24px; letter-spacing: -.02em; }
+    .lead { margin: 0; color: var(--sub); font-size: 14px; line-height: 1.7; }
+    .theme { position: fixed; top: 18px; right: 20px; padding: 9px 15px; border-radius: 999px;
+      border: 1px solid var(--line); background: var(--card); color: var(--ink); font: inherit; cursor: pointer; }
+    .stage { max-width: 1500px; margin: 0 auto; display: flex; flex-wrap: wrap; gap: 24px; justify-content: center; }
+    .item { width: 336px; }
+    .caption { margin: 0 4px 9px; font-size: 14px; font-weight: 650; }
+    .caption small { color: var(--sub); font-weight: 400; }
+    .phone { width: 336px; height: 705px; border-radius: 34px; overflow: hidden; background: var(--bg);
+      border: 1px solid var(--line); box-shadow: var(--shadow); position: relative; padding: 16px 14px 22px; }
+    .status { height: 30px; display: flex; justify-content: space-between; align-items: center;
+      color: var(--muted); font-size: 11px; padding: 0 8px; margin-bottom: 8px; }
+    .modal { background: var(--card); border-radius: 22px; padding: 18px 16px 16px; box-shadow: 0 14px 30px rgba(0,0,0,.08); }
+    .modal h2 { margin: 0 0 13px; font-size: 19px; }
+    .label { margin: 12px 0 4px; color: var(--sub); font-size: 12px; font-weight: 650; }
+    .input { height: 44px; border-radius: 12px; border: 1px solid var(--line); background: var(--fill);
+      display: flex; align-items: center; padding: 0 13px; color: var(--ink); font-size: 15px; }
+    .input.placeholder { color: var(--muted); }
+    .seg { margin-top: 6px; border-radius: 12px; background: var(--fill); padding: 3px; display: flex; gap: 2px; }
+    .seg span { flex: 1; padding: 10px 2px; border-radius: 10px; text-align: center; font-size: 12px; color: var(--sub); white-space: nowrap; }
+    .seg .on { background: var(--card); color: var(--ink); font-weight: 700; box-shadow: 0 1px 4px rgba(0,0,0,.08); }
+    .hint { margin: 7px 0 0; color: var(--muted); font-size: 12px; line-height: 1.55; }
+    .actions { display: flex; gap: 8px; margin-top: 20px; }
+    .actions span { flex: 1; height: 46px; display: grid; place-items: center; border-radius: 14px; font-size: 15px; font-weight: 650; }
+    .actions .cancel { background: var(--fill); color: var(--ink); }
+    .actions .save { background: var(--accent); color: #fff; }
+    .probe-title { margin: 4px 4px 6px; font-size: 22px; font-weight: 600; }
+    .probe-sub { margin: 0 4px 14px; color: var(--sub); font-size: 13px; }
+    .status-strip { background: var(--card); border-radius: 14px; display: flex; text-align: center; padding: 11px 0; margin: 0 2px 12px; }
+    .status-strip div { flex: 1; font-size: 12px; }
+    .status-strip b { display: block; font-size: 12px; margin-bottom: 4px; }
+    .status-strip .ok { color: #2e9d4d; } .status-strip .warn { color: #d88600; }
+    .main-btn { height: 50px; border-radius: 25px; background: var(--accent); color: #fff; display: grid; place-items: center;
+      font-size: 16px; font-weight: 700; margin: 0 2px 14px; }
+    .main-btn.disabled { background: var(--fill); color: var(--muted); }
+    .probe-card { background: var(--card); border-radius: 16px; padding: 14px; margin: 0 2px 10px; }
+    .probe-card small { color: var(--sub); }
+    .prompt-demo { margin: 42px 6px 0; height: 705px; border-radius: 34px; background:
+      linear-gradient(160deg, #1c222d, #0c1016); position: relative; overflow: hidden; }
+    .prompt-demo .bg-title { color: #d8dee9; font-size: 17px; padding: 90px 28px; opacity: .8; }
+    .prompt-demo .bg-art { position: absolute; inset: 150px 30px auto; height: 360px; border-radius: 26px;
+      background: linear-gradient(140deg, #22344c, #141c28); opacity: .8; }
+    .prompt-banner { position: absolute; top: 56px; left: 50%; transform: translateX(-50%); max-width: 290px;
+      background: rgba(30,30,30,.92); color: #fff; border-radius: 14px; padding: 11px 16px; font-size: 13px;
+      line-height: 1.45; text-align: center; white-space: nowrap; box-shadow: 0 10px 24px rgba(0,0,0,.3); }
+    .prompt-legend { color: var(--sub); font-size: 12px; margin: 14px 8px 0; line-height: 1.6; }
+    @media (max-width: 740px) { .item, .phone, .prompt-demo { width: 326px; } }
+  </style>
+</head>
+<body>
+  <button class="theme" onclick="document.body.classList.toggle('dark')">切换浅色 / 深色</button>
+  <header>
+    <h1>v2.10 步骤编辑简化与无 logo 提示</h1>
+    <p class="lead">等待只填秒数，点击/输入只看文字和控件 ID；提示条不再带品牌图标；悬浮窗已显示后探查按钮禁用。</p>
+  </header>
+  <main class="stage">
+    <section class="item">
+      <p class="caption">等待步骤 <small>（秒数 + 快捷选项）</small></p>
+      <div class="phone">
+        <div class="status"><span>9:41</span><span>5G · 100%</span></div>
+        <div class="modal">
+          <h2>编辑步骤</h2>
+          <div class="label">步骤名称</div>
+          <div class="input">等待同意打开 APP</div>
+          <div class="label">等待时间</div>
+          <div class="input">3　　　　　　　　　　　　　　　　秒</div>
+          <div class="seg"><span class="on">1秒</span><span>3秒</span><span>5秒</span><span>10秒</span></div>
+          <p class="hint">填 0.5–60 秒，回放时会等这么久。</p>
+          <div class="actions"><span class="cancel">取消</span><span class="save">保存</span></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="item">
+      <p class="caption">输入步骤 <small>（不再出现无障碍 ID、候选、锚点、校验）</small></p>
+      <div class="phone">
+        <div class="status"><span>9:41</span><span>5G · 100%</span></div>
+        <div class="modal">
+          <h2>编辑步骤</h2>
+          <div class="label">步骤名称</div>
+          <div class="input">输入 搜索查询</div>
+          <div class="label">控件文字（可选）</div>
+          <div class="input placeholder">例如：登录、搜索、跳过</div>
+          <div class="label">文字怎么匹配</div>
+          <div class="seg"><span class="on">完全一致</span><span>开头</span><span>包含</span></div>
+          <div class="label">控件 ID（可选）</div>
+          <div class="input">tv.danmaku.bili:id/search_src_text</div>
+          <p class="hint">填文字或控件 ID，至少填一个；两个都填时优先按控件 ID 查找。</p>
+          <div class="label">输入内容</div>
+          <div class="input">测试</div>
+          <p class="hint">写 ${keyword} 这样的变量，回放时会先问你要输入什么。</p>
+          <div class="actions"><span class="cancel">取消</span><span class="save">保存</span></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="item">
+      <p class="caption">探查页 <small>（悬浮窗出现后按钮禁灰）</small></p>
+      <div class="phone">
+        <div class="status"><span>9:41</span><span>5G · 100%</span></div>
+        <div class="probe-title">探查</div>
+        <p class="probe-sub">读取当前页控件，生成可复制的定位候选</p>
+        <div class="status-strip"><div><b>无障碍</b><span class="ok">已就绪</span></div><div><b>悬浮窗</b><span class="ok">已就绪</span></div><div><b>后台运行</b><span class="ok">已就绪</span></div></div>
+        <div class="main-btn disabled">悬浮窗已显示</div>
+        <div class="probe-card"><b>当前应用</b><br><small>tv.danmaku.bili</small></div>
+        <div class="probe-card"><b>控件</b><br><small>搜索查询 · 输入框 · 资源 ID</small></div>
+        <div class="probe-card"><b>控件</b><br><small>小北眼中的软件测试 · 文本</small></div>
+      </div>
+    </section>
+
+    <section class="item">
+      <p class="caption">统一提示条 <small>（无应用 logo，可悬浮在目标 App 上方）</small></p>
+      <div class="prompt-demo">
+        <div class="bg-title">目标 App</div>
+        <div class="bg-art"></div>
+        <div class="prompt-banner">回放完成，全部 8 步成功</div>
+      </div>
+      <p class="prompt-legend">已授权悬浮窗：顶部无图标提示条；未授权：系统 Toast 回退并尝试隐藏应用图标。</p>
+    </section>
+
+    <section class="item">
+      <p class="caption">文件夹批量导出 <small>（快捷入口命名：查看导出文件）</small></p>
+      <div class="phone">
+        <div class="status"><span>9:41</span><span>5G · 100%</span></div>
+        <div class="probe-title">登录模块</div>
+        <p class="probe-sub">3 个流程</p>
+        <div class="seg" style="padding:4px"><span style="background:var(--accent);color:#fff;border-radius:12px;padding:12px 4px;font-weight:650">批量导出</span><span style="border-radius:12px;padding:12px 4px;font-weight:650">查看导出文件</span></div>
+        <p class="hint" style="margin:12px 4px">把流程导出为 pages/、testcases/ 与 README.md，不压缩。</p>
+        <div class="probe-card"><b>登录流程</b><br><small>7 步 · com.example.app</small></div>
+        <div class="probe-card"><b>验证码流程</b><br><small>5 步 · com.example.app</small></div>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

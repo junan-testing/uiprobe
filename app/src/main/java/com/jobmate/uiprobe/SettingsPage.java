@@ -196,7 +196,7 @@ final class SettingsPage {
         try {
             return a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName;
         } catch (Exception e) {
-            return "2.15.0";
+            return "2.15.1";
         }
     }
 

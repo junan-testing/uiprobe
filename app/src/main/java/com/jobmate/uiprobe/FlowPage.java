@@ -2834,8 +2834,12 @@ final class FlowPage {
         searchInput.setContentDescription("搜索步骤控件");
         searchInput.setSingleLine(true);
         searchInput.setTextSize(14);
-        searchInput.setBackground(a.ui.round(a.palette.fill, 12));
-        searchInput.setPadding(a.ui.dp(14), 0, a.ui.dp(14), 0);
+        searchInput.setGravity(Gravity.CENTER_VERTICAL);
+        searchInput.setBackground(a.ui.outlined(a.palette.card, 12, a.palette.separator));
+        searchInput.setPadding(a.ui.dp(12), 0, a.ui.dp(12), 0);
+        searchInput.setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_search, 0, 0, 0);
+        searchInput.setCompoundDrawablePadding(a.ui.dp(8));
+        searchInput.setCompoundDrawableTintList(ColorStateList.valueOf(a.palette.secondary));
         LinearLayout.LayoutParams searchParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, a.ui.dp(44));
         searchParams.topMargin = a.ui.dp(10);
@@ -2896,6 +2900,11 @@ final class FlowPage {
                 header.setContentDescription(category + (category.equals(expanded[0])
                         ? "，已展开，点击收起" : "，点击展开"));
                 a.ui.styleSegment(header, category.equals(expanded[0]));
+                // 未展开的分类也用主文字颜色，不能看起来像被禁用。
+                header.setTextColor(category.equals(expanded[0])
+                        ? a.palette.text : a.palette.text);
+                header.setText((category.equals(expanded[0]) ? "▾  " : "▸  ")
+                        + category + "  ·  " + actions.size());
                 header.setOnClickListener(v -> {
                     expanded[0] = category.equals(expanded[0]) ? null : category;
                     rebuild[0].run();
@@ -2949,7 +2958,7 @@ final class FlowPage {
         child.setMinHeight(a.ui.dp(44));
         child.setMinimumHeight(a.ui.dp(44));
         child.setPadding(a.ui.dp(16), 0, a.ui.dp(12), 0);
-        a.ui.styleGray(child, a.palette.text);
+        a.ui.stylePill(child, false);
         a.ui.setPillIcon(child, actionIcon(action.id));
         child.setContentDescription("添加步骤：" + action.label);
         child.setOnClickListener(v -> {

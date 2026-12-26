@@ -555,8 +555,13 @@ public final class MainActivity extends Activity {
             return;
         }
         saveDialogShowing = true;
-        String defaultName = "流程-" + new SimpleDateFormat("MMdd-HHmm", Locale.CHINA)
-                .format(new Date());
+        ArrayList<Flow> existingFlows = new ArrayList<>(FlowStore.loadFlows(this));
+        ArrayList<String> existingNames = new ArrayList<>();
+        for (Flow flow : existingFlows) {
+            existingNames.add(flow.name);
+        }
+        String defaultName = NameLogic.defaultName("流程", existingNames,
+                System.currentTimeMillis());
         EditText input = editText(defaultName);
         input.setSelectAllOnFocus(true);
         LinearLayout custom = new LinearLayout(this);
@@ -615,8 +620,16 @@ public final class MainActivity extends Activity {
                         ui.toast("继续录制");
                         flowPage.startRecordingFlow(resume);
                     } else if (index == 1) {
-                        String name = input.getText().toString().trim();
-                        pending.name = name.isEmpty() ? defaultName : name;
+                        String name = NameLogic.normalize(input.getText().toString());
+                        if (name.isEmpty()) {
+                            name = defaultName;
+                        }
+                        if (NameLogic.contains(existingNames, name)) {
+                            ui.toast("已存在同名流程「" + name + "」，换一个名称");
+                            maybeShowSaveRecordingDialog();
+                            return;
+                        }
+                        pending.name = name;
                         pending.folderId = saveFolderId[0];
                         pending.touch();
                         flows.clear();
@@ -1106,7 +1119,23 @@ public final class MainActivity extends Activity {
     // ---------- 文案：更新日志 / 开源许可 ----------
 
     static final String CHANGELOG_TEXT =
-            "v2.13.1（2026-12-26）\n"
+            "v2.15.0（2026-12-26）\n"
+            + "· 回放结束悬浮窗不再显示完成提示，并自动收起为悬浮球\n"
+            + "· 悬浮窗回放流程超过 2 条显示滚动条，可滚动选择\n"
+            + "· 单流程导出与批量导出一致为 zip 压缩包，不再进入代码导出页面\n"
+            + "· 添加步骤后保持滚动位置；动作类型改为彩色圆角标签；横线下只保留必要参数\n"
+            + "· 点击步骤可重新编辑坐标，删除后同步清理 bounds 与卡片位置显示\n"
+            + "· 补全 59 个动作组件及关键参数编辑、JSON 持久化、回放与导出支持\n"
+            + "· 探查页控件支持按文本、资源 ID、描述、类名等属性搜索\n"
+            + "· 添加步骤改为分类折叠树，一次只展开一个分类，并支持搜索步骤\n"
+            + "· 子流程引用改为选择本机已有流程；卡片参数改为「属性名：属性值」显示\n\n"
+            + "v2.14.0（2026-12-26）\n"
+            + "· 拖动步骤/编排引用显示虚线占位与卡片让位，滚动位置保持，不再跳回顶部\n"
+            + "· 回放结束后悬浮窗自动收起为悬浮球，结果提示保留\n"
+            + "· 导出定位顺序改为资源 ID → 无障碍描述 → XPath → 文本\n"
+            + "· 流程/文件夹/工作流新建与重命名防同名，默认名称为类型-HHmmss\n"
+            + "· 工作流新建弹窗恢复「工作流名称」，默认名以「工作流」开头\n\n"
+            + "v2.13.1（2026-12-26）\n"
             + "· 修复拖动步骤/编排引用松手后闪崩：改为事件分发结束后再重建页面\n"
             + "· 修复流程拖入文件夹松手后闪崩：拖拽回调不再同步移除视图\n"
             + "· 拖动取消不提交排序；松开后恢复滚动接管；撤销使用重建后的当前流程对象\n\n"

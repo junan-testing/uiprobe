@@ -471,6 +471,43 @@ RULES = [
     rule("性能", "PF-17", "编排拖拽回调异步重建并处理取消", "java",
          r"(?s)(?=.*void rebuildWorkflowViewAfterGesture\(\))(?=.*contentFrame\.post\()"
          r"(?=.*case MotionEvent\.ACTION_CANCEL)"),
+
+    # ---------------- v2.14 拖拽预览 / 命名唯一 / 回放收起 / 定位降级 ----------------
+    rule("UI", "UI-38", "拖拽排序显示虚线占位与附近卡片让位", "java",
+         r"(?s)(?=.*class DragPreview)(?=.*placeholderDrawable\()"
+         r"(?=.*shiftFor\()(?=.*松开后放在这里)"),
+    rule("性能", "PF-18", "拖拽重建恢复滚动位置且取消不提交", "flow_page",
+         r"(?s)(?=.*void restoreScroll\()(?=.*OnGlobalLayoutListener)"
+         r"(?=.*rebuildFlowViewAfterGesture)(?=.*ACTION_CANCEL)"),
+    rule("功能", "FN-49", "导出定位链把 XPath 排在文本之前", "exporter",
+         r"candidateConsts\.addAll\(xpathConsts\);\s*candidateConsts\.addAll\(textConsts\)"),
+    rule("功能", "FN-50", "流程/文件夹/工作流默认名与同名拦截", "java",
+         r"(?s)(?=.*class NameLogic)(?=.*NameLogic\.defaultName)"
+         r"(?=.*NameLogic\.contains)(?=.*NameLogic\.unique)"),
+    rule("功能", "FN-51", "回放结束自动收起面板且不显示完成提示", "java",
+         r"(?s)(?=.*void finishReplay\(\))"
+         r"(?=.*overlay\.finishReplay\(\))"),
+    rule("功能", "FN-52", "编排新建弹窗恢复工作流名称与时间戳默认名", "java",
+         r'a\.promptText\("工作流名称", initial' ),
+
+    # ---------------- v2.15 回放列表滚动 / 组件补全 / 单流程 zip 导出 ----------------
+    rule("UI", "UI-39", "悬浮窗回放列表超过两条启用滚动条", "overlay",
+         r"(?s)(?=.*flows\.size\(\) > 2)(?=.*setScrollbarFadingEnabled\(false\))"),
+    rule("UI", "UI-40", "步骤动作类型使用彩色圆角标签", "flow_page",
+         r"(?s)(?=.*stepTag\()(?=.*actionTagColor\()"),
+    rule("功能", "FN-53", "单流程自动化代码导出为 zip", "flow_page",
+         r"(?s)(?=.*void exportSingleFlowZip\()(?=.*CodeDownloader\.saveZip)"),
+    rule("功能", "FN-54", "动作目录驱动添加步骤列表", "java",
+         r"(?s)(?=.*class ActionCatalog)(?=.*ActionCatalog\.actionsIn\()"),
+    rule("功能", "FN-55", "动作参数随流程 JSON 持久化", "java",
+         r"(?s)(?=.*void setParam\()(?=.*appendParams\()"),
+    rule("功能", "FN-56", "编辑坐标后保留字段并可清除位置数据", "flow_page",
+         r"(?s)(?=.*boolean showCoordinates = isClick)(?=.*referenceOrientation = \"\")"),
+    rule("功能", "FN-57", "扩展动作回放覆盖", "engine",
+         r"(?s)(?=.*ACTION_DOUBLE_CLICK)(?=.*ACTION_SWIPE_FIND)"
+         r"(?=.*ACTION_WAIT_APPEAR)"),
+    rule("功能", "FN-58", "回放结束清空悬浮窗完成提示", "overlay",
+         r"(?s)(?=.*void finishReplay\(\))(?=.*statusNotice = \"\")"),
 ]
 
 CATS = ["UI", "功能", "兼容性", "易用性", "性能", "安全"]

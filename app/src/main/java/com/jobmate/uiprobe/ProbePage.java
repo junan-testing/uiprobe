@@ -12,11 +12,14 @@ import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.provider.Settings;
 import android.text.TextUtils;
+import android.text.Editable;
+import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.accessibility.AccessibilityManager;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
@@ -37,6 +40,7 @@ final class ProbePage {
     LinearLayout header;
     ListView listView;
     Button overlayButton;
+    EditText searchInput;
 
     ProbePage(MainActivity activity) {
         this.a = activity;
@@ -153,6 +157,34 @@ final class ProbePage {
         namesParams.bottomMargin = a.ui.dp(10);
         header.addView(namesHeader, namesParams);
 
+        // 控件列表搜索：文本、资源 ID、描述、类名、值等属性；多个关键词用空格 AND 查询。
+        searchInput = a.editText("");
+        searchInput.setHint("搜索控件：文本 / 资源 ID / 描述 / 类名 / 值");
+        searchInput.setContentDescription("按属性搜索控件");
+        searchInput.setSingleLine(true);
+        searchInput.setTextSize(14);
+        searchInput.setBackground(a.ui.round(a.palette.fill, 12));
+        searchInput.setPadding(a.ui.dp(14), 0, a.ui.dp(14), 0);
+        searchInput.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+            }
+
+            @Override
+            public void afterTextChanged(Editable s) {
+                applyFilter();
+            }
+        });
+        LinearLayout.LayoutParams searchParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, a.ui.dp(46));
+        searchParams.topMargin = a.ui.dp(10);
+        searchParams.bottomMargin = a.ui.dp(4);
+        header.addView(searchInput, searchParams);
+
         listView = new ListView(a);
         listView.setBackgroundColor(c(R.color.ui_bg));
         listView.setDivider(null);
@@ -235,16 +267,7 @@ final class ProbePage {
         a.packageCopyButton.setEnabled(hasPackage);
         a.packageCopyButton.setAlpha(hasPackage ? 1f : 0.35f);
 
-        a.rows.clear();
-        a.rows.addAll(state.nodes);
-        a.adapter.notifyDataSetChanged();
-        a.countView.setText(a.getString(R.string.names_count, state.nodes.size()));
-        a.copyAllButton.setEnabled(!state.nodes.isEmpty());
-        a.copyAllButton.setAlpha(state.nodes.isEmpty() ? 0.35f : 1f);
-        a.emptyView.setText(hasPackage ? a.getString(R.string.empty_page)
-                : "还没有探查数据\n点上方「显示悬浮窗」，进目标应用页面后"
-                + "点悬浮球展开，选「冻结探查」锁定这一页");
-        a.emptyView.setVisibility(state.nodes.isEmpty() ? View.VISIBLE : View.GONE);
+        applyFilter();
 
         FreezeState freeze = UiSnapshot.freezeState();
         if (a.frozenBanner != null) {
@@ -257,6 +280,38 @@ final class ProbePage {
             }
         }
         rebuildStatusCards();
+    }
+
+    /** 按搜索框过滤当前控件列表；空查询展示全部。 */
+    void applyFilter() {
+        if (a.currentState == null || a.adapter == null) {
+            return;
+        }
+        String query = searchInput == null ? "" : searchInput.getText().toString().trim();
+        a.rows.clear();
+        for (UiNode node : a.currentState.nodes) {
+            if (node.matchesSearch(query)) {
+                a.rows.add(node);
+            }
+        }
+        a.adapter.notifyDataSetChanged();
+        int total = a.currentState.nodes.size();
+        int shown = a.rows.size();
+        a.countView.setText(query.isEmpty() ? a.getString(R.string.names_count, total)
+                : shown + " / " + total);
+        a.copyAllButton.setEnabled(!a.rows.isEmpty());
+        a.copyAllButton.setAlpha(a.rows.isEmpty() ? 0.35f : 1f);
+        if (a.emptyView != null) {
+            if (total == 0) {
+                a.emptyView.setText(!a.currentState.packageName.isEmpty()
+                        ? a.getString(R.string.empty_page)
+                        : "还没有探查数据\n点上方「显示悬浮窗」，进目标应用页面后"
+                        + "点悬浮球展开，选「冻结探查」锁定这一页");
+            } else {
+                a.emptyView.setText("没有匹配的控件\n试试文本、资源 ID、描述或类名");
+            }
+            a.emptyView.setVisibility(shown == 0 ? View.VISIBLE : View.GONE);
+        }
     }
 
     /** 状态条：无障碍未开启时由全局横幅提示，这里不再重复；其他权限仍可点。 */
@@ -377,15 +432,15 @@ final class ProbePage {
     }
 
     void copyAll() {
-        if (a.currentState == null || a.currentState.nodes.isEmpty()) {
+        if (a.currentState == null || a.rows.isEmpty()) {
             return;
         }
         StringBuilder builder = new StringBuilder();
-        for (int i = 0; i < a.currentState.nodes.size(); i++) {
+        for (int i = 0; i < a.rows.size(); i++) {
             if (i > 0) {
                 builder.append("\n\n");
             }
-            builder.append(a.currentState.nodes.get(i).format());
+            builder.append(a.rows.get(i).format());
         }
         copy(a.getString(R.string.clipboard_name), builder.toString());
     }

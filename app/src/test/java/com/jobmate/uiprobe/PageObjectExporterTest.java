@@ -174,7 +174,7 @@ public class PageObjectExporterTest {
     }
 
     @Test
-    public void locatorPriorityEndsWithUiSelectorThenXPathFallback() {
+    public void locatorPriorityEndsWithXPathBeforeTextFallback() {
         Flow flow = new Flow();
         flow.name = "保存按钮";
         flow.targetPackage = "com.demo.app";
@@ -194,12 +194,12 @@ public class PageObjectExporterTest {
         int id = code.indexOf("LOC_1_1 = (AppiumBy.ID,");
         int desc = code.indexOf("LOC_1_2 = (AppiumBy.ACCESSIBILITY_ID,");
         int uiSelector = code.indexOf("LOC_1_3 = (AppiumBy.ANDROID_UIAUTOMATOR,");
-        int xpath = code.indexOf("LOC_1_3_XPATH = (AppiumBy.XPATH,");
-        assertTrue(id >= 0 && id < desc && desc < uiSelector && uiSelector < xpath);
+        assertTrue(id >= 0 && id < desc && desc < uiSelector);
+        assertTrue(code.contains("LOC_1_3_XPATH = (AppiumBy.XPATH,"));
         assertTrue(code.contains("new UiSelector().text("));
         assertTrue(code.contains(
                 "self._first_visible(self.LOC_1_1, self.LOC_1_2, "
-                        + "self.LOC_1_3, self.LOC_1_3_XPATH)"));
+                        + "self.LOC_1_3_XPATH, self.LOC_1_3)"));
     }
 
     @Test
@@ -216,6 +216,68 @@ public class PageObjectExporterTest {
 
         assertTrue(bundle.pageCode.contains("def press_enter_1(self)"));
         assertTrue(bundle.pageCode.contains("self.driver.press_keycode(66)"));
+    }
+
+    @Test
+    public void extendedActionsExportToDistinctAppiumMethods() {
+        Flow flow = new Flow();
+        flow.name = "扩展动作";
+        flow.targetPackage = "com.demo.app";
+
+        FlowStep coord = new FlowStep();
+        coord.action = FlowStep.ACTION_CLICK_COORD;
+        coord.name = "坐标点击";
+        coord.setParam("x", "72");
+        coord.setParam("y", "33");
+        flow.steps.add(coord);
+
+        FlowStep longClick = new FlowStep();
+        longClick.action = FlowStep.ACTION_LONG_CLICK;
+        longClick.name = "长按";
+        longClick.locatorMode = FlowStep.LOC_RESOURCE_ID;
+        longClick.locatorValue = "com.demo.app:id/item";
+        longClick.setParam("duration", "900");
+        flow.steps.add(longClick);
+
+        FlowStep doubleClick = new FlowStep();
+        doubleClick.action = FlowStep.ACTION_DOUBLE_CLICK;
+        doubleClick.name = "双击";
+        doubleClick.locatorMode = FlowStep.LOC_DESCRIPTION;
+        doubleClick.locatorValue = "播放";
+        flow.steps.add(doubleClick);
+
+        FlowStep swipe = new FlowStep();
+        swipe.action = FlowStep.ACTION_SWIPE;
+        swipe.name = "滑动";
+        swipe.setParam("startX", "50");
+        swipe.setParam("startY", "80");
+        swipe.setParam("endX", "50");
+        swipe.setParam("endY", "20");
+        swipe.setParam("duration", "450");
+        flow.steps.add(swipe);
+
+        FlowStep key = new FlowStep();
+        key.action = FlowStep.ACTION_KEY;
+        key.name = "Home";
+        key.setParam("key", "Home");
+        flow.steps.add(key);
+
+        FlowStep comment = new FlowStep();
+        comment.action = FlowStep.ACTION_COMMENT;
+        comment.name = "说明";
+        comment.setParam("text", "这一段仅做说明");
+        flow.steps.add(comment);
+
+        PageObjectExporter.Bundle bundle =
+                PageObjectExporter.export(flow, ".MainActivity");
+        String code = bundle.pageCode;
+        assertTrue(code.contains("self._tap_fallback(x_ratio=0.720000, y_ratio=0.330000)"));
+        assertTrue(code.contains("mobile: longClickGesture"));
+        assertTrue(code.contains("\"duration\": 900"));
+        assertTrue(code.contains("mobile: doubleClickGesture"));
+        assertTrue(code.contains("self.driver.swipe("));
+        assertTrue(code.contains("self.driver.press_keycode(3)"));
+        assertTrue(bundle.testCode.contains("# 说明：这一段仅做说明"));
     }
 
     @Test

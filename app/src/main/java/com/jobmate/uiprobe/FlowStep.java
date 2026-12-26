@@ -1,13 +1,15 @@
 package com.jobmate.uiprobe;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 流程中的一步。纯逻辑模型，不依赖 Android，可单元测试。
  *
- * 定位优先级：resource-id → Accessibility ID（content-desc）→ 文本类兜底；
- * XPath 只在代码导出时作为最后一级兜底，不抢原生定位。
+ * 定位优先级：resource-id → Accessibility ID（content-desc）→ XPath → 文本类兜底；
+ * XPath 由 Page Object 导出生成，排在文本之前；回放端没有 XPath 能力，文本仍是最后的运行时候选。
  * 识别不到组件的点击记为坐标步（needsLocator=true），界面标「需补定位」。
  * 密码输入不记明文，inputText 存变量占位 {@link #PASSWORD_PLACEHOLDER}。
  */
@@ -23,6 +25,57 @@ final class FlowStep {
     static final String ACTION_ASSERT = "assert";
     static final String ACTION_SCREENSHOT = "screenshot";
     static final String ACTION_IME_ENTER = "ime_enter";
+    static final String ACTION_CLICK_COORD = "click_coord";
+    static final String ACTION_DOUBLE_CLICK = "double_click";
+    static final String ACTION_CLEAR_INPUT = "clear_input";
+    static final String ACTION_HIDE_KEYBOARD = "hide_keyboard";
+    static final String ACTION_SWIPE_FIND = "swipe_find";
+    static final String ACTION_DRAG = "drag";
+    static final String ACTION_PINCH = "pinch";
+    static final String ACTION_SCROLL_TO = "scroll_to";
+    static final String ACTION_KEY = "key";
+    static final String ACTION_CLOSE_APP = "close_app";
+    static final String ACTION_RESTART_APP = "restart_app";
+    static final String ACTION_CLEAR_APP_DATA = "clear_app_data";
+    static final String ACTION_INSTALL_APP = "install_app";
+    static final String ACTION_UNINSTALL_APP = "uninstall_app";
+    static final String ACTION_WAIT_APPEAR = "wait_appear";
+    static final String ACTION_WAIT_DISAPPEAR = "wait_disappear";
+    static final String ACTION_WAIT_CLICKABLE = "wait_clickable";
+    static final String ACTION_ASSERT_TEXT_CONTAINS = "assert_text_contains";
+    static final String ACTION_ASSERT_TEXT_EQUALS = "assert_text_equals";
+    static final String ACTION_ASSERT_EXISTS = "assert_exists";
+    static final String ACTION_ASSERT_VISIBLE = "assert_visible";
+    static final String ACTION_ASSERT_ATTRIBUTE = "assert_attribute";
+    static final String ACTION_ASSERT_TOAST = "assert_toast";
+    static final String ACTION_ASSERT_ACTIVITY = "assert_activity";
+    static final String ACTION_ASSERT_SCREENSHOT = "assert_screenshot";
+    static final String ACTION_GET_TEXT = "get_text";
+    static final String ACTION_GET_ATTRIBUTE = "get_attribute";
+    static final String ACTION_GET_COORD = "get_coord";
+    static final String ACTION_SET_VAR = "set_var";
+    static final String ACTION_CLOSE_DIALOG = "close_dialog";
+    static final String ACTION_PERMISSION = "permission";
+    static final String ACTION_NOTIFICATION = "notification";
+    static final String ACTION_SWITCH_CONTEXT = "switch_context";
+    static final String ACTION_SWITCH_WINDOW = "switch_window";
+    static final String ACTION_ROTATE = "rotate";
+    static final String ACTION_NETWORK = "network";
+    static final String ACTION_MOCK_LOCATION = "mock_location";
+    static final String ACTION_PICK_IMAGE = "pick_image";
+    static final String ACTION_UPLOAD_FILE = "upload_file";
+    static final String ACTION_TAKE_PHOTO = "take_photo";
+    static final String ACTION_SAVE_SCREENSHOT = "save_screenshot";
+    static final String ACTION_RECORD_SCREEN = "record_screen";
+    static final String ACTION_SCRIPT = "script";
+    static final String ACTION_IF = "if";
+    static final String ACTION_LOOP = "loop";
+    static final String ACTION_FOREACH = "foreach";
+    static final String ACTION_SUBFLOW = "subflow";
+    static final String ACTION_FAILURE_POLICY = "failure_policy";
+    static final String ACTION_AUTO_SCREENSHOT = "auto_screenshot";
+    static final String ACTION_SAVE_PAGE_SOURCE = "save_page_source";
+    static final String ACTION_COMMENT = "comment";
 
     static final String LOC_TEXT = "text";
     static final String LOC_TEXT_STARTS = "text_starts_with";
@@ -96,6 +149,8 @@ final class FlowStep {
     /** 输入内容；密码步为变量占位，永不存明文。滑动步存方向与距离说明。 */
     String inputText = "";
     String note = "";
+    /** 扩展动作参数：键值都是字符串，随流程 JSON 持久化。 */
+    LinkedHashMap<String, String> params = new LinkedHashMap<>();
     boolean enabled = true;
     boolean needsLocator;
     long createdAt;
@@ -135,10 +190,36 @@ final class FlowStep {
         s.bottom = bottom;
         s.inputText = inputText;
         s.note = note;
+        s.params = new LinkedHashMap<>(params);
         s.enabled = enabled;
         s.needsLocator = needsLocator;
         s.createdAt = createdAt;
         return s;
+    }
+
+    String param(String key) {
+        String value = params.get(key);
+        return value == null ? "" : value;
+    }
+
+    void setParam(String key, String value) {
+        if (key == null || key.isEmpty()) {
+            return;
+        }
+        if (value == null || value.isEmpty()) {
+            params.remove(key);
+        } else {
+            params.put(key, value);
+        }
+    }
+
+    boolean flag(String key) {
+        String value = param(key).trim().toLowerCase(java.util.Locale.ROOT);
+        return "1".equals(value) || "true".equals(value) || "yes".equals(value);
+    }
+
+    void setFlag(String key, boolean value) {
+        setParam(key, value ? "1" : "0");
     }
 
     String boundsText() {
@@ -152,6 +233,26 @@ final class FlowStep {
     static boolean isLocatorUsable(String mode, String value) {
         return mode != null && !mode.isEmpty() && !LOC_NONE.equals(mode)
                 && value != null && !value.isEmpty();
+    }
+
+    /** 把输入的一句话定位转成候选：含 :id/ 或用 id= 前缀时按资源 ID，否则按文本。 */
+    static Candidate locatorFromText(String raw) {
+        String value = raw == null ? "" : raw.trim();
+        if (value.startsWith("id=")) {
+            value = value.substring(3).trim();
+            return value.isEmpty() ? new Candidate(LOC_NONE, "")
+                    : new Candidate(LOC_RESOURCE_ID, value);
+        }
+        if (value.startsWith("resource-id=")) {
+            value = value.substring("resource-id=".length()).trim();
+            return value.isEmpty() ? new Candidate(LOC_NONE, "")
+                    : new Candidate(LOC_RESOURCE_ID, value);
+        }
+        if (value.contains(":id/")) {
+            return new Candidate(LOC_RESOURCE_ID, value);
+        }
+        return value.isEmpty() ? new Candidate(LOC_NONE, "")
+                : new Candidate(LOC_TEXT, value);
     }
 
     /** 添加候选并去重；primary 仍保留用于旧界面/JSON 兼容。 */
@@ -206,9 +307,9 @@ final class FlowStep {
         }
         if (LOC_TEXT.equals(mode) || LOC_TEXT_STARTS.equals(mode)
                 || LOC_TEXT_CONTAINS.equals(mode)) {
-            return 2;
+            return 3;
         }
-        return 3;
+        return 2;
     }
 
     private static void addUnique(List<Candidate> result, String mode, String value) {
@@ -278,7 +379,7 @@ final class FlowStep {
             case ACTION_IME_ENTER:
                 return "回车";
             default:
-                return action == null ? "" : action;
+                return ActionCatalog.label(action);
         }
     }
 

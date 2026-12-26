@@ -8,6 +8,8 @@ import android.content.pm.ResolveInfo;
 import android.graphics.Bitmap;
 import android.graphics.Rect;
 import android.hardware.HardwareBuffer;
+import android.media.AudioManager;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
@@ -405,6 +407,104 @@ public final class UiProbeService extends AccessibilityService {
             }
 
             @Override
+            public boolean launchActivity(String packageName, String activity) {
+                if (activity == null || activity.trim().isEmpty()) {
+                    return launchPackage(packageName);
+                }
+                String cls = activity.trim();
+                if (cls.startsWith(".")) {
+                    cls = packageName + cls;
+                }
+                Intent intent = new Intent();
+                intent.setClassName(packageName, cls);
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                try {
+                    startActivity(intent);
+                    return true;
+                } catch (RuntimeException e) {
+                    return false;
+                }
+            }
+
+            @Override
+            public boolean performGlobal(int action) {
+                return UiProbeService.this.performGlobalAction(action);
+            }
+
+            @Override
+            public void hideKeyboard() {
+                List<AccessibilityWindowInfo> windows = getWindows();
+                if (windows == null) {
+                    return;
+                }
+                for (AccessibilityWindowInfo window : windows) {
+                    if (window != null
+                            && window.getType() == AccessibilityWindowInfo.TYPE_INPUT_METHOD) {
+                        performGlobalAction(GLOBAL_ACTION_BACK);
+                        return;
+                    }
+                }
+            }
+
+            @Override
+            public boolean volumeKey(boolean up) {
+                AudioManager audio = (AudioManager) getSystemService(AUDIO_SERVICE);
+                if (audio == null) {
+                    return false;
+                }
+                try {
+                    audio.adjustStreamVolume(AudioManager.STREAM_MUSIC,
+                            up ? AudioManager.ADJUST_RAISE : AudioManager.ADJUST_LOWER,
+                            AudioManager.FLAG_SHOW_UI);
+                    return true;
+                } catch (RuntimeException e) {
+                    return false;
+                }
+            }
+
+            @Override
+            public boolean uninstallPackage(String packageName) {
+                try {
+                    Intent intent = new Intent(Intent.ACTION_DELETE,
+                            Uri.parse("package:" + packageName));
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(intent);
+                    return true;
+                } catch (RuntimeException e) {
+                    return false;
+                }
+            }
+
+            @Override
+            public String currentWindowClass() {
+                AccessibilityNodeInfo root = getRootInActiveWindow();
+                if (root == null) {
+                    return "";
+                }
+                CharSequence pkg = root.getPackageName();
+                CharSequence cls = root.getClassName();
+                return (pkg == null ? "" : pkg.toString()) + "/"
+                        + (cls == null ? "" : cls.toString());
+            }
+
+            @Override
+            public List<FlowStep> resolveSubflow(String flowId) {
+                for (Flow flow : FlowStore.loadFlows(UiProbeService.this)) {
+                    if (!flow.id.equals(flowId)) {
+                        continue;
+                    }
+                    List<FlowStep> steps = new ArrayList<>();
+                    for (FlowStep step : flow.steps) {
+                        if (step.enabled) {
+                            steps.add(step.copy());
+                        }
+                    }
+                    return steps;
+                }
+                return null;
+            }
+
+            @Override
             public void onProgress(int index, int total, FlowStep step, String status) {
                 if (overlay != null) {
                     overlay.setReplayState(index, total,
@@ -436,9 +536,6 @@ public final class UiProbeService extends AccessibilityService {
             @Override
             public void onFinished(String replayTitle, List<String> lines, boolean allOk) {
                 FlowStore.saveReplayRecord(UiProbeService.this, replayTitle, lines);
-                if (overlay != null) {
-                    overlay.clearReplayState();
-                }
                 String summary = allOk
                         ? "回放完成，全部 " + lines.size() + " 步成功"
                         : "回放结束，有步骤未成功，详情见流程页";
@@ -446,7 +543,7 @@ public final class UiProbeService extends AccessibilityService {
                         "回放「" + replayTitle + "」" + summary);
                 Feedback.toastLong(UiProbeService.this, summary);
                 if (overlay != null) {
-                    overlay.showNotice(summary);
+                    overlay.finishReplay();
                 }
                 if (replayScheduleTaskId != null) {
                     ScheduleTask marker = new ScheduleTask();

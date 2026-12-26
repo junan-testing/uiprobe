@@ -134,20 +134,53 @@ final class PageObjectExporter {
             }
             firstEnabled = false;
 
+            if (exportExtendedAction(flow, step, number, action, locators, methods,
+                    testLines, warnings, className, slug)) {
+                continue;
+            }
+
             if (FlowStep.ACTION_SCROLL.equals(action)
                     || FlowStep.ACTION_SWIPE.equals(action)) {
                 if (ReplayLogic.isZeroDistanceNote(step.inputText)) {
                     testLines.add("    # 第 " + number + " 步 0px 滚动伪影，已跳过");
                     continue;
                 }
-                String direction = swipeDirection(step.inputText);
-                    String method = "swipe_" + number;
-                    methods.add("    @allure.step(" + LocatorPython.pythonString(
-                            stepTitle(step)) + ")\n"
+                String method = "swipe_" + number;
+                StringBuilder body = new StringBuilder();
+                if (!step.param("startX").isEmpty() && !step.param("endX").isEmpty()) {
+                    body.append("        size = self.driver.get_window_size()\n")
+                            .append("        self.driver.swipe(\n")
+                            .append("            int(size[\"width\"] * ")
+                            .append(String.format(Locale.US, "%.4f",
+                                    numberParam(step, "startX", 50d) / 100d))
+                            .append("),\n")
+                            .append("            int(size[\"height\"] * ")
+                            .append(String.format(Locale.US, "%.4f",
+                                    numberParam(step, "startY", 50d) / 100d))
+                            .append("),\n")
+                            .append("            int(size[\"width\"] * ")
+                            .append(String.format(Locale.US, "%.4f",
+                                    numberParam(step, "endX", 50d) / 100d))
+                            .append("),\n")
+                            .append("            int(size[\"height\"] * ")
+                            .append(String.format(Locale.US, "%.4f",
+                                    numberParam(step, "endY", 50d) / 100d))
+                            .append("),\n")
+                            .append("            int(")
+                            .append((int) numberParam(step, "duration", 300d))
+                            .append("),\n")
+                            .append("        )\n");
+                } else {
+                    String direction = swipeDirection(step.inputText);
+                    body.append("        self.swipe(")
+                            .append(LocatorPython.pythonString(direction))
+                            .append(", percent=0.5)\n");
+                }
+                body.append("        return self");
+                methods.add("    @allure.step(" + LocatorPython.pythonString(
+                        stepTitle(step)) + ")\n"
                         + "    def " + method + "(self) -> \"" + className + "\":\n"
-                        + "        self.swipe(" + LocatorPython.pythonString(direction)
-                        + ", percent=0.5)\n"
-                        + "        return self");
+                        + body);
                 testLines.add("    page." + method + "()");
                 continue;
             }
@@ -213,22 +246,27 @@ final class PageObjectExporter {
 
             ArrayList<String> candidateConsts = new ArrayList<>();
             ArrayList<String> xpathConsts = new ArrayList<>();
+            ArrayList<String> textConsts = new ArrayList<>();
             for (int j = 0; j < candidates.size(); j++) {
                 FlowStep.Candidate candidate = candidates.get(j);
                 String name = "LOC_" + number + "_" + (j + 1);
                 locators.add("    " + name + " = "
                         + locatorExpression(candidate.mode, candidate.value,
                         flow.targetPackage));
-                candidateConsts.add(name);
                 if (isTextMode(candidate.mode)) {
+                    textConsts.add(name);
                     String xpathName = name + "_XPATH";
                     locators.add("    " + xpathName + " = "
                             + xpathLocatorExpression(candidate.mode, candidate.value));
                     xpathConsts.add(xpathName);
+                } else {
+                    candidateConsts.add(name);
                 }
             }
-            // 最后防线：所有 UiSelector / accessibility id / id 均失败后才尝试 XPath。
+            // 文本定位继续降级：XPath 排在文本 UiSelector 之前，
+            // 资源 ID / 无障碍描述失败后先走 XPath，最后才按文本查。
             candidateConsts.addAll(xpathConsts);
+            candidateConsts.addAll(textConsts);
             String anchorConst = null;
             if (step.hasAnchor()) {
                 anchorConst = "ANCHOR_" + number;
@@ -408,6 +446,309 @@ final class PageObjectExporter {
                 + "框架 run.py device 默认只收集 test_session.py。\n";
         return new Bundle(slug, className, pageFileName, testFileName,
                 page.toString(), test.toString(), config, guide, warnings);
+    }
+
+    /**
+     * 新增动作的导出：能映射到 Appium 的生成方法，需要系统权限或框架未提供的能力
+     * 输出待补全警告与注释，不再误走普通点击分支。
+     */
+    private static boolean exportExtendedAction(Flow flow, FlowStep step, int number,
+                                                String action, ArrayList<String> locators,
+                                                ArrayList<String> methods,
+                                                ArrayList<String> testLines,
+                                                ArrayList<String> warnings,
+                                                String className, String slug) {
+        String method = "step_" + number;
+        String loc = singleLocatorConst(step, number, locators, flow.targetPackage, "A");
+        String loc2 = null;
+        if (FlowStep.ACTION_DRAG.equals(action)) {
+            FlowStep second = new FlowStep();
+            second.locatorMode = step.param("locator2Mode");
+            second.locatorValue = step.param("locator2Value");
+            if (!FlowStep.isLocatorUsable(second.locatorMode, second.locatorValue)) {
+                FlowStep.Candidate candidate = FlowStep.locatorFromText(step.param("locator2"));
+                second.locatorMode = candidate.mode;
+                second.locatorValue = candidate.value;
+            }
+            loc2 = singleLocatorConst(second, number, locators, flow.targetPackage, "B");
+        }
+        if (FlowStep.ACTION_COMMENT.equals(action)) {
+            String text = step.param("text").replace("\n", " ").trim();
+            testLines.add("    # 说明：" + (text.isEmpty() ? step.name : text));
+            return true;
+        }
+        if (FlowStep.ACTION_LONG_CLICK.equals(action)) {
+            if (loc == null) {
+                missingLocator(warnings, testLines, number, step);
+                return true;
+            }
+            int duration = Math.max(100, (int) numberParam(step, "duration", 600d));
+            methods.add("    @allure.step(" + LocatorPython.pythonString(stepTitle(step)) + ")\n"
+                    + "    def " + method + "(self) -> \"" + className + "\":\n"
+                    + "        element = self.wait_visible(self." + loc + ", timeout=1.0)\n"
+                    + "        self.driver.execute_script("
+                    + LocatorPython.pythonString("mobile: longClickGesture")
+                    + ", {\"elementId\": element.id, \"duration\": "
+                    + duration + "})\n"
+                    + "        return self");
+            testLines.add("    page." + method + "()");
+            return true;
+        }
+        if (FlowStep.ACTION_CLICK_COORD.equals(action)) {
+            double xRatio = coordinateRatio(step, true);
+            double yRatio = coordinateRatio(step, false);
+            methods.add("    @allure.step(" + LocatorPython.pythonString(stepTitle(step)) + ")\n"
+                    + "    def " + method + "(self) -> \"" + className + "\":\n"
+                    + "        self._tap_fallback(x_ratio="
+                    + String.format(Locale.US, "%.6f", xRatio)
+                    + ", y_ratio=" + String.format(Locale.US, "%.6f", yRatio) + ")\n"
+                    + "        return self");
+            testLines.add("    page." + method + "()");
+            return true;
+        }
+        if (FlowStep.ACTION_DOUBLE_CLICK.equals(action)) {
+            if (loc == null) {
+                missingLocator(warnings, testLines, number, step);
+                return true;
+            }
+            methods.add("    @allure.step(" + LocatorPython.pythonString(stepTitle(step)) + ")\n"
+                    + "    def " + method + "(self) -> \"" + className + "\":\n"
+                    + "        element = self.wait_visible(self." + loc + ", timeout=1.0)\n"
+                    + "        self.driver.execute_script("
+                    + LocatorPython.pythonString("mobile: doubleClickGesture")
+                    + ", {\"elementId\": element.id})\n"
+                    + "        return self");
+            testLines.add("    page." + method + "()");
+            return true;
+        }
+        if (FlowStep.ACTION_CLEAR_INPUT.equals(action)) {
+            if (loc == null) {
+                missingLocator(warnings, testLines, number, step);
+                return true;
+            }
+            methods.add("    @allure.step(" + LocatorPython.pythonString(stepTitle(step)) + ")\n"
+                    + "    def " + method + "(self) -> \"" + className + "\":\n"
+                    + "        self.wait_visible(self." + loc + ", timeout=1.0).clear()\n"
+                    + "        return self");
+            testLines.add("    page." + method + "()");
+            return true;
+        }
+        if (FlowStep.ACTION_HIDE_KEYBOARD.equals(action)) {
+            methods.add("    @allure.step(\"收起键盘\")\n"
+                    + "    def " + method + "(self) -> \"" + className + "\":\n"
+                    + "        try:\n"
+                    + "            self.driver.hide_keyboard()\n"
+                    + "        except Exception:\n"
+                    + "            pass\n"
+                    + "        return self");
+            testLines.add("    page." + method + "()");
+            return true;
+        }
+        if (FlowStep.ACTION_SWIPE_FIND.equals(action)
+                || FlowStep.ACTION_SCROLL_TO.equals(action)) {
+            if (loc == null) {
+                missingLocator(warnings, testLines, number, step);
+                return true;
+            }
+            int max = FlowStep.ACTION_SWIPE_FIND.equals(action)
+                    ? Math.max(1, intParam(step, "maxCount", 5)) : 10;
+            String direction = step.param("direction").isEmpty()
+                    ? "向上" : step.param("direction");
+            methods.add("    @allure.step(" + LocatorPython.pythonString(stepTitle(step)) + ")\n"
+                    + "    def " + method + "(self) -> \"" + className + "\":\n"
+                    + "        for _ in range(" + max + "):\n"
+                    + "            if self._any_visible(self." + loc + "):\n"
+                    + "                return self\n"
+                    + "            self.swipe(" + LocatorPython.pythonString(direction)
+                    + ", percent=0.6)\n"
+                    + "        raise AssertionError(\"未找到目标元素\")\n"
+                    + "        return self");
+            testLines.add("    page." + method + "()");
+            return true;
+        }
+        if (FlowStep.ACTION_DRAG.equals(action)) {
+            if (loc == null || loc2 == null) {
+                missingLocator(warnings, testLines, number, step);
+                return true;
+            }
+            methods.add("    @allure.step(" + LocatorPython.pythonString(stepTitle(step)) + ")\n"
+                    + "    def " + method + "(self) -> \"" + className + "\":\n"
+                    + "        start = self.wait_visible(self." + loc + ", timeout=1.0)\n"
+                    + "        end = self.wait_visible(self." + loc2 + ", timeout=1.0)\n"
+                    + "        box = end.rect\n"
+                    + "        self.driver.execute_script("
+                    + LocatorPython.pythonString("mobile: dragGesture")
+                    + ", {\"elementId\": start.id,\n"
+                    + "            \"endX\": int(box[\"x\"] + box[\"width\"] / 2),\n"
+                    + "            \"endY\": int(box[\"y\"] + box[\"height\"] / 2),\n"
+                    + "            \"speed\": 2500})\n"
+                    + "        return self");
+            testLines.add("    page." + method + "()");
+            return true;
+        }
+        if (FlowStep.ACTION_PINCH.equals(action)) {
+            double cx = FlowStep.ACTION_PINCH.equals(action)
+                    ? numberParam(step, "centerX", 50d) / 100d : 0.5d;
+            double cy = numberParam(step, "centerY", 50d) / 100d;
+            double scale = Math.abs(numberParam(step, "scale", 2d));
+            double percent = Math.max(0.1d, Math.min(0.9d, Math.abs(scale - 1d) / 2d));
+            methods.add("    @allure.step(" + LocatorPython.pythonString(stepTitle(step)) + ")\n"
+                    + "    def " + method + "(self) -> \"" + className + "\":\n"
+                    + "        size = self.driver.get_window_size()\n"
+                    + "        left = int(size[\"width\"] * "
+                    + String.format(Locale.US, "%.4f", Math.max(0d, cx - 0.2d)) + ")\n"
+                    + "        top = int(size[\"height\"] * "
+                    + String.format(Locale.US, "%.4f", Math.max(0d, cy - 0.2d)) + ")\n"
+                    + "        self.driver.execute_script("
+                    + LocatorPython.pythonString(scale >= 1d
+                    ? "mobile: pinchOpenGesture" : "mobile: pinchCloseGesture")
+                    + ", {\"left\": left, \"top\": top,\n"
+                    + "            \"width\": int(size[\"width\"] * 0.4),\n"
+                    + "            \"height\": int(size[\"height\"] * 0.4),\n"
+                    + "            \"percent\": " + String.format(Locale.US, "%.3f", percent)
+                    + "})\n"
+                    + "        return self");
+            testLines.add("    page." + method + "()");
+            return true;
+        }
+        if (FlowStep.ACTION_KEY.equals(action)) {
+            int keyCode = keyCode(step.param("key"));
+            if (keyCode <= 0) {
+                warnings.add("第 " + number + " 步「" + displayName(step)
+                        + "」物理按键未生成");
+                testLines.add("    # 第 " + number + " 步物理按键需手工补充");
+            } else {
+                methods.add("    @allure.step(" + LocatorPython.pythonString(stepTitle(step)) + ")\n"
+                        + "    def " + method + "(self) -> \"" + className + "\":\n"
+                        + "        self.driver.press_keycode(" + keyCode + ")\n"
+                        + "        return self");
+                testLines.add("    page." + method + "()");
+            }
+            return true;
+        }
+        if (FlowStep.ACTION_CLOSE_APP.equals(action)
+                || FlowStep.ACTION_CLEAR_APP_DATA.equals(action)
+                || FlowStep.ACTION_INSTALL_APP.equals(action)
+                || FlowStep.ACTION_UNINSTALL_APP.equals(action)
+                || FlowStep.ACTION_RESTART_APP.equals(action)
+                || FlowStep.ACTION_WAIT_APPEAR.equals(action)
+                || FlowStep.ACTION_WAIT_DISAPPEAR.equals(action)
+                || FlowStep.ACTION_WAIT_CLICKABLE.equals(action)
+                || FlowStep.ACTION_ASSERT_TEXT_CONTAINS.equals(action)
+                || FlowStep.ACTION_ASSERT_TEXT_EQUALS.equals(action)
+                || FlowStep.ACTION_ASSERT_EXISTS.equals(action)
+                || FlowStep.ACTION_ASSERT_VISIBLE.equals(action)
+                || FlowStep.ACTION_ASSERT_ATTRIBUTE.equals(action)
+                || FlowStep.ACTION_ASSERT_TOAST.equals(action)
+                || FlowStep.ACTION_ASSERT_ACTIVITY.equals(action)
+                || FlowStep.ACTION_ASSERT_SCREENSHOT.equals(action)
+                || FlowStep.ACTION_GET_TEXT.equals(action)
+                || FlowStep.ACTION_GET_ATTRIBUTE.equals(action)
+                || FlowStep.ACTION_GET_COORD.equals(action)
+                || FlowStep.ACTION_SET_VAR.equals(action)
+                || FlowStep.ACTION_CLOSE_DIALOG.equals(action)
+                || FlowStep.ACTION_PERMISSION.equals(action)
+                || FlowStep.ACTION_NOTIFICATION.equals(action)
+                || FlowStep.ACTION_SWITCH_CONTEXT.equals(action)
+                || FlowStep.ACTION_SWITCH_WINDOW.equals(action)
+                || FlowStep.ACTION_ROTATE.equals(action)
+                || FlowStep.ACTION_NETWORK.equals(action)
+                || FlowStep.ACTION_MOCK_LOCATION.equals(action)
+                || FlowStep.ACTION_PICK_IMAGE.equals(action)
+                || FlowStep.ACTION_UPLOAD_FILE.equals(action)
+                || FlowStep.ACTION_TAKE_PHOTO.equals(action)
+                || FlowStep.ACTION_SAVE_SCREENSHOT.equals(action)
+                || FlowStep.ACTION_RECORD_SCREEN.equals(action)
+                || FlowStep.ACTION_SCRIPT.equals(action)
+                || FlowStep.ACTION_IF.equals(action)
+                || FlowStep.ACTION_LOOP.equals(action)
+                || FlowStep.ACTION_FOREACH.equals(action)
+                || FlowStep.ACTION_SUBFLOW.equals(action)
+                || FlowStep.ACTION_FAILURE_POLICY.equals(action)
+                || FlowStep.ACTION_AUTO_SCREENSHOT.equals(action)
+                || FlowStep.ACTION_SAVE_PAGE_SOURCE.equals(action)) {
+            warnings.add("第 " + number + " 步「" + displayName(step)
+                    + "」" + FlowStep.actionLabel(action)
+                    + " 未自动生成：需要框架扩展或人工补全");
+            testLines.add("    # 第 " + number + " 步 " + FlowStep.actionLabel(action)
+                    + " 待补全");
+            return true;
+        }
+        return false;
+    }
+
+    private static void missingLocator(ArrayList<String> warnings,
+                                       ArrayList<String> testLines,
+                                       int number, FlowStep step) {
+        warnings.add("第 " + number + " 步「" + displayName(step) + "」缺少稳定定位");
+        testLines.add("    # 第 " + number + " 步缺少稳定定位，待补全");
+    }
+
+    private static String singleLocatorConst(FlowStep step, int number,
+                                             ArrayList<String> locators,
+                                             String targetPackage, String suffix) {
+        String mode = "";
+        String value = "";
+        for (FlowStep.Candidate candidate : step.effectiveCandidates()) {
+            if (candidate.usable()) {
+                mode = candidate.mode;
+                value = candidate.value;
+                break;
+            }
+        }
+        if (mode.isEmpty()) {
+            String[] locator = locatorOf(step, targetPackage);
+            if (locator != null) {
+                mode = locator[0];
+                value = locator[1];
+            }
+        }
+        if (!FlowStep.isLocatorUsable(mode, value)) {
+            return null;
+        }
+        String name = "LOCX_" + number + "_" + suffix;
+        locators.add("    " + name + " = "
+                + locatorExpression(mode, value, targetPackage));
+        return name;
+    }
+
+    private static double coordinateRatio(FlowStep step, boolean x) {
+        if (step.hasCoordinateFallback()) {
+            return x ? step.coordinateXRatio : step.coordinateYRatio;
+        }
+        double value = numberParam(step, x ? "x" : "y", 50d);
+        return value / 100d;
+    }
+
+    private static double numberParam(FlowStep step, String key, double fallback) {
+        try {
+            return Double.parseDouble(step.param(key).trim());
+        } catch (RuntimeException e) {
+            return fallback;
+        }
+    }
+
+    private static int intParam(FlowStep step, String key, int fallback) {
+        return (int) numberParam(step, key, fallback);
+    }
+
+    private static int keyCode(String key) {
+        if ("Home".equalsIgnoreCase(key)) {
+            return 3;
+        }
+        if ("最近任务".equals(key)) {
+            return 187;
+        }
+        if ("音量+".equals(key)) {
+            return 24;
+        }
+        if ("音量-".equals(key)) {
+            return 25;
+        }
+        if ("电源".equals(key)) {
+            return 26;
+        }
+        return -1;
     }
 
     /** flow-1225-1916 / 登录流程 → 可用于 Python 文件名的唯一小写后缀。 */

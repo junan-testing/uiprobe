@@ -3,6 +3,9 @@ package com.jobmate.uiprobe;
 import android.content.Intent;
 import android.content.ClipData;
 import android.content.res.ColorStateList;
+import android.app.Dialog;
+import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
@@ -17,7 +20,10 @@ import android.view.DragEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
 import android.util.DisplayMetrics;
+import android.view.Window;
+import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
@@ -55,6 +61,14 @@ final class FlowPage {
     }
 
     void rebuildFlowView() {
+        rebuildFlowView(-1);
+    }
+
+    /**
+     * 重建页面；restoreScrollY > 0 时在首帧布局完成后恢复旧 ScrollView 的滚动位置，
+     * 拖拽排序后列表保持当前视野，不会跳回顶部。
+     */
+    void rebuildFlowView(int restoreScrollY) {
         a.flows.clear();
         a.flows.addAll(FlowStore.loadFlows(a));
         folders.clear();
@@ -98,10 +112,72 @@ final class FlowPage {
         a.contentFrame.addView(a.flowView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         a.updateBottomBar();
+        restoreScroll(a.flowView, restoreScrollY);
+    }
+
+    /** 新 ScrollView 首帧布局后再滚动，避免 scrollTo 被 0 高度内容截断。 */
+    void restoreScroll(View view, int scrollY) {
+        if (scrollY <= 0 || !(view instanceof ScrollView)) {
+            return;
+        }
+        ScrollView scroll = (ScrollView) view;
+        scroll.getViewTreeObserver().addOnGlobalLayoutListener(
+                new ViewTreeObserver.OnGlobalLayoutListener() {
+                    @Override
+                    public void onGlobalLayout() {
+                        scroll.getViewTreeObserver().removeOnGlobalLayoutListener(this);
+                        scroll.scrollTo(0, scrollY);
+                    }
+                });
     }
 
     void saveFlows() {
         FlowStore.saveFlows(a, a.flows);
+    }
+
+    /** 当前流程名称集合，用于新建、复制、重命名时的同名校验。 */
+    ArrayList<String> flowNames() {
+        ArrayList<String> names = new ArrayList<>();
+        for (Flow flow : a.flows) {
+            names.add(flow.name);
+        }
+        return names;
+    }
+
+    /** 当前文件夹名称集合，用于新建、重命名时的同名校验。 */
+    ArrayList<String> folderNames() {
+        ArrayList<String> names = new ArrayList<>();
+        for (FlowFolder folder : folders) {
+            names.add(folder.name);
+        }
+        return names;
+    }
+
+    /** 流程重命名：空名、同名都会被拦下；成功后保存并刷新当前页面。 */
+    void renameFlow(Flow flow, String raw) {
+        String name = NameLogic.normalize(raw);
+        if (name.isEmpty()) {
+            a.ui.toast("流程名不能为空");
+            return;
+        }
+        if (name.equals(flow.name)) {
+            return;
+        }
+        ArrayList<String> others = new ArrayList<>();
+        for (Flow item : a.flows) {
+            if (item != flow) {
+                others.add(item.name);
+            }
+        }
+        if (NameLogic.contains(others, name)) {
+            a.ui.toast("已存在同名流程「" + name + "」，换一个名称");
+            return;
+        }
+        flow.name = name;
+        flow.touch();
+        saveFlows();
+        a.ui.toast("已重命名为「" + name + "」");
+        rebuildFlowView();
     }
 
     /** 找回重建后的当前流程对象，避免回调继续使用已过期的旧 Flow。 */
@@ -121,12 +197,21 @@ final class FlowPage {
         if (a.contentFrame == null) {
             return;
         }
+        int restoreScrollY = flowRoot instanceof ScrollView
+                ? ((ScrollView) flowRoot).getScrollY() : -1;
         a.contentFrame.post(() -> {
             if (a.isFinishing() || a.isDestroyed()) {
                 return;
             }
-            rebuildFlowView();
+            rebuildFlowView(restoreScrollY);
         });
+    }
+
+    /** 编辑/新增步骤后重建，保持当前列表滚动位置，焦点不跳回顶部。 */
+    void rebuildFlowViewKeepingScroll() {
+        int restoreScrollY = flowRoot instanceof ScrollView
+                ? ((ScrollView) flowRoot).getScrollY() : -1;
+        rebuildFlowView(restoreScrollY);
     }
 
     ScrollView scrollPage(LinearLayout content) {
@@ -514,10 +599,16 @@ final class FlowPage {
     }
 
     void createFolder() {
-        a.promptText("新建文件夹", "文件夹名", value -> {
-            String name = value == null ? "" : value.trim();
+        String initial = NameLogic.defaultName("文件夹", folderNames(),
+                System.currentTimeMillis());
+        a.promptText("新建文件夹", initial, value -> {
+            String name = NameLogic.normalize(value);
             if (name.isEmpty()) {
                 a.ui.toast("文件夹名不能为空");
+                return;
+            }
+            if (NameLogic.contains(folderNames(), name)) {
+                a.ui.toast("已存在同名文件夹「" + name + "」，换一个名称");
                 return;
             }
             FlowFolder folder = new FlowFolder();
@@ -543,9 +634,18 @@ final class FlowPage {
                 openFolderExport(folder);
             } else if (which == 2) {
                 a.promptText("重命名文件夹", folder.name, value -> {
-                    String name = value == null ? "" : value.trim();
+                    String name = NameLogic.normalize(value);
                     if (name.isEmpty()) {
                         a.ui.toast("文件夹名不能为空");
+                        return;
+                    }
+                    ArrayList<String> others = folderNames();
+                    others.remove(folder.name);
+                    if (NameLogic.contains(others, name)) {
+                        a.ui.toast("已存在同名文件夹「" + name + "」，换一个名称");
+                        return;
+                    }
+                    if (name.equals(folder.name)) {
                         return;
                     }
                     folder.name = name;
@@ -617,19 +717,13 @@ final class FlowPage {
                     break;
                 case 2:
                     a.promptText("重命名流程", flow.name, value -> {
-                        if (!value.isEmpty()) {
-                            flow.name = value;
-                            flow.touch();
-                            saveFlows();
-                            a.ui.toast("已重命名为「" + value + "」");
-                            rebuildFlowView();
-                        }
+                        renameFlow(flow, value);
                     });
                     break;
                 case 3: {
                     Flow copy = flow.copy();
                     copy.id = UUID.randomUUID().toString();
-                    copy.name = flow.name + " 副本";
+                    copy.name = NameLogic.unique(flow.name + " 副本", flowNames());
                     copy.createdAt = System.currentTimeMillis();
                     copy.touch();
                     a.flows.add(0, copy);
@@ -645,7 +739,7 @@ final class FlowPage {
                     exportFlow(flow);
                     break;
                 case 6:
-                    openCodeExport(flow);
+                    exportSingleFlowZip(flow);
                     break;
                 default:
                     deleteFlow(flow);
@@ -713,13 +807,7 @@ final class FlowPage {
         title.setEllipsize(TextUtils.TruncateAt.END);
         title.setLetterSpacing(-0.015f);
         title.setOnClickListener(v -> a.promptText("重命名流程", flow.name, value -> {
-            if (value.isEmpty()) {
-                return;
-            }
-            flow.name = value;
-            flow.touch();
-            saveFlows();
-            rebuildFlowView();
+            renameFlow(flow, value);
         }));
         LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
@@ -1113,18 +1201,22 @@ final class FlowPage {
         name.setSingleLine(true);
         name.setEllipsize(TextUtils.TruncateAt.END);
         main.addView(name);
-        StringBuilder type = new StringBuilder(FlowStep.actionLabel(step.action));
-        if (!FlowStep.LOC_NONE.equals(step.locatorMode)) {
-            type.append(" · ").append(FlowStep.locatorModeLabel(step.locatorMode));
-        }
+        LinearLayout tags = a.ui.row();
+        tags.addView(stepTag(FlowStep.actionLabel(step.action),
+                actionTagColor(step.action)));
         if (step.needsLocator) {
-            type.append(" · 需补定位");
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            params.setMarginStart(a.ui.dp(6));
+            tags.addView(stepTag("需补定位", a.palette.red), params);
         }
         if (!step.enabled) {
-            type.append(" · 已禁用");
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            params.setMarginStart(a.ui.dp(6));
+            tags.addView(stepTag("已禁用", a.palette.tertiary), params);
         }
-        main.addView(a.ui.withTop(a.ui.text(type.toString(), 12, R.color.ui_secondary,
-                a.WEIGHT_REGULAR), 1));
+        main.addView(a.ui.withTop(tags, 4));
         LinearLayout.LayoutParams mainParams = new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         mainParams.setMarginStart(a.ui.dp(10));
@@ -1141,41 +1233,46 @@ final class FlowPage {
         header.addView(handle);
         card.addView(header);
 
-        StringBuilder detail = new StringBuilder();
-        if (!FlowStep.LOC_NONE.equals(step.locatorMode)) {
-            detail.append(step.locatorValue);
-            if (step.hasBounds()) {
-                detail.append(" · ").append(step.boundsText());
-            }
-        } else if (step.hasBounds()) {
-            detail.append("坐标 ").append(step.boundsText());
-        }
-        if (detail.length() > 0) {
+        String detail = stepDetailText(step);
+        if (!detail.isEmpty()) {
             View divider = new View(a);
             divider.setBackgroundColor(a.palette.separator);
             LinearLayout.LayoutParams dividerParams = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, a.ui.dp(0.5f)));
             dividerParams.topMargin = a.ui.dp(9);
             card.addView(divider, dividerParams);
-            TextView detailView = a.ui.text(detail.toString(), 12, R.color.ui_secondary,
-                    a.WEIGHT_REGULAR);
-            detailView.setTypeface(Typeface.MONOSPACE);
-            detailView.setLineSpacing(0, 1.15f);
-            card.addView(a.ui.withTop(detailView, 8));
-        }
-
-        if (!step.inputText.isEmpty()) {
-            TextView input = a.ui.text("输入：" + step.inputText, 12,
-                    R.color.ui_text, a.WEIGHT_MEDIUM);
-            input.setTextColor(a.palette.amber);
-            input.setBackground(a.ui.round(a.palette.amberSoft, 8));
-            input.setPadding(a.ui.dp(9), a.ui.dp(4), a.ui.dp(9), a.ui.dp(4));
-            input.setLineSpacing(0, 1.1f);
-            card.addView(a.ui.withTop(input, 8));
-        }
-        if (!step.note.isEmpty()) {
-            card.addView(a.ui.withTop(a.ui.text("备注：" + step.note, 13,
-                    R.color.ui_secondary, a.WEIGHT_REGULAR), 6));
+            LinearLayout detailBox = new LinearLayout(a);
+            detailBox.setOrientation(LinearLayout.VERTICAL);
+            String[] lines = detail.split("\n");
+            for (int lineIndex = 0; lineIndex < lines.length; lineIndex++) {
+                String line = lines[lineIndex];
+                int split = line.indexOf('：');
+                String label = split > 0 ? line.substring(0, split) : "内容";
+                String value = split >= 0 ? line.substring(split + 1) : line;
+                if (value.trim().isEmpty()) {
+                    continue;
+                }
+                LinearLayout row = new LinearLayout(a);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(Gravity.TOP);
+                TextView key = a.ui.text(label + "：", 12, R.color.ui_secondary,
+                        a.WEIGHT_REGULAR);
+                key.setSingleLine(true);
+                key.setMaxWidth(a.ui.dp(78));
+                TextView val = a.ui.text(value.trim(), 12.5f, R.color.ui_text,
+                        a.WEIGHT_MEDIUM);
+                val.setLineSpacing(0, 1.18f);
+                row.addView(key, new LinearLayout.LayoutParams(
+                        a.ui.dp(78), ViewGroup.LayoutParams.WRAP_CONTENT));
+                row.addView(val, new LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT);
+                rowParams.topMargin = lineIndex == 0 ? a.ui.dp(8) : a.ui.dp(5);
+                detailBox.addView(row, rowParams);
+            }
+            card.addView(detailBox);
         }
 
         card.setOnClickListener(v -> showSimpleStepEditor(flow, step, null));
@@ -1187,11 +1284,267 @@ final class FlowPage {
         return a.ui.withTop(card, 10);
     }
 
+    /** 动作类型标签：圆角实心色块，不同动作类别用不同颜色。 */
+    private TextView stepTag(String text, int color) {
+        TextView tag = a.ui.text(text, 11.5f, R.color.ui_text, a.WEIGHT_BOLD);
+        tag.setSingleLine(true);
+        tag.setEllipsize(TextUtils.TruncateAt.END);
+        tag.setGravity(Gravity.CENTER);
+        tag.setPadding(a.ui.dp(8), a.ui.dp(3), a.ui.dp(8), a.ui.dp(3));
+        tag.setMaxWidth(a.ui.dp(190));
+        tag.setTextColor(color == a.palette.amber ? a.palette.text : 0xFFFFFFFF);
+        tag.setBackground(a.ui.round(color, 8));
+        return tag;
+    }
+
+    private int actionTagColor(String action) {
+        if (action == null) {
+            return a.palette.accent;
+        }
+        if (action.startsWith("assert")) {
+            return a.palette.red;
+        }
+        if (action.startsWith("wait")) {
+            return a.palette.amber;
+        }
+        if (action.startsWith("swipe") || action.startsWith("scroll")
+                || action.equals(FlowStep.ACTION_DRAG)
+                || action.equals(FlowStep.ACTION_PINCH)
+                || action.equals(FlowStep.ACTION_BACK)
+                || action.equals(FlowStep.ACTION_KEY)
+                || action.equals(FlowStep.ACTION_IME_ENTER)
+                || action.equals(FlowStep.ACTION_HIDE_KEYBOARD)) {
+            return a.palette.green;
+        }
+        if (action.equals(FlowStep.ACTION_LAUNCH)
+                || action.equals(FlowStep.ACTION_CLOSE_APP)
+                || action.equals(FlowStep.ACTION_RESTART_APP)
+                || action.equals(FlowStep.ACTION_CLEAR_APP_DATA)
+                || action.equals(FlowStep.ACTION_INSTALL_APP)
+                || action.equals(FlowStep.ACTION_UNINSTALL_APP)
+                || action.startsWith("get_") || action.startsWith("set_")
+                || action.equals(FlowStep.ACTION_IF)
+                || action.equals(FlowStep.ACTION_LOOP)
+                || action.equals(FlowStep.ACTION_FOREACH)
+                || action.equals(FlowStep.ACTION_SUBFLOW)) {
+            return a.palette.purple;
+        }
+        return a.palette.accent;
+    }
+
+    /** 横线下只保留本动作执行真正需要的参数，不再混入 bounds 或输入值等无关内容。 */
+    private String stepDetailText(FlowStep step) {
+        ArrayList<String> lines = new ArrayList<>();
+        String action = step.action == null ? "" : step.action;
+        if (FlowStep.ACTION_CLICK_COORD.equals(action)) {
+            if (step.hasCoordinateFallback()) {
+                addDetail(lines, "X坐标",
+                        formatPercent(step.coordinateXRatio * 100f) + "%");
+                addDetail(lines, "Y坐标",
+                        formatPercent(step.coordinateYRatio * 100f) + "%");
+            } else if (!step.param("x").isEmpty() || !step.param("y").isEmpty()) {
+                addDetail(lines, "X坐标", step.param("x") + "%");
+                addDetail(lines, "Y坐标", step.param("y") + "%");
+            }
+        } else {
+            addLocatorDetails(lines, step);
+            if (FlowStep.ACTION_LONG_CLICK.equals(action)) {
+                addDetail(lines, "时长", step.param("duration").isEmpty()
+                        ? "600 毫秒" : step.param("duration") + " 毫秒");
+            } else if (FlowStep.ACTION_DOUBLE_CLICK.equals(action)) {
+                // 双指/双击只需要定位。
+            } else if (FlowStep.ACTION_INPUT.equals(action)) {
+                addDetail(lines, "输入文本", step.inputText);
+            } else if (FlowStep.ACTION_WAIT.equals(action)) {
+                addDetail(lines, "等待时间", waitSecondsText(step.inputText) + " 秒");
+            } else if (FlowStep.ACTION_SWIPE.equals(action)
+                    || FlowStep.ACTION_SCROLL.equals(action)) {
+                if (!step.param("startX").isEmpty()) {
+                    addDetail(lines, "起点",
+                            step.param("startX") + ", " + step.param("startY"));
+                    addDetail(lines, "终点",
+                            step.param("endX") + ", " + step.param("endY"));
+                    addDetail(lines, "时长", (step.param("duration").isEmpty()
+                            ? "300" : step.param("duration")) + " 毫秒");
+                } else {
+                    addDetail(lines, "手势", step.inputText);
+                }
+            } else if (FlowStep.ACTION_LAUNCH.equals(action)) {
+                String pkg = !step.inputText.isEmpty() ? step.inputText
+                        : step.param("package");
+                if (pkg.isEmpty()) {
+                    pkg = step.packageName;
+                }
+                addDetail(lines, "包名", pkg);
+                addDetail(lines, "Activity", step.param("activity"));
+            } else if (FlowStep.ACTION_SWIPE_FIND.equals(action)
+                    || FlowStep.ACTION_SCROLL_TO.equals(action)) {
+                addDetail(lines, "方向", step.param("direction"));
+                if (FlowStep.ACTION_SWIPE_FIND.equals(action)) {
+                    addDetail(lines, "次数", step.param("maxCount") + " 次");
+                }
+            } else if (FlowStep.ACTION_DRAG.equals(action)) {
+                addDetail(lines, "终点" + locatorLabel(step.param("locator2Mode")),
+                        step.param("locator2Value"));
+            } else if (FlowStep.ACTION_PINCH.equals(action)) {
+                addDetail(lines, "中心",
+                        step.param("centerX") + ", " + step.param("centerY"));
+                addDetail(lines, "缩放", step.param("scale"));
+            } else if (FlowStep.ACTION_KEY.equals(action)) {
+                addDetail(lines, "按键", step.param("key"));
+            } else if (FlowStep.ACTION_CLOSE_APP.equals(action)
+                    || FlowStep.ACTION_CLEAR_APP_DATA.equals(action)
+                    || FlowStep.ACTION_UNINSTALL_APP.equals(action)
+                    || FlowStep.ACTION_RESTART_APP.equals(action)) {
+                addDetail(lines, "包名", step.param("package"));
+                if (FlowStep.ACTION_RESTART_APP.equals(action)) {
+                    addDetail(lines, "方式", step.param("mode"));
+                }
+            } else if (FlowStep.ACTION_INSTALL_APP.equals(action)) {
+                addDetail(lines, "包路径", step.param("path"));
+            } else if (FlowStep.ACTION_WAIT_APPEAR.equals(action)
+                    || FlowStep.ACTION_WAIT_DISAPPEAR.equals(action)
+                    || FlowStep.ACTION_WAIT_CLICKABLE.equals(action)) {
+                addDetail(lines, "超时", step.param("timeout") + " 毫秒");
+            } else if (FlowStep.ACTION_ASSERT_TEXT_CONTAINS.equals(action)
+                    || FlowStep.ACTION_ASSERT_TEXT_EQUALS.equals(action)) {
+                addDetail(lines, "期望文本", step.param("expected"));
+            } else if (FlowStep.ACTION_ASSERT_EXISTS.equals(action)
+                    || FlowStep.ACTION_ASSERT_VISIBLE.equals(action)) {
+                if (step.flag("negate")) {
+                    addDetail(lines, "取反", "是");
+                }
+            } else if (FlowStep.ACTION_ASSERT_ATTRIBUTE.equals(action)) {
+                addDetail(lines, "属性", step.param("attrName"));
+                addDetail(lines, "期望值", step.param("expected"));
+            } else if (FlowStep.ACTION_ASSERT_TOAST.equals(action)) {
+                addDetail(lines, "Toast", step.param("text"));
+            } else if (FlowStep.ACTION_ASSERT_ACTIVITY.equals(action)) {
+                addDetail(lines, "页面", step.param("expected"));
+            } else if (FlowStep.ACTION_ASSERT_SCREENSHOT.equals(action)) {
+                addDetail(lines, "基准图", step.param("baseline"));
+                addDetail(lines, "相似度", step.param("similarity"));
+            } else if (action.startsWith("get_")) {
+                addDetail(lines, "变量", step.param("varName"));
+                if (FlowStep.ACTION_GET_ATTRIBUTE.equals(action)) {
+                    addDetail(lines, "属性", step.param("attrName"));
+                }
+            } else if (FlowStep.ACTION_SET_VAR.equals(action)) {
+                addDetail(lines, "变量", step.param("varName"));
+                addDetail(lines, "值", step.param("value"));
+            } else if (FlowStep.ACTION_CLOSE_DIALOG.equals(action)) {
+                addDetail(lines, "关键词", step.param("keywords"));
+            } else if (FlowStep.ACTION_PERMISSION.equals(action)) {
+                addDetail(lines, "处理", step.param("decision"));
+            } else if (FlowStep.ACTION_NOTIFICATION.equals(action)) {
+                addDetail(lines, "操作", step.param("operation"));
+                addDetail(lines, "文字", step.param("text"));
+            } else if (FlowStep.ACTION_SWITCH_CONTEXT.equals(action)) {
+                addDetail(lines, "上下文", step.param("context"));
+            } else if (FlowStep.ACTION_SWITCH_WINDOW.equals(action)) {
+                addDetail(lines, "窗口", step.param("handle"));
+            } else if (FlowStep.ACTION_ROTATE.equals(action)) {
+                addDetail(lines, "方向", step.param("orientation"));
+            } else if (FlowStep.ACTION_NETWORK.equals(action)) {
+                addDetail(lines, "网络", step.param("network"));
+            } else if (FlowStep.ACTION_MOCK_LOCATION.equals(action)) {
+                addDetail(lines, "纬度", step.param("lat"));
+                addDetail(lines, "经度", step.param("lng"));
+            } else if (FlowStep.ACTION_PICK_IMAGE.equals(action)) {
+                addDetail(lines, "图片序号", step.param("index"));
+            } else if (FlowStep.ACTION_UPLOAD_FILE.equals(action)) {
+                addDetail(lines, "文件", step.param("path"));
+            } else if (FlowStep.ACTION_TAKE_PHOTO.equals(action)
+                    || FlowStep.ACTION_SAVE_SCREENSHOT.equals(action)) {
+                addDetail(lines, "保存到", step.param("savePath"));
+            } else if (FlowStep.ACTION_RECORD_SCREEN.equals(action)) {
+                addDetail(lines, "录屏", step.param("toggle"));
+                addDetail(lines, "保存到", step.param("savePath"));
+            } else if (FlowStep.ACTION_SCRIPT.equals(action)) {
+                addDetail(lines, "代码", step.param("code"));
+            } else if (FlowStep.ACTION_IF.equals(action)) {
+                addDetail(lines, "条件", step.param("condition"));
+            } else if (FlowStep.ACTION_LOOP.equals(action)) {
+                addDetail(lines, "次数", step.param("count"));
+            } else if (FlowStep.ACTION_FOREACH.equals(action)) {
+                addDetail(lines, "数据源", step.param("dataSource"));
+            } else if (FlowStep.ACTION_SUBFLOW.equals(action)) {
+                addDetail(lines, "引用", subflowDisplayName(step));
+            } else if (FlowStep.ACTION_FAILURE_POLICY.equals(action)) {
+                addDetail(lines, "策略", step.param("policy"));
+            } else if (FlowStep.ACTION_COMMENT.equals(action)) {
+                addDetail(lines, "说明", step.param("text"));
+            } else if (FlowStep.ACTION_SCREENSHOT.equals(action)) {
+                // 旧截图动作没有参数。
+            } else if (!step.inputText.isEmpty()) {
+                addDetail(lines, "内容", step.inputText);
+            }
+        }
+        if (!step.note.isEmpty()
+                && !step.note.startsWith("位置：")
+                && !step.note.startsWith("坐标兜底：")) {
+            addDetail(lines, "备注", step.note);
+        }
+        return TextUtils.join("\n", lines);
+    }
+
+    private String subflowDisplayName(FlowStep step) {
+        String name = step.param("flowName");
+        if (!name.isEmpty()) {
+            return name;
+        }
+        String id = step.param("flowId");
+        for (Flow item : a.flows) {
+            if (item.id.equals(id)) {
+                return item.name;
+            }
+        }
+        return id;
+    }
+
+    private static void addDetail(ArrayList<String> lines, String label, String value) {
+        if (value == null || value.trim().isEmpty()) {
+            return;
+        }
+        lines.add((label == null || label.isEmpty() ? "内容" : label)
+                + "：" + value.trim());
+    }
+
+    /** 控件定位都按属性名：属性值展示；资源 ID、描述、文本同时存在时都列出。 */
+    private static void addLocatorDetails(ArrayList<String> lines, FlowStep step) {
+        HashSet<String> seen = new HashSet<>();
+        for (FlowStep.Candidate candidate : step.effectiveCandidates()) {
+            if (!candidate.usable()) {
+                continue;
+            }
+            String label = locatorLabel(candidate.mode);
+            if (seen.add(label + "\u0000" + candidate.value)) {
+                addDetail(lines, label, candidate.value);
+            }
+        }
+    }
+
+    private static String locatorLabel(String mode) {
+        if (FlowStep.LOC_RESOURCE_ID.equals(mode)) {
+            return "控件ID";
+        }
+        if (FlowStep.LOC_DESCRIPTION.equals(mode)) {
+            return "控件描述";
+        }
+        if (FlowStep.LOC_TEXT.equals(mode)
+                || FlowStep.LOC_TEXT_STARTS.equals(mode)
+                || FlowStep.LOC_TEXT_CONTAINS.equals(mode)) {
+            return "控件文本";
+        }
+        return "定位";
+    }
+
     /** 拖动排序：拖动时卡片跟随手指，松手提交并给撤销。 */
     void attachDragHandle(View handle, View card, Flow flow, int index) {
         handle.setOnTouchListener(new View.OnTouchListener() {
             float startY;
             boolean dragging;
+            DragPreview preview;
 
             @Override
             public boolean onTouch(View v, MotionEvent event) {
@@ -1208,24 +1561,33 @@ final class FlowPage {
                         if (!dragging && Math.abs(dy) > a.ui.dp(8)) {
                             dragging = true;
                             card.setElevation(a.ui.dp(8));
+                            preview = new DragPreview(a, card, index);
                         }
                         if (dragging) {
                             card.setTranslationY(dy);
+                            if (preview != null) {
+                                preview.update(dy);
+                            }
                         }
                         return true;
                     }
                     case MotionEvent.ACTION_UP: {
-                        float dy = event.getRawY() - startY;
-                        card.setTranslationY(0);
-                        card.setElevation(0);
+                        int target = index;
+                        DragPreview ended = preview;
+                        preview = null;
+                        if (ended != null) {
+                            target = ended.targetIndex();
+                        }
                         if (v.getParent() != null) {
                             v.getParent().requestDisallowInterceptTouchEvent(false);
                         }
                         if (dragging && card.getParent() != null) {
-                            int cardHeight = Math.max(1, card.getHeight() + a.ui.dp(10));
-                            int target = index + Math.round(dy / cardHeight);
                             target = Math.max(0, Math.min(flow.steps.size() - 1, target));
                             if (target != index) {
+                                // 保留让位与悬浮位移到下一帧重建，避免先跳回原位再重排的闪烁。
+                                if (ended != null) {
+                                    ended.dismiss(false);
+                                }
                                 a.history.push(flow.steps);
                                 flow.moveStep(index, target);
                                 saveFlows();
@@ -1238,12 +1600,22 @@ final class FlowPage {
                                     rebuildFlowView();
                                 });
                                 rebuildFlowViewAfterGesture();
+                                return true;
                             }
                         }
+                        if (ended != null) {
+                            ended.dismiss();
+                        }
+                        card.setTranslationY(0);
+                        card.setElevation(0);
                         return true;
                     }
                     case MotionEvent.ACTION_CANCEL: {
                         // 被系统取消（滚动接管、窗口切走）时只还原视觉，不提交排序。
+                        if (preview != null) {
+                            preview.dismiss();
+                            preview = null;
+                        }
                         card.setTranslationY(0);
                         card.setElevation(0);
                         dragging = false;
@@ -1442,6 +1814,14 @@ final class FlowPage {
      */
     void showSimpleStepEditor(Flow flow, FlowStep step, Runnable onCancel) {
         final String action = step.action == null ? "" : step.action;
+        if (FlowStep.ACTION_SUBFLOW.equals(action)) {
+            showSubflowEditor(flow, step, onCancel);
+            return;
+        }
+        if (!isLegacyEditorAction(action)) {
+            showGenericStepEditor(flow, step, onCancel);
+            return;
+        }
         final boolean isWait = FlowStep.ACTION_WAIT.equals(action);
         final boolean isLaunch = FlowStep.ACTION_LAUNCH.equals(action);
         final boolean isSwipe = FlowStep.ACTION_SWIPE.equals(action)
@@ -1449,6 +1829,7 @@ final class FlowPage {
         final boolean isInput = FlowStep.ACTION_INPUT.equals(action);
         final boolean isLocator = usesLocatorEditor(step);
         final boolean isClick = isClickLike(step);
+        final boolean isLongClick = FlowStep.ACTION_LONG_CLICK.equals(action);
 
         LinearLayout content = new LinearLayout(a);
         content.setOrientation(LinearLayout.VERTICAL);
@@ -1509,6 +1890,7 @@ final class FlowPage {
         }
 
         final EditText launchInput;
+        final EditText activityInput;
         if (isLaunch) {
             content.addView(a.ui.withTop(a.ui.text("要启动哪个应用", 13,
                     R.color.ui_secondary, a.WEIGHT_MEDIUM), 14));
@@ -1518,63 +1900,65 @@ final class FlowPage {
             launchInput.setContentDescription("应用包名");
             content.addView(launchInput, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, a.ui.dp(48)));
+            content.addView(a.ui.withTop(a.ui.text("Activity（可选）", 13,
+                    R.color.ui_secondary, a.WEIGHT_MEDIUM), 12));
+            activityInput = a.editText(step.param("activity"));
+            activityInput.setHint("例如：.ui.MainActivity，留空用默认启动页");
+            activityInput.setContentDescription("Activity 类名");
+            content.addView(activityInput, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, a.ui.dp(48)));
             content.addView(a.ui.withTop(a.ui.text(
                     "应用包名可从探查页「当前应用」复制。",
                     12, R.color.ui_tertiary, a.WEIGHT_REGULAR), 6));
         } else {
             launchInput = null;
+            activityInput = null;
         }
 
-        final String[] swipeDirection;
-        final EditText distanceInput;
-        if (isSwipe) {
-            content.addView(a.ui.withTop(a.ui.text("滑动方向", 13,
-                    R.color.ui_secondary, a.WEIGHT_MEDIUM), 14));
-            swipeDirection = new String[]{swipeDirectionOf(step.inputText)};
-            final String[] directions = {"向上", "向下", "向左", "向右"};
-            final ArrayList<Button> directionButtons = new ArrayList<>();
-            LinearLayout directionRow = new LinearLayout(a);
-            directionRow.setOrientation(LinearLayout.HORIZONTAL);
-            directionRow.setBackground(a.ui.round(a.palette.fill, 12));
-            directionRow.setPadding(a.ui.dp(3), a.ui.dp(3), a.ui.dp(3), a.ui.dp(3));
-            for (int i = 0; i < directions.length; i++) {
-                final String direction = directions[i];
-                Button chip = a.ui.makeButton();
-                chip.setText(direction);
-                chip.setTextSize(13);
-                chip.setMinHeight(a.ui.dp(38));
-                chip.setMinimumHeight(a.ui.dp(38));
-                chip.setMinWidth(0);
-                chip.setMinimumWidth(0);
-                chip.setPadding(a.ui.dp(4), 0, a.ui.dp(4), 0);
-                chip.setOnClickListener(v -> {
-                    swipeDirection[0] = direction;
-                    for (int j = 0; j < directionButtons.size(); j++) {
-                        a.ui.styleSegment(directionButtons.get(j),
-                                directions[j].equals(swipeDirection[0]));
-                    }
-                });
-                a.ui.styleSegment(chip, direction.equals(swipeDirection[0]));
-                directionButtons.add(chip);
-                LinearLayout.LayoutParams chipParams = new LinearLayout.LayoutParams(
-                        0, a.ui.dp(38), 1f);
-                if (i > 0) {
-                    chipParams.setMarginStart(a.ui.dp(2));
-                }
-                directionRow.addView(chip, chipParams);
-            }
-            content.addView(a.ui.withTop(directionRow, 6));
-            content.addView(a.ui.withTop(a.ui.text("滑动距离（像素）", 13,
+        final EditText longPressDuration;
+        if (isLongClick) {
+            content.addView(a.ui.withTop(a.ui.text("长按时长（毫秒）", 13,
                     R.color.ui_secondary, a.WEIGHT_MEDIUM), 12));
-            distanceInput = a.editText(String.valueOf(swipeDistanceOf(step.inputText)));
-            distanceInput.setHint("100–2000，例如 600");
-            distanceInput.setContentDescription("滑动距离像素");
-            distanceInput.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
-            content.addView(distanceInput, new LinearLayout.LayoutParams(
+            String duration = step.param("duration");
+            longPressDuration = a.editText(duration.isEmpty() ? "600" : duration);
+            longPressDuration.setHint("默认 600");
+            longPressDuration.setContentDescription("长按时长毫秒");
+            longPressDuration.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+            content.addView(longPressDuration, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, a.ui.dp(48)));
         } else {
-            swipeDirection = null;
-            distanceInput = null;
+            longPressDuration = null;
+        }
+
+        final EditText swipeStartX;
+        final EditText swipeStartY;
+        final EditText swipeEndX;
+        final EditText swipeEndY;
+        final EditText swipeDuration;
+        if (isSwipe) {
+            String[] seed = swipeSeed(step);
+            content.addView(a.ui.withTop(a.ui.text("起点与终点（画面百分比）", 13,
+                    R.color.ui_secondary, a.WEIGHT_MEDIUM), 14));
+            swipeStartX = coordinateInput(seed[0], "起点 X", "滑动起点 X 百分比");
+            swipeStartY = coordinateInput(seed[1], "起点 Y", "滑动起点 Y 百分比");
+            content.addView(a.ui.withTop(coordinateRow(swipeStartX, swipeStartY), 6));
+            swipeEndX = coordinateInput(seed[2], "终点 X", "滑动终点 X 百分比");
+            swipeEndY = coordinateInput(seed[3], "终点 Y", "滑动终点 Y 百分比");
+            content.addView(a.ui.withTop(coordinateRow(swipeEndX, swipeEndY), 6));
+            content.addView(a.ui.withTop(a.ui.text("时长为毫秒，例如 300", 13,
+                    R.color.ui_secondary, a.WEIGHT_MEDIUM), 12));
+            swipeDuration = a.editText(seed[4]);
+            swipeDuration.setHint("毫秒，例如 300");
+            swipeDuration.setContentDescription("滑动时长毫秒");
+            swipeDuration.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+            content.addView(swipeDuration, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, a.ui.dp(48)));
+        } else {
+            swipeStartX = null;
+            swipeStartY = null;
+            swipeEndX = null;
+            swipeEndY = null;
+            swipeDuration = null;
         }
 
         final EditText textInput;
@@ -1697,9 +2081,8 @@ final class FlowPage {
                 inputContent = null;
             }
 
-            boolean showCoordinates = isClick
-                    && ((simpleTextValue(step).isEmpty() && simpleResourceId(step).isEmpty())
-                    || step.hasCoordinateFallback());
+            // 坐标字段始终可见，删除后仍能重新填写，不再依赖 hasBounds/hasCoordinateFallback 才显示。
+            boolean showCoordinates = isClick;
             if (showCoordinates) {
                 String[] seed = coordinateSeed(flow, step);
                 content.addView(a.ui.withTop(a.ui.text("画面位置（可选）", 13,
@@ -1758,19 +2141,57 @@ final class FlowPage {
                         }
                         step.inputText = packageName;
                         step.packageName = packageName;
-                    } else if (isSwipe) {
-                        int distance;
+                        step.setParam("package", packageName);
+                        step.setParam("activity",
+                                activityInput == null ? ""
+                                        : activityInput.getText().toString().trim());
+                    } else if (isLongClick) {
+                        long duration;
                         try {
-                            distance = Integer.parseInt(distanceInput.getText().toString().trim());
+                            duration = Long.parseLong(
+                                    longPressDuration.getText().toString().trim());
                         } catch (RuntimeException e) {
-                            a.ui.toast("滑动距离填 100–2000 的整数");
+                            a.ui.toast("长按时长填 100–10000 毫秒");
                             return;
                         }
-                        if (distance < 100 || distance > 2000) {
-                            a.ui.toast("滑动距离填 100–2000 的整数");
+                        if (duration < 100 || duration > 10000) {
+                            a.ui.toast("长按时长填 100–10000 毫秒");
                             return;
                         }
-                        step.inputText = swipeDirection[0] + "滑动约 " + distance + "px";
+                        step.setParam("duration", String.valueOf(duration));
+                    } else if (isSwipe) {
+                        float[] start = parsePercents(swipeStartX, swipeStartY);
+                        if (start == null) {
+                            return;
+                        }
+                        float[] end = parsePercents(swipeEndX, swipeEndY);
+                        if (end == null) {
+                            return;
+                        }
+                        if (Math.abs(start[0] - end[0]) < 0.01f
+                                && Math.abs(start[1] - end[1]) < 0.01f) {
+                            a.ui.toast("滑动起点和终点不能相同");
+                            return;
+                        }
+                        long duration;
+                        try {
+                            duration = Long.parseLong(
+                                    swipeDuration.getText().toString().trim());
+                        } catch (RuntimeException e) {
+                            a.ui.toast("滑动时长填 100–5000 毫秒");
+                            return;
+                        }
+                        if (duration < 100 || duration > 5000) {
+                            a.ui.toast("滑动时长填 100–5000 毫秒");
+                            return;
+                        }
+                        step.setParam("startX", formatPercent(start[0]));
+                        step.setParam("startY", formatPercent(start[1]));
+                        step.setParam("endX", formatPercent(end[0]));
+                        step.setParam("endY", formatPercent(end[1]));
+                        step.setParam("duration", String.valueOf(duration));
+                        // 新参数已经完整描述手势，清掉旧的“向上滑动约 600px”说明。
+                        step.inputText = "";
                     } else if (isLocator) {
                         String text = textInput.getText().toString().trim();
                         String id = resourceInput.getText().toString().trim();
@@ -1824,14 +2245,22 @@ final class FlowPage {
                                     return;
                                 }
                                 applyCoordinateMeta(step, percents[0], percents[1]);
-                                if (step.note.isEmpty()) {
-                                    step.note = "位置：X=" + formatPercent(percents[0])
-                                            + "% · Y=" + formatPercent(percents[1]) + "%";
-                                }
-                            } else if (step.hasCoordinateFallback()) {
+                                clearCoordinateNote(step);
+                            } else if (step.hasCoordinateFallback() || step.hasBounds()) {
                                 step.coordinateXRatio = -1f;
                                 step.coordinateYRatio = -1f;
+                                step.left = 0;
+                                step.top = 0;
+                                step.right = 0;
+                                step.bottom = 0;
+                                step.referenceOrientation = "";
+                                clearCoordinateNote(step);
                             }
+                        }
+                        if (FlowStep.ACTION_CLICK.equals(step.action)
+                                && step.effectiveCandidates().isEmpty()
+                                && step.hasCoordinateFallback()) {
+                            step.action = FlowStep.ACTION_CLICK_COORD;
                         }
                         step.needsLocator = step.locatorValue.isEmpty()
                                 && step.candidates.isEmpty()
@@ -1844,13 +2273,425 @@ final class FlowPage {
                     }
                     flow.touch();
                     saveFlows();
-                    rebuildFlowView();
+                    rebuildFlowViewKeepingScroll();
                     if (isLocator && step.needsLocator) {
                         a.ui.toastLong("已保存步骤；还需要填写控件文字或控件 ID");
                     } else {
                         a.ui.toast("已保存步骤");
                     }
                 });
+    }
+
+    private static boolean isLegacyEditorAction(String action) {
+        return FlowStep.ACTION_CLICK.equals(action)
+                || FlowStep.ACTION_LONG_CLICK.equals(action)
+                || FlowStep.ACTION_INPUT.equals(action)
+                || FlowStep.ACTION_WAIT.equals(action)
+                || FlowStep.ACTION_LAUNCH.equals(action)
+                || FlowStep.ACTION_SWIPE.equals(action)
+                || FlowStep.ACTION_SCROLL.equals(action)
+                || FlowStep.ACTION_BACK.equals(action)
+                || FlowStep.ACTION_IME_ENTER.equals(action)
+                || FlowStep.ACTION_SCREENSHOT.equals(action)
+                || FlowStep.ACTION_ASSERT.equals(action);
+    }
+
+    /**
+     * 子流程引用：不填流程 ID，直接从本机流程里选择。
+     * 被引用的流程就是一组已经编排好的基本操作，回放时展开执行。
+     */
+    void showSubflowEditor(Flow currentFlow, FlowStep step, Runnable onCancel) {
+        List<Flow> all = FlowStore.loadFlows(a);
+        ArrayList<Flow> candidates = new ArrayList<>();
+        for (Flow item : all) {
+            if (currentFlow != null && item.id.equals(currentFlow.id)) {
+                continue;
+            }
+            candidates.add(item);
+        }
+        if (candidates.isEmpty()) {
+            a.ui.toast("还没有其他流程可以引用，先录制一个基本操作流程");
+            if (onCancel != null) {
+                onCancel.run();
+            }
+            return;
+        }
+        final Dialog dialog = new Dialog(a);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        dialog.setCanceledOnTouchOutside(true);
+        Window window = dialog.getWindow();
+        if (window != null) {
+            window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            WindowManager.LayoutParams lp = window.getAttributes();
+            lp.dimAmount = 0.38f;
+            window.setAttributes(lp);
+            window.setGravity(Gravity.BOTTOM);
+        }
+        LinearLayout container = new LinearLayout(a);
+        container.setOrientation(LinearLayout.VERTICAL);
+        container.setBackground(a.ui.round(a.palette.card, 24));
+        container.setPadding(a.ui.dp(16), a.ui.dp(16), a.ui.dp(16), a.ui.dp(12));
+        container.addView(a.ui.text("子流程引用", 19, R.color.ui_text, a.WEIGHT_BOLD));
+        container.addView(a.ui.withTop(a.ui.text(
+                "选择已有流程，引用其中的基本操作；修改源流程会自动同步",
+                13, R.color.ui_secondary, a.WEIGHT_REGULAR), 4));
+        MaxHeightScrollView scroll = new MaxHeightScrollView(a);
+        scroll.setMaxHeight(Math.round(a.getResources().getDisplayMetrics().heightPixels * 0.58f));
+        scroll.setVerticalScrollBarEnabled(true);
+        scroll.setScrollbarFadingEnabled(false);
+        LinearLayout list = new LinearLayout(a);
+        list.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(list, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        for (Flow item : candidates) {
+            Button button = a.ui.makeButton();
+            button.setText(item.name + "  ·  " + item.steps.size() + " 步");
+            button.setTextSize(14);
+            button.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+            button.setMinHeight(a.ui.dp(48));
+            button.setMinimumHeight(a.ui.dp(48));
+            button.setPadding(a.ui.dp(14), 0, a.ui.dp(12), 0);
+            a.ui.styleGray(button, a.palette.text);
+            a.ui.setPillIcon(button, R.drawable.ic_flow);
+            button.setContentDescription("引用流程 " + item.name);
+            button.setOnClickListener(v -> {
+                step.action = FlowStep.ACTION_SUBFLOW;
+                step.setParam("flowId", item.id);
+                step.setParam("flowName", item.name);
+                step.needsLocator = false;
+                if (step.name == null || step.name.isEmpty()
+                        || "子流程引用".equals(step.name)
+                        || step.name.startsWith("引用：")) {
+                    step.name = "引用：" + item.name;
+                }
+                if (currentFlow != null) {
+                    currentFlow.touch();
+                }
+                saveFlows();
+                rebuildFlowViewKeepingScroll();
+                a.ui.toast("已引用子流程「" + item.name + "」");
+                dialog.dismiss();
+            });
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, a.ui.dp(48));
+            params.topMargin = a.ui.dp(7);
+            list.addView(button, params);
+        }
+        container.addView(scroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        Button cancel = a.ui.makeButton();
+        cancel.setText("取消");
+        cancel.setTextSize(15);
+        a.ui.stylePlain(cancel);
+        cancel.setOnClickListener(v -> {
+            dialog.dismiss();
+            if (onCancel != null) {
+                onCancel.run();
+            }
+        });
+        LinearLayout.LayoutParams cancelParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, a.ui.dp(48));
+        cancelParams.topMargin = a.ui.dp(10);
+        container.addView(cancel, cancelParams);
+        dialog.setOnCancelListener(d -> {
+            if (onCancel != null) {
+                onCancel.run();
+            }
+        });
+        dialog.setContentView(container);
+        dialog.show();
+        Window shown = dialog.getWindow();
+        if (shown != null) {
+            int width = a.getResources().getDisplayMetrics().widthPixels;
+            shown.setLayout(Math.max(a.ui.dp(280), Math.min(a.ui.dp(420), width - a.ui.dp(24))),
+                    WindowManager.LayoutParams.WRAP_CONTENT);
+        }
+    }
+
+    /**
+     * 目录驱动的通用参数编辑：新动作只展示清单里声明的关键参数。
+     * 点击（坐标）只展示 x/y；其他动作按 ActionCatalog 声明的字段生成表单。
+     */
+    void showGenericStepEditor(Flow flow, FlowStep step, Runnable onCancel) {
+        ActionCatalog.Action def = ActionCatalog.find(step.action);
+        if (def == null) {
+            a.ui.toast("这个动作没有可编辑参数");
+            if (onCancel != null) {
+                onCancel.run();
+            }
+            return;
+        }
+        LinearLayout content = new LinearLayout(a);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.addView(a.ui.text("步骤名称", 13, R.color.ui_secondary, a.WEIGHT_MEDIUM));
+        final EditText nameInput = a.editText(step.name);
+        nameInput.setHint("例如：" + def.label);
+        LinearLayout.LayoutParams nameParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, a.ui.dp(48));
+        nameParams.topMargin = a.ui.dp(4);
+        content.addView(nameInput, nameParams);
+
+        final LinkedHashMap<String, EditText> fields = new LinkedHashMap<>();
+        final LinkedHashMap<String, EditText> locatorText = new LinkedHashMap<>();
+        final LinkedHashMap<String, EditText> locatorId = new LinkedHashMap<>();
+        final LinkedHashMap<String, String[]> choices = new LinkedHashMap<>();
+        final LinkedHashMap<String, boolean[]> flags = new LinkedHashMap<>();
+        for (ActionCatalog.Param param : def.params) {
+            content.addView(a.ui.withTop(a.ui.text(param.label, 13,
+                    R.color.ui_secondary, a.WEIGHT_MEDIUM), 12));
+            if (ActionCatalog.LOCATOR.equals(param.type)) {
+                EditText text = a.editText(simpleTextValue(step));
+                text.setHint("控件文字（可选）");
+                text.setContentDescription(def.label + " 控件文字");
+                content.addView(text, new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, a.ui.dp(48)));
+                content.addView(a.ui.withTop(a.ui.text("控件 ID（可选）", 12,
+                        R.color.ui_secondary, a.WEIGHT_MEDIUM), 8));
+                EditText id = a.editText(simpleResourceId(step));
+                id.setHint("com.example:id/search");
+                id.setContentDescription(def.label + " 控件 ID");
+                content.addView(id, new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, a.ui.dp(48)));
+                locatorText.put(param.key, text);
+                locatorId.put(param.key, id);
+            } else if (ActionCatalog.LOCATOR2.equals(param.type)) {
+                String initial = step.param("locator2Value");
+                if (initial.isEmpty()) {
+                    initial = step.param("locator2");
+                }
+                EditText input = a.editText(initial);
+                input.setHint("终点控件文字或 ID（含 :id/ 时按资源 ID）");
+                input.setContentDescription(def.label + " " + param.label);
+                content.addView(input, new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, a.ui.dp(48)));
+                fields.put(param.key, input);
+            } else if (ActionCatalog.CHOICE.equals(param.type)) {
+                String current = step.param(param.key);
+                if (current.isEmpty()) {
+                    current = param.defaultValue;
+                }
+                final String[] state = {current};
+                choices.put(param.key, state);
+                LinearLayout list = new LinearLayout(a);
+                list.setOrientation(LinearLayout.VERTICAL);
+                ArrayList<Button> buttons = new ArrayList<>();
+                for (int i = 0; i < param.options.length; i++) {
+                    final String option = param.options[i];
+                    Button button = a.ui.makeButton();
+                    button.setText(option);
+                    button.setTextSize(13);
+                    button.setMinHeight(a.ui.dp(40));
+                    button.setMinimumHeight(a.ui.dp(40));
+                    button.setPadding(a.ui.dp(10), 0, a.ui.dp(10), 0);
+                    a.ui.styleSegment(button, option.equals(state[0]));
+                    button.setOnClickListener(v -> {
+                        state[0] = option;
+                        for (int j = 0; j < buttons.size(); j++) {
+                            a.ui.styleSegment(buttons.get(j),
+                                    param.options[j].equals(state[0]));
+                        }
+                    });
+                    buttons.add(button);
+                    LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, a.ui.dp(40));
+                    if (i > 0) {
+                        params.topMargin = a.ui.dp(4);
+                    }
+                    list.addView(button, params);
+                }
+                content.addView(a.ui.withTop(list, 6));
+            } else if (ActionCatalog.BOOL.equals(param.type)) {
+                final boolean[] state = {step.flag(param.key)
+                        || "1".equals(param.defaultValue)};
+                flags.put(param.key, state);
+                final String[] labels = {"是", "否"};
+                LinearLayout row = new LinearLayout(a);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setBackground(a.ui.round(a.palette.fill, 12));
+                row.setPadding(a.ui.dp(3), a.ui.dp(3), a.ui.dp(3), a.ui.dp(3));
+                final Button[] buttons = new Button[2];
+                for (int i = 0; i < 2; i++) {
+                    final boolean value = i == 0;
+                    Button button = a.ui.makeButton();
+                    button.setText(labels[i]);
+                    button.setTextSize(13);
+                    button.setMinHeight(a.ui.dp(38));
+                    button.setMinimumHeight(a.ui.dp(38));
+                    a.ui.styleSegment(button, state[0] == value);
+                    button.setOnClickListener(v -> {
+                        state[0] = value;
+                        a.ui.styleSegment(buttons[0], state[0]);
+                        a.ui.styleSegment(buttons[1], !state[0]);
+                    });
+                    buttons[i] = button;
+                    LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                            0, a.ui.dp(38), 1f);
+                    if (i > 0) {
+                        params.setMarginStart(a.ui.dp(2));
+                    }
+                    row.addView(button, params);
+                }
+                content.addView(a.ui.withTop(row, 6));
+            } else {
+                String initial = step.param(param.key);
+                if (initial.isEmpty()) {
+                    initial = param.defaultValue;
+                }
+                if (FlowStep.ACTION_CLICK_COORD.equals(step.action)
+                        && ("x".equals(param.key) || "y".equals(param.key))
+                        && step.hasCoordinateFallback()) {
+                    float ratio = "x".equals(param.key)
+                            ? step.coordinateXRatio : step.coordinateYRatio;
+                    initial = formatPercent(ratio * 100f);
+                }
+                EditText input = ActionCatalog.MULTILINE.equals(param.type)
+                        ? multilineInput(initial, param.hint, 3)
+                        : a.editText(initial);
+                if (!ActionCatalog.MULTILINE.equals(param.type)) {
+                    input.setContentDescription(param.label);
+                    if (ActionCatalog.NUMBER.equals(param.type)) {
+                        input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+                    } else if (ActionCatalog.DECIMAL.equals(param.type)) {
+                        input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER
+                                | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
+                                | android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);
+                    }
+                    content.addView(input, new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, a.ui.dp(48)));
+                } else {
+                    content.addView(input, new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT));
+                }
+                fields.put(param.key, input);
+            }
+        }
+
+        AppleDialog.alert(a, "编辑步骤", null, content,
+                new String[]{"取消", "保存"},
+                new int[]{AppleDialog.BTN_NORMAL, AppleDialog.BTN_BOLD},
+                index -> {
+                    if (index != 1) {
+                        if (onCancel != null) {
+                            onCancel.run();
+                        }
+                        return;
+                    }
+                    for (ActionCatalog.Param param : def.params) {
+                        if (ActionCatalog.LOCATOR.equals(param.type)) {
+                            EditText text = locatorText.get(param.key);
+                            EditText id = locatorId.get(param.key);
+                            applyPrimaryLocator(step,
+                                    text == null ? "" : text.getText().toString().trim(),
+                                    id == null ? "" : id.getText().toString().trim());
+                        } else if (ActionCatalog.LOCATOR2.equals(param.type)) {
+                            EditText input = fields.get(param.key);
+                            String raw = input == null ? ""
+                                    : input.getText().toString().trim();
+                            FlowStep.Candidate candidate = FlowStep.locatorFromText(raw);
+                            step.setParam("locator2Mode", candidate.mode);
+                            step.setParam("locator2Value", candidate.value);
+                            step.setParam("locator2", raw);
+                        } else if (ActionCatalog.CHOICE.equals(param.type)) {
+                            String value = choices.get(param.key)[0];
+                            step.setParam(param.key, value);
+                        } else if (ActionCatalog.BOOL.equals(param.type)) {
+                            step.setFlag(param.key, flags.get(param.key)[0]);
+                        } else {
+                            EditText input = fields.get(param.key);
+                            String value = input == null ? ""
+                                    : input.getText().toString().trim();
+                            if (ActionCatalog.NUMBER.equals(param.type)
+                                    && !value.isEmpty()) {
+                                try {
+                                    Long.parseLong(value);
+                                } catch (NumberFormatException e) {
+                                    a.ui.toast(param.label + " 需要填整数");
+                                    return;
+                                }
+                            }
+                            if (ActionCatalog.DECIMAL.equals(param.type)
+                                    && !value.isEmpty()) {
+                                try {
+                                    Float.parseFloat(value);
+                                } catch (NumberFormatException e) {
+                                    a.ui.toast(param.label + " 需要填数字");
+                                    return;
+                                }
+                            }
+                            step.setParam(param.key, value);
+                        }
+                    }
+                    if (FlowStep.ACTION_CLICK_COORD.equals(step.action)) {
+                        float x;
+                        float y;
+                        try {
+                            x = Float.parseFloat(step.param("x"));
+                            y = Float.parseFloat(step.param("y"));
+                        } catch (NumberFormatException e) {
+                            a.ui.toast("X、Y 需填 0–100 的数字");
+                            return;
+                        }
+                        if (!Float.isFinite(x) || !Float.isFinite(y)
+                                || x < 0f || x > 100f || y < 0f || y > 100f) {
+                            a.ui.toast("X、Y 需在 0–100 之间");
+                            return;
+                        }
+                        DisplayMetrics metrics = a.getResources().getDisplayMetrics();
+                        RecorderLogic.applyPercentBounds(step, x, y,
+                                metrics.widthPixels, metrics.heightPixels, a.ui.dp(10));
+                        applyCoordinateMeta(step, x, y);
+                        step.needsLocator = false;
+                    } else if (def.needsLocator) {
+                        step.needsLocator = step.locatorValue.isEmpty()
+                                && step.candidates.isEmpty()
+                                && !step.hasAnchor()
+                                && !step.hasCoordinateFallback();
+                    }
+                    String newName = nameInput.getText().toString().trim();
+                    if (!newName.isEmpty()) {
+                        step.name = newName;
+                    }
+                    flow.touch();
+                    saveFlows();
+                    rebuildFlowViewKeepingScroll();
+                    a.ui.toast(step.needsLocator
+                            ? "已保存步骤；还需要填写控件文字或控件 ID" : "已保存步骤");
+                });
+    }
+
+    /** 通用编辑里的主定位保存，规则与简化编辑保持一致。 */
+    private static void applyPrimaryLocator(FlowStep step, String text, String id) {
+        boolean keepHiddenDescription = text.isEmpty() && id.isEmpty()
+                && FlowStep.LOC_DESCRIPTION.equals(step.locatorMode)
+                && FlowStep.isLocatorUsable(step.locatorMode, step.locatorValue);
+        if (keepHiddenDescription) {
+            return;
+        }
+        step.locatorMode = FlowStep.LOC_NONE;
+        step.locatorValue = "";
+        ArrayList<FlowStep.Candidate> candidates = new ArrayList<>();
+        if (!id.isEmpty()) {
+            step.locatorMode = FlowStep.LOC_RESOURCE_ID;
+            step.locatorValue = id;
+            candidates.add(new FlowStep.Candidate(FlowStep.LOC_RESOURCE_ID, id));
+        }
+        if (!text.isEmpty()) {
+            if (FlowStep.LOC_NONE.equals(step.locatorMode)
+                    || step.locatorMode.isEmpty()) {
+                step.locatorMode = FlowStep.LOC_TEXT;
+                step.locatorValue = text;
+            }
+            candidates.add(new FlowStep.Candidate(FlowStep.LOC_TEXT, text));
+        }
+        step.candidates = candidates;
+        step.description = "";
+        step.resourceId = id;
+        if (FlowStep.LOC_DESCRIPTION.equals(step.defaultLocatorMode)) {
+            step.defaultLocatorMode = FlowStep.LOC_NONE;
+            step.defaultLocatorValue = "";
+        }
     }
 
     private static boolean isTextLocator(String mode) {
@@ -1914,6 +2755,33 @@ final class FlowPage {
         return Math.max(Math.abs(vector[0]), Math.abs(vector[1]));
     }
 
+    /** 新滑动参数优先；旧流程用方向+距离按屏幕比例换算出起点/终点。 */
+    private String[] swipeSeed(FlowStep step) {
+        String sx = step.param("startX");
+        String sy = step.param("startY");
+        String ex = step.param("endX");
+        String ey = step.param("endY");
+        String duration = step.param("duration");
+        if (sx.isEmpty() || sy.isEmpty() || ex.isEmpty() || ey.isEmpty()) {
+            int[] vector = ReplayLogic.swipeVector(step.inputText);
+            DisplayMetrics metrics = a.getResources().getDisplayMetrics();
+            float width = Math.max(1, metrics.widthPixels);
+            float height = Math.max(1, metrics.heightPixels);
+            float x0 = 50f;
+            float y0 = 50f;
+            float x1 = Math.max(0f, Math.min(100f, x0 + vector[0] * 100f / width));
+            float y1 = Math.max(0f, Math.min(100f, y0 + vector[1] * 100f / height));
+            sx = formatPercent(x0);
+            sy = formatPercent(y0);
+            ex = formatPercent(x1);
+            ey = formatPercent(y1);
+        }
+        if (duration.isEmpty()) {
+            duration = "300";
+        }
+        return new String[]{sx, sy, ex, ey, duration};
+    }
+
     static String waitSecondsText(String inputText) {
         try {
             long ms = Long.parseLong(inputText == null ? "" : inputText.trim());
@@ -1940,76 +2808,269 @@ final class FlowPage {
     }
 
     void showAddStepDialog(Flow flow) {
-        String[] labels = {"点击", "启动应用", "等待", "滑动", "返回", "输入", "回车",
-                "断言", "截图", "点击（坐标）"};
-        String[] actions = {FlowStep.ACTION_CLICK, FlowStep.ACTION_LAUNCH,
-                FlowStep.ACTION_WAIT, FlowStep.ACTION_SWIPE, FlowStep.ACTION_BACK,
-                FlowStep.ACTION_INPUT, FlowStep.ACTION_IME_ENTER, FlowStep.ACTION_ASSERT,
-                FlowStep.ACTION_SCREENSHOT, FlowStep.ACTION_CLICK};
-        int[] icons = {R.drawable.ic_edit, R.drawable.ic_open, R.drawable.ic_clock,
-                R.drawable.ic_retry, R.drawable.ic_back, R.drawable.ic_edit,
-                R.drawable.ic_retry, R.drawable.ic_check, R.drawable.ic_share,
-                R.drawable.ic_edit};
-        AppleDialog.sheet(a, "添加步骤", null, labels, icons, -1, which -> {
-            if (which == 0) {
-                showAddClickStep(flow);
-                return;
-            }
-            if (which == labels.length - 1) {
-                showAddCoordinateClickDialog(flow);
-                return;
-            }
-            FlowStep step = new FlowStep();
-            step.id = UUID.randomUUID().toString();
-            step.action = actions[which];
-            step.name = labels[which];
-            step.createdAt = System.currentTimeMillis();
-            switch (step.action) {
-                case FlowStep.ACTION_WAIT:
-                    step.inputText = "1000";
-                    break;
-                case FlowStep.ACTION_SWIPE:
-                    step.inputText = "向上滑动约 600px";
-                    break;
-                case FlowStep.ACTION_LAUNCH:
-                    step.inputText = flow.targetPackage;
-                    break;
-                default:
-                    break;
-            }
-            a.history.push(flow.steps);
-            flow.steps.add(step);
-            if (FlowStep.ACTION_LAUNCH.equals(step.action)) {
-                flow.steps.add(FlowStep.launchApprovalWait(step.inputText));
-            }
-            flow.touch();
-            saveFlows();
-            boolean configureNow = FlowStep.ACTION_WAIT.equals(step.action)
-                    || FlowStep.ACTION_LAUNCH.equals(step.action)
-                    || FlowStep.ACTION_SWIPE.equals(step.action)
-                    || FlowStep.ACTION_INPUT.equals(step.action)
-                    || FlowStep.ACTION_ASSERT.equals(step.action);
-            if (configureNow) {
-                showSimpleStepEditor(flow, step, () -> {
-                    Flow active = liveFlow(flow);
-                    if (active != null && a.history.undoInto(active)) {
-                        saveFlows();
+        final Dialog dialog = new Dialog(a);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        dialog.setCanceledOnTouchOutside(true);
+        Window window = dialog.getWindow();
+        if (window != null) {
+            window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            WindowManager.LayoutParams lp = window.getAttributes();
+            lp.dimAmount = 0.38f;
+            window.setAttributes(lp);
+            window.setGravity(Gravity.BOTTOM);
+        }
+        LinearLayout container = new LinearLayout(a);
+        container.setOrientation(LinearLayout.VERTICAL);
+        container.setBackground(a.ui.round(a.palette.card, 24));
+        container.setPadding(a.ui.dp(14), a.ui.dp(16), a.ui.dp(14), a.ui.dp(10));
+        container.addView(a.ui.text("添加步骤", 19, R.color.ui_text, a.WEIGHT_BOLD));
+        container.addView(a.ui.withTop(a.ui.text(
+                "先选分类，再选具体控件", 13, R.color.ui_secondary,
+                a.WEIGHT_REGULAR), 4));
+
+        final EditText searchInput = a.editText("");
+        searchInput.setHint("搜索步骤，例如：点击、截图、断言、滑动");
+        searchInput.setContentDescription("搜索步骤控件");
+        searchInput.setSingleLine(true);
+        searchInput.setTextSize(14);
+        searchInput.setBackground(a.ui.round(a.palette.fill, 12));
+        searchInput.setPadding(a.ui.dp(14), 0, a.ui.dp(14), 0);
+        LinearLayout.LayoutParams searchParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, a.ui.dp(44));
+        searchParams.topMargin = a.ui.dp(10);
+        container.addView(searchInput, searchParams);
+
+        MaxHeightScrollView scroll = new MaxHeightScrollView(a);
+        scroll.setMaxHeight(Math.round(a.getResources().getDisplayMetrics().heightPixels * 0.70f));
+        scroll.setVerticalScrollBarEnabled(false);
+        LinearLayout tree = new LinearLayout(a);
+        tree.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(tree, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        container.addView(scroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        final String[] expanded = {null};
+        final Runnable[] rebuild = new Runnable[1];
+        rebuild[0] = () -> {
+            tree.removeAllViews();
+            String query = searchInput.getText().toString().trim()
+                    .toLowerCase(Locale.ROOT);
+            for (String category : ActionCatalog.CATEGORIES) {
+                List<ActionCatalog.Action> actions = ActionCatalog.actionsIn(category);
+                if (!query.isEmpty()) {
+                    ArrayList<ActionCatalog.Action> matched = new ArrayList<>();
+                    for (ActionCatalog.Action action : actions) {
+                        if (action.label.toLowerCase(Locale.ROOT).contains(query)
+                                || action.id.toLowerCase(Locale.ROOT).contains(query)
+                                || category.toLowerCase(Locale.ROOT).contains(query)) {
+                            matched.add(action);
+                        }
                     }
-                    a.ui.toast("已取消添加");
-                    rebuildFlowView();
+                    actions = matched;
+                    if (actions.isEmpty()) {
+                        continue;
+                    }
+                    TextView section = a.ui.text(category, 12, R.color.ui_secondary,
+                            a.WEIGHT_BOLD);
+                    LinearLayout.LayoutParams sectionParams = new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT);
+                    sectionParams.topMargin = a.ui.dp(10);
+                    sectionParams.setMarginStart(a.ui.dp(4));
+                    tree.addView(section, sectionParams);
+                    for (ActionCatalog.Action action : actions) {
+                        addCatalogActionButton(tree, dialog, flow, action);
+                    }
+                    continue;
+                }
+                LinearLayout track = new LinearLayout(a);
+                track.setBackground(a.ui.round(a.palette.fill, 12));
+                track.setPadding(a.ui.dp(3), a.ui.dp(3), a.ui.dp(3), a.ui.dp(3));
+                Button header = a.ui.makeButton();
+                header.setText(category + "  ·  " + actions.size());
+                header.setTextSize(14);
+                header.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+                header.setPadding(a.ui.dp(14), 0, a.ui.dp(12), 0);
+                header.setContentDescription(category + (category.equals(expanded[0])
+                        ? "，已展开，点击收起" : "，点击展开"));
+                a.ui.styleSegment(header, category.equals(expanded[0]));
+                header.setOnClickListener(v -> {
+                    expanded[0] = category.equals(expanded[0]) ? null : category;
+                    rebuild[0].run();
                 });
-                return;
+                track.addView(header, new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, a.ui.dp(42)));
+                LinearLayout.LayoutParams trackParams = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                trackParams.topMargin = a.ui.dp(8);
+                tree.addView(track, trackParams);
+                if (!category.equals(expanded[0])) {
+                    continue;
+                }
+                for (ActionCatalog.Action action : actions) {
+                    addCatalogActionButton(tree, dialog, flow, action);
+                }
             }
-            rebuildFlowView();
-            showUndoBar("已添加步骤", () -> {
+        };
+        searchInput.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+            }
+
+            @Override
+            public void afterTextChanged(Editable s) {
+                rebuild[0].run();
+            }
+        });
+        rebuild[0].run();
+
+        dialog.setContentView(container);
+        dialog.show();
+        Window shown = dialog.getWindow();
+        if (shown != null) {
+            int width = a.getResources().getDisplayMetrics().widthPixels;
+            shown.setLayout(Math.max(a.ui.dp(280), Math.min(a.ui.dp(420), width - a.ui.dp(24))),
+                    WindowManager.LayoutParams.WRAP_CONTENT);
+        }
+    }
+
+    private void addCatalogActionButton(LinearLayout parent, Dialog dialog, Flow flow,
+                                        ActionCatalog.Action action) {
+        Button child = a.ui.makeButton();
+        child.setText(action.label);
+        child.setTextSize(14);
+        child.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+        child.setMinHeight(a.ui.dp(44));
+        child.setMinimumHeight(a.ui.dp(44));
+        child.setPadding(a.ui.dp(16), 0, a.ui.dp(12), 0);
+        a.ui.styleGray(child, a.palette.text);
+        a.ui.setPillIcon(child, actionIcon(action.id));
+        child.setContentDescription("添加步骤：" + action.label);
+        child.setOnClickListener(v -> {
+            dialog.dismiss();
+            addStepFromCatalog(flow, action);
+        });
+        LinearLayout.LayoutParams childParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, a.ui.dp(44));
+        childParams.topMargin = a.ui.dp(5);
+        childParams.setMarginStart(a.ui.dp(10));
+        childParams.setMarginEnd(a.ui.dp(4));
+        parent.addView(child, childParams);
+    }
+
+    /** 从折叠分类树选中动作后创建步骤并打开对应编辑器。 */
+    private void addStepFromCatalog(Flow flow, ActionCatalog.Action def) {
+        FlowStep step = new FlowStep();
+        step.id = UUID.randomUUID().toString();
+        step.action = def.id;
+        step.name = def.label;
+        step.createdAt = System.currentTimeMillis();
+        for (ActionCatalog.Param param : def.params) {
+            if (!ActionCatalog.LOCATOR.equals(param.type)
+                    && !param.defaultValue.isEmpty()) {
+                step.setParam(param.key, param.defaultValue);
+            }
+        }
+        switch (step.action) {
+            case FlowStep.ACTION_WAIT:
+                step.inputText = step.param("ms").isEmpty()
+                        ? "1000" : step.param("ms");
+                break;
+            case FlowStep.ACTION_SWIPE:
+                step.inputText = "";
+                break;
+            case FlowStep.ACTION_LAUNCH:
+                step.inputText = flow.targetPackage;
+                if (step.param("package").isEmpty()) {
+                    step.setParam("package", flow.targetPackage);
+                }
+                break;
+            default:
+                break;
+        }
+        step.needsLocator = def.needsLocator;
+        a.history.push(flow.steps);
+        flow.steps.add(step);
+        if (FlowStep.ACTION_LAUNCH.equals(step.action)) {
+            flow.steps.add(FlowStep.launchApprovalWait(step.inputText));
+        }
+        flow.touch();
+        saveFlows();
+        boolean configureNow = def.needsLocator || !def.params.isEmpty();
+        if (configureNow) {
+            showSimpleStepEditor(flow, step, () -> {
                 Flow active = liveFlow(flow);
                 if (active != null && a.history.undoInto(active)) {
                     saveFlows();
                 }
-                a.ui.toast("已撤销添加");
-                rebuildFlowView();
+                a.ui.toast("已取消添加");
+                rebuildFlowViewKeepingScroll();
             });
+            return;
+        }
+        rebuildFlowViewKeepingScroll();
+        showUndoBar("已添加步骤", () -> {
+            Flow active = liveFlow(flow);
+            if (active != null && a.history.undoInto(active)) {
+                saveFlows();
+            }
+            a.ui.toast("已撤销添加");
+            rebuildFlowViewKeepingScroll();
         });
+    }
+
+    /** 动作列表图标按动作类别复用现有图标，不引入新资源。 */
+    private static int actionIcon(String action) {
+        if (action == null) {
+            return R.drawable.ic_edit;
+        }
+        if (action.startsWith("assert")) {
+            return R.drawable.ic_check;
+        }
+        if (action.startsWith("wait")) {
+            return R.drawable.ic_clock;
+        }
+        if (action.startsWith("get_") || action.startsWith("set_")
+                || action.equals(FlowStep.ACTION_IF)
+                || action.equals(FlowStep.ACTION_LOOP)
+                || action.equals(FlowStep.ACTION_FOREACH)
+                || action.equals(FlowStep.ACTION_SUBFLOW)
+                || action.equals(FlowStep.ACTION_SCRIPT)) {
+            return R.drawable.ic_flow;
+        }
+        if (action.equals(FlowStep.ACTION_BACK) || action.equals(FlowStep.ACTION_KEY)
+                || action.equals(FlowStep.ACTION_HIDE_KEYBOARD)) {
+            return R.drawable.ic_back;
+        }
+        if (action.equals(FlowStep.ACTION_SCREENSHOT)
+                || action.equals(FlowStep.ACTION_SAVE_SCREENSHOT)
+                || action.equals(FlowStep.ACTION_TAKE_PHOTO)
+                || action.equals(FlowStep.ACTION_RECORD_SCREEN)
+                || action.equals(FlowStep.ACTION_INSTALL_APP)) {
+            return R.drawable.ic_share;
+        }
+        if (action.startsWith("swipe") || action.equals(FlowStep.ACTION_SCROLL)
+                || action.equals(FlowStep.ACTION_DRAG)
+                || action.equals(FlowStep.ACTION_PINCH)
+                || action.equals(FlowStep.ACTION_SCROLL_TO)) {
+            return R.drawable.ic_retry;
+        }
+        if (action.equals(FlowStep.ACTION_LAUNCH) || action.equals(FlowStep.ACTION_CLOSE_APP)
+                || action.equals(FlowStep.ACTION_RESTART_APP)
+                || action.equals(FlowStep.ACTION_CLEAR_APP_DATA)
+                || action.equals(FlowStep.ACTION_UNINSTALL_APP)) {
+            return R.drawable.ic_open;
+        }
+        if (action.equals(FlowStep.ACTION_COMMENT)) {
+            return R.drawable.ic_log;
+        }
+        return R.drawable.ic_edit;
     }
 
     /** 普通点击步骤先建空步骤并直接打开定位编辑；取消时撤销这次添加。 */
@@ -2029,7 +3090,7 @@ final class FlowPage {
             Flow active = liveFlow(flow);
             if (active != null && a.history.undoInto(active)) {
                 saveFlows();
-                rebuildFlowView();
+                rebuildFlowViewKeepingScroll();
                 a.ui.toast("已取消添加点击步骤");
             }
         });
@@ -2103,7 +3164,7 @@ final class FlowPage {
                     flow.steps.add(step);
                     flow.touch();
                     saveFlows();
-                    rebuildFlowView();
+                    rebuildFlowViewKeepingScroll();
                     a.ui.toast("已添加坐标点击，可拖动调整顺序");
                     showUndoBar("已添加坐标点击", () -> {
                         Flow active = liveFlow(flow);
@@ -2111,7 +3172,7 @@ final class FlowPage {
                             saveFlows();
                         }
                         a.ui.toast("已撤销添加");
-                        rebuildFlowView();
+                        rebuildFlowViewKeepingScroll();
                     });
                 });
     }
@@ -2212,6 +3273,16 @@ final class FlowPage {
 
     private static String formatPercent(float value) {
         return String.format(Locale.US, "%.1f", value);
+    }
+
+    /** 旧版本把坐标写进了备注；删除坐标时一并清掉，卡片不再显示残留位置。 */
+    private static void clearCoordinateNote(FlowStep step) {
+        if (step == null || step.note == null) {
+            return;
+        }
+        if (step.note.startsWith("位置：") || step.note.startsWith("坐标兜底：")) {
+            step.note = "";
+        }
     }
 
     private static boolean isClickLike(FlowStep step) {
@@ -2363,7 +3434,7 @@ final class FlowPage {
                     if (index == 0) {
                         exportFlow(flow);
                     } else {
-                        openCodeExport(flow);
+                        exportSingleFlowZip(flow);
                     }
                 });
     }
@@ -2388,10 +3459,52 @@ final class FlowPage {
         return false;
     }
 
-    void openCodeExport(Flow flow) {
-        a.openFlow = flow;
-        codeExportOpen = true;
-        rebuildFlowView();
+    /** 单流程导出与批量导出同格式：pages/ + testcases/ + README.md 打成一个 zip。 */
+    void exportSingleFlowZip(Flow flow) {
+        DisplayMetrics metrics = a.getResources().getDisplayMetrics();
+        String slug = PageObjectExporter.slug(flow);
+        PageObjectExporter.Bundle bundle = PageObjectExporter.exportWithSlug(
+                flow, resolveAppActivity(flow.targetPackage),
+                metrics.widthPixels, metrics.heightPixels, slug);
+        LinkedHashMap<String, String> files = new LinkedHashMap<>();
+        files.put("pages/" + bundle.pageFileName, bundle.pageCode);
+        files.put("testcases/" + bundle.testFileName, bundle.testCode);
+        StringBuilder guide = new StringBuilder();
+        guide.append("# 流程导出说明\n\n")
+                .append("- 流程：").append(flow.name).append("\n")
+                .append("- 导出形式：单个 zip 压缩包，内部包含 `pages/`、`testcases/` 和本说明文档\n")
+                .append("- 压缩包名：").append(slug).append(".zip\n")
+                .append("- 导出位置：`Download/UiProbe/").append(slug)
+                .append(".zip`（Android 10 及以上）\n\n")
+                .append("## 文件对应\n\n")
+                .append("| 流程名 | 页面对象 | 用例文件 | 类名 | 目标应用 |\n")
+                .append("| --- | --- | --- | --- | --- |\n")
+                .append("| ").append(flow.name)
+                .append(" | pages/").append(bundle.pageFileName)
+                .append(" | testcases/").append(bundle.testFileName)
+                .append(" | ").append(bundle.className)
+                .append(" | ").append(flow.targetPackage.isEmpty()
+                        ? "未指定" : flow.targetPackage).append(" |\n\n")
+                .append("## 使用\n\n")
+                .append("1. 解压后，将 `pages/` 和 `testcases/` 复制到 appium-po-framework 项目对应目录。\n")
+                .append("2. 在 `config/environment.ini` 中设置设备、App 包名、Activity 和等待时间。\n")
+                .append("3. 本流程使用的配置片段：\n\n```ini\n")
+                .append(bundle.configSnippet.trim()).append("\n```\n");
+        if (!bundle.warnings.isEmpty()) {
+            guide.append("\n## 待补全\n\n");
+            for (String warning : bundle.warnings) {
+                guide.append("- ").append(warning).append("\n");
+            }
+        }
+        files.put("README.md", guide.toString());
+        String saved = CodeDownloader.saveZip(a, "UiProbe", slug + ".zip", files);
+        if (saved == null) {
+            a.ui.toastLong("导出失败，请检查存储空间后重试");
+            return;
+        }
+        a.ui.toastLong("已导出流程「" + flow.name + "」（pages/ + testcases/ + README.md）到 "
+                + saved);
+        OpLog.info(a, "导出流程自动化代码「" + flow.name + "」压缩包 " + slug + ".zip");
     }
 
     void startRecordingFlow(Flow resumeDraft) {

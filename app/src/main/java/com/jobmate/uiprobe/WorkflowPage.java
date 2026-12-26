@@ -13,6 +13,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import java.util.UUID;
+import java.util.ArrayList;
 
 /**
  * 工作流页（v2.4.0 Apple HIG）：大标题 + 胶囊主按钮 + 系统分段控件
@@ -30,6 +31,11 @@ final class WorkflowPage {
     }
 
     void rebuildWorkflowView() {
+        rebuildWorkflowView(-1);
+    }
+
+    /** 重建工作流页；restoreScrollY > 0 时在首帧布局后恢复旧滚动位置。 */
+    void rebuildWorkflowView(int restoreScrollY) {
         a.workflows.clear();
         a.workflows.addAll(FlowStore.loadWorkflows(a));
         a.flows.clear();
@@ -50,6 +56,7 @@ final class WorkflowPage {
         a.contentFrame.addView(page, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         a.updateBottomBar();
+        a.flowPage.restoreScroll(page, restoreScrollY);
     }
 
     /** 系统返回键从工作流详情回到工作流列表。 */
@@ -64,6 +71,15 @@ final class WorkflowPage {
 
     void saveWorkflows() {
         FlowStore.saveWorkflows(a, a.workflows);
+    }
+
+    /** 当前工作流名称集合，用于新建与重命名时的同名校验。 */
+    private ArrayList<String> workflowNames() {
+        ArrayList<String> names = new ArrayList<>();
+        for (Workflow workflow : a.workflows) {
+            names.add(workflow.name);
+        }
+        return names;
     }
 
     /** IosSegmented：fill 底槽 44 高 12 圆角 + 选中项 card 底 10 圆角（内边距 3）。 */
@@ -110,22 +126,31 @@ final class WorkflowPage {
         header.addView(title, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         Button create = a.flowPage.smallPill("新建", true, R.drawable.ic_plus);
-        create.setOnClickListener(v -> a.promptText("编排名称", "编排", value -> {
-            if (value.isEmpty()) {
-                a.ui.toast("名称不能为空");
+        create.setOnClickListener(v -> {
+            String initial = NameLogic.defaultName("工作流", workflowNames(),
+                    System.currentTimeMillis());
+            a.promptText("工作流名称", initial, value -> {
+            String name = NameLogic.normalize(value);
+            if (name.isEmpty()) {
+                a.ui.toast("工作流名称不能为空");
+                return;
+            }
+            if (NameLogic.contains(workflowNames(), name)) {
+                a.ui.toast("已存在同名工作流「" + name + "」，换一个名称");
                 return;
             }
             Workflow workflow = new Workflow();
             workflow.id = UUID.randomUUID().toString();
-            workflow.name = value;
+            workflow.name = name;
             workflow.createdAt = System.currentTimeMillis();
             workflow.updatedAt = workflow.createdAt;
             a.workflows.add(0, workflow);
             saveWorkflows();
             a.openWorkflow = workflow;
-            a.ui.toast("已创建编排「" + value + "」，添加要引用的流程吧");
+            a.ui.toast("已创建工作流「" + name + "」，添加要引用的流程吧");
             rebuildWorkflowView();
-        }));
+            });
+        });
         header.addView(create);
         page.addView(header);
         page.addView(a.ui.withTop(segmentBar(), 14));
@@ -212,14 +237,30 @@ final class WorkflowPage {
                     a.showScheduleDialog(ScheduleTask.TARGET_WORKFLOW, workflow.id, workflow.name);
                     break;
                 case 2:
-                    a.promptText("重命名编排", workflow.name, value -> {
-                        if (!value.isEmpty()) {
-                            workflow.name = value;
-                            workflow.touch();
-                            saveWorkflows();
-                            a.ui.toast("已重命名为「" + value + "」");
-                            rebuildWorkflowView();
+                    a.promptText("重命名工作流", workflow.name, value -> {
+                        String name = NameLogic.normalize(value);
+                        if (name.isEmpty()) {
+                            a.ui.toast("工作流名称不能为空");
+                            return;
                         }
+                        ArrayList<String> others = new ArrayList<>();
+                        for (Workflow item : a.workflows) {
+                            if (item != workflow) {
+                                others.add(item.name);
+                            }
+                        }
+                        if (NameLogic.contains(others, name)) {
+                            a.ui.toast("已存在同名工作流「" + name + "」，换一个名称");
+                            return;
+                        }
+                        if (name.equals(workflow.name)) {
+                            return;
+                        }
+                        workflow.name = name;
+                        workflow.touch();
+                        saveWorkflows();
+                        a.ui.toast("已重命名为「" + name + "」");
+                        rebuildWorkflowView();
                     });
                     break;
                 default:
@@ -310,9 +351,12 @@ final class WorkflowPage {
             empty.addView(emptyText);
             page.addView(a.ui.withTop(empty, 14));
         }
+        LinearLayout refBox = new LinearLayout(a);
+        refBox.setOrientation(LinearLayout.VERTICAL);
         for (int i = 0; i < workflow.flowIds.size(); i++) {
-            page.addView(buildWorkflowRefCard(workflow, i));
+            refBox.addView(buildWorkflowRefCard(workflow, i));
         }
+        page.addView(refBox);
 
         Button add = a.ui.makeButton();
         add.setText("添加引用流程");
@@ -411,6 +455,7 @@ final class WorkflowPage {
         handle.setOnTouchListener(new View.OnTouchListener() {
             float startY;
             boolean dragging;
+            DragPreview preview;
 
             @Override
             public boolean onTouch(View v, MotionEvent event) {
@@ -427,35 +472,53 @@ final class WorkflowPage {
                         if (!dragging && Math.abs(dy) > a.ui.dp(8)) {
                             dragging = true;
                             card.setElevation(a.ui.dp(8));
+                            preview = new DragPreview(a, card, index);
                         }
                         if (dragging) {
                             card.setTranslationY(dy);
+                            if (preview != null) {
+                                preview.update(dy);
+                            }
                         }
                         return true;
                     }
                     case MotionEvent.ACTION_UP: {
-                        float dy = event.getRawY() - startY;
-                        card.setTranslationY(0);
-                        card.setElevation(0);
+                        int target = index;
+                        DragPreview ended = preview;
+                        preview = null;
+                        if (ended != null) {
+                            target = ended.targetIndex();
+                        }
                         if (v.getParent() != null) {
                             v.getParent().requestDisallowInterceptTouchEvent(false);
                         }
                         if (dragging && card.getParent() != null) {
-                            int cardHeight = Math.max(1, card.getHeight() + a.ui.dp(10));
-                            int target = index + Math.round(dy / cardHeight);
                             target = Math.max(0,
                                     Math.min(workflow.flowIds.size() - 1, target));
                             if (target != index) {
+                                if (ended != null) {
+                                    ended.dismiss(false);
+                                }
                                 workflow.moveRef(index, target);
                                 saveWorkflows();
                                 a.ui.toast("已调整引用顺序");
                                 // 手势分发结束后再重建，避免同步移除正在被触摸的卡片。
                                 rebuildWorkflowViewAfterGesture();
+                                return true;
                             }
                         }
+                        if (ended != null) {
+                            ended.dismiss();
+                        }
+                        card.setTranslationY(0);
+                        card.setElevation(0);
                         return true;
                     }
                     case MotionEvent.ACTION_CANCEL: {
+                        if (preview != null) {
+                            preview.dismiss();
+                            preview = null;
+                        }
                         card.setTranslationY(0);
                         card.setElevation(0);
                         dragging = false;
@@ -475,11 +538,13 @@ final class WorkflowPage {
         if (a.contentFrame == null) {
             return;
         }
+        int restoreScrollY = a.flowPage.flowRoot instanceof android.widget.ScrollView
+                ? ((android.widget.ScrollView) a.flowPage.flowRoot).getScrollY() : -1;
         a.contentFrame.post(() -> {
             if (a.isFinishing() || a.isDestroyed()) {
                 return;
             }
-            rebuildWorkflowView();
+            rebuildWorkflowView(restoreScrollY);
         });
     }
 

@@ -3,11 +3,43 @@ package com.jobmate.uiprobe;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
 
 public class UiNodeTest {
+    @Test
+    public void searchMatchesTextIdDescriptionClassAndPrefixes() {
+        UiNode node = UiNode.from(
+                "登录", "登录按钮", null,
+                "com.demo:id/btn_login", "android.widget.Button",
+                false, true, 10, 20, 110, 70
+        );
+        assertNotNull(node);
+        assertTrue(node.matchesSearch("登录"));
+        assertTrue(node.matchesSearch("LOGIN"));
+        assertTrue(node.matchesSearch("id:btn_login"));
+        assertTrue(node.matchesSearch("text:登录 id:btn_login"));
+        assertTrue(node.matchesSearch("desc:登录按钮"));
+        assertTrue(node.matchesSearch("class:Button"));
+        assertTrue(node.matchesSearch("clickable:true"));
+        assertFalse(node.matchesSearch("clickable:false"));
+        assertFalse(node.matchesSearch("id:not_here"));
+    }
+
+    @Test
+    public void emptySearchMatchesEverything() {
+        UiNode node = UiNode.from(
+                "分享", null, null,
+                "com.demo:id/share", "android.widget.Button",
+                false, true, 0, 0, 100, 100
+        );
+        assertNotNull(node);
+        assertTrue(node.matchesSearch(""));
+        assertTrue(node.matchesSearch("   "));
+    }
+
     @Test
     public void buttonUsesDescriptionAsNameAndTextAsValue() {
         UiNode node = UiNode.from(

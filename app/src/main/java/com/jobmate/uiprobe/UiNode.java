@@ -94,6 +94,71 @@ final class UiNode {
         return format() + " | editable=" + editable;
     }
 
+    /**
+     * 探查页搜索：空格分隔多个关键词（全部命中），支持属性前缀
+     * text: / value: / id: / desc: / class: / clickable: / editable: / bounds:；
+     * 不带前缀时在所有属性里查找。大小写不敏感。
+     */
+    boolean matchesSearch(String query) {
+        String q = query == null ? "" : query.trim().toLowerCase(java.util.Locale.ROOT);
+        if (q.isEmpty()) {
+            return true;
+        }
+        for (String token : q.split("\\s+")) {
+            if (token.isEmpty()) {
+                continue;
+            }
+            int colon = token.indexOf(':');
+            if (colon > 0) {
+                String field = token.substring(0, colon);
+                String value = token.substring(colon + 1);
+                if (!fieldMatches(field, value)) {
+                    return false;
+                }
+            } else if (!allText().contains(token)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private boolean fieldMatches(String field, String value) {
+        switch (field) {
+            case "text":
+            case "name":
+                return name.toLowerCase(java.util.Locale.ROOT).contains(value)
+                        || this.value.toLowerCase(java.util.Locale.ROOT).contains(value)
+                        || description.toLowerCase(java.util.Locale.ROOT).contains(value);
+            case "value":
+                return this.value.toLowerCase(java.util.Locale.ROOT).contains(value);
+            case "id":
+            case "resource-id":
+            case "resourceid":
+                return resourceId.toLowerCase(java.util.Locale.ROOT).contains(value);
+            case "desc":
+            case "description":
+                return description.toLowerCase(java.util.Locale.ROOT).contains(value);
+            case "class":
+            case "classname":
+                return className.toLowerCase(java.util.Locale.ROOT).contains(value);
+            case "clickable":
+                return String.valueOf(clickable).equals(value);
+            case "editable":
+                return String.valueOf(editable).equals(value);
+            case "bounds":
+            case "position":
+                return boundsText().toLowerCase(java.util.Locale.ROOT).contains(value);
+            default:
+                return allText().contains(field + ":" + value);
+        }
+    }
+
+    private String allText() {
+        return (name + " " + this.value + " " + description + " " + resourceId + " "
+                + className + " " + boundsText() + " " + clickable + " " + editable)
+                .toLowerCase(java.util.Locale.ROOT);
+    }
+
     /** 仅由服务在本次采集的节点树上附加；不参与 format/key，兼容旧流程数据。 */
     void attachLocator(UiLocator value) {
         locator = value;

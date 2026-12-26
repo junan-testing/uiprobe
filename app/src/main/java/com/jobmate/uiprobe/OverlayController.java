@@ -366,6 +366,31 @@ final class OverlayController implements RecordingSession.Listener {
         });
     }
 
+    /**
+     * 回放结束：面板自动收起只保留悬浮球。
+     * 面板内不展示“回放完成/结束”之类的提示，结果由外部日志与系统提示承担。
+     */
+    void finishReplay() {
+        replaying = false;
+        replayPaused = false;
+        promptActive = false;
+        replayStatus = "";
+        replayStepName = "";
+        statusNotice = "";
+        expanded = false;
+        panelPlaced = false;
+        handler.post(() -> {
+            if (!attached) {
+                return;
+            }
+            if (docked) {
+                undock();
+            }
+            touchInteraction();
+            refresh();
+        });
+    }
+
     /** 录制/回放结束后在面板顶部显示结果；不自动弹出面板，重新展开或结束回放时可见。 */
     void showNotice(String message) {
         statusNotice = message == null ? "" : message.trim();
@@ -904,6 +929,12 @@ final class OverlayController implements RecordingSession.Listener {
 
     private void buildReplayListBody() {
         List<Flow> flows = FlowStore.loadFlows(context);
+        if (flows.size() > 2) {
+            panelScroll.setMaxHeight(dp(220));
+            panelScroll.setVerticalScrollBarEnabled(true);
+            panelScroll.setScrollbarFadingEnabled(false);
+            panelScroll.requestLayout();
+        }
         boolean selectedExists = false;
         for (Flow flow : flows) {
             if (flow.id.equals(selectedReplayFlowId)) {

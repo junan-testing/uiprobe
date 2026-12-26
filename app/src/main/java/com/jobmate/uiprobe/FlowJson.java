@@ -86,6 +86,9 @@ final class FlowJson {
                 .append(s.right).append(',').append(s.bottom).append("],");
         appendString(out, "inputText", s.inputText).append(',');
         appendString(out, "note", s.note).append(',');
+        out.append("\"params\":");
+        appendParams(out, s.params);
+        out.append(',');
         out.append("\"enabled\":").append(s.enabled).append(',');
         out.append("\"needsLocator\":").append(s.needsLocator).append(',');
         out.append("\"createdAt\":").append(s.createdAt);
@@ -106,6 +109,21 @@ final class FlowJson {
             out.append('}');
         }
         out.append(']');
+    }
+
+    private static void appendParams(StringBuilder out, Map<String, String> params) {
+        out.append('{');
+        boolean first = true;
+        if (params != null) {
+            for (Map.Entry<String, String> entry : params.entrySet()) {
+                if (!first) {
+                    out.append(',');
+                }
+                first = false;
+                appendString(out, entry.getKey(), entry.getValue());
+            }
+        }
+        out.append('}');
     }
 
     private static StringBuilder appendString(StringBuilder out, String key, String value) {
@@ -265,9 +283,27 @@ final class FlowJson {
         }
         s.inputText = string(map, "inputText");
         s.note = string(map, "note");
+        Object params = map.get("params");
+        if (params instanceof Map) {
+            for (Map.Entry<?, ?> entry : ((Map<?, ?>) params).entrySet()) {
+                if (entry.getKey() == null || entry.getValue() == null) {
+                    continue;
+                }
+                String key = String.valueOf(entry.getKey());
+                String paramValue = String.valueOf(entry.getValue());
+                s.setParam(key, paramValue);
+            }
+        }
         s.enabled = !Boolean.FALSE.equals(map.get("enabled"));
         s.needsLocator = Boolean.TRUE.equals(map.get("needsLocator"));
         s.createdAt = number(map, "createdAt");
+        // 旧版坐标点击是 action=click + bounds/比例；没有语义定位时升级为独立动作，
+        // 编辑器只展示坐标字段。
+        if (FlowStep.ACTION_CLICK.equals(s.action)
+                && s.effectiveCandidates().isEmpty()
+                && (s.hasCoordinateFallback() || s.hasBounds())) {
+            s.action = FlowStep.ACTION_CLICK_COORD;
+        }
         s.normalizeStableLocator();
         return s;
     }

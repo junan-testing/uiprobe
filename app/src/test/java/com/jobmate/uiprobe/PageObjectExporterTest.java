@@ -275,9 +275,73 @@ public class PageObjectExporterTest {
         assertTrue(code.contains("mobile: longClickGesture"));
         assertTrue(code.contains("\"duration\": 900"));
         assertTrue(code.contains("mobile: doubleClickGesture"));
-        assertTrue(code.contains("self.driver.swipe("));
+        assertTrue(code.contains("mobile: dragGesture"));
+        assertTrue(!code.contains("self.driver.swipe("));
         assertTrue(code.contains("self.driver.press_keycode(3)"));
         assertTrue(bundle.testCode.contains("# 说明：这一段仅做说明"));
+    }
+
+    @Test
+    public void exportedExtendedActionsUseBasePageAndAppiumApis() {
+        Flow flow = new Flow();
+        flow.name = "框架适配";
+        flow.targetPackage = "com.demo.app";
+
+        FlowStep swipeFind = new FlowStep();
+        swipeFind.action = FlowStep.ACTION_SWIPE_FIND;
+        swipeFind.name = "滑动查找";
+        swipeFind.locatorMode = FlowStep.LOC_RESOURCE_ID;
+        swipeFind.locatorValue = "com.demo.app:id/item";
+        swipeFind.setParam("direction", "向下");
+        swipeFind.setParam("maxCount", "6");
+        flow.steps.add(swipeFind);
+
+        FlowStep waitAppear = new FlowStep();
+        waitAppear.action = FlowStep.ACTION_WAIT_APPEAR;
+        waitAppear.name = "等待出现";
+        waitAppear.locatorMode = FlowStep.LOC_TEXT;
+        waitAppear.locatorValue = "完成";
+        waitAppear.setParam("timeout", "4000");
+        flow.steps.add(waitAppear);
+
+        FlowStep assertText = new FlowStep();
+        assertText.action = FlowStep.ACTION_ASSERT_TEXT_CONTAINS;
+        assertText.name = "断言文本";
+        assertText.locatorMode = FlowStep.LOC_RESOURCE_ID;
+        assertText.locatorValue = "com.demo.app:id/title";
+        assertText.setParam("expected", "成功");
+        flow.steps.add(assertText);
+
+        FlowStep launch = new FlowStep();
+        launch.action = FlowStep.ACTION_LAUNCH;
+        launch.name = "启动指定页";
+        launch.inputText = "com.demo.app";
+        launch.packageName = "com.demo.app";
+        launch.setParam("package", "com.demo.app");
+        launch.setParam("activity", ".MainActivity");
+        flow.steps.add(launch);
+
+        FlowStep close = new FlowStep();
+        close.action = FlowStep.ACTION_CLOSE_APP;
+        close.name = "关闭应用";
+        close.setParam("package", "com.demo.app");
+        flow.steps.add(close);
+
+        FlowStep clear = new FlowStep();
+        clear.action = FlowStep.ACTION_CLEAR_APP_DATA;
+        clear.name = "清除数据";
+        clear.setParam("package", "com.demo.app");
+        flow.steps.add(clear);
+
+        PageObjectExporter.Bundle bundle = PageObjectExporter.export(flow, ".MainActivity");
+        String code = bundle.pageCode;
+        assertTrue(code.contains("self.scroll_to(self.LOCX_1_A, direction=\"down\", max_swipes=6)"));
+        assertTrue(code.contains("self.wait_visible(self.LOCX_2_A, timeout=4.00)"));
+        assertTrue(code.contains("return \"成功\" in self.get_text(self.LOCX_3_A)"));
+        assertTrue(code.contains("self.driver.start_activity(\"com.demo.app\", \".MainActivity\")"));
+        assertTrue(code.contains("self.driver.terminate_app(\"com.demo.app\")"));
+        assertTrue(code.contains("mobile: clearApp"));
+        assertTrue(!code.contains("self.driver.swipe("));
     }
 
     @Test

@@ -121,11 +121,16 @@ final class PageObjectExporter {
                             + "」启动应用缺少包名");
                 } else {
                     String method = "launch_" + number;
+                    String activity = step.param("activity");
+                    String launchCommand = activity.isEmpty()
+                            ? "self.driver.activate_app(" + LocatorPython.pythonString(packageName) + ")"
+                            : "self.driver.start_activity("
+                            + LocatorPython.pythonString(packageName) + ", "
+                            + LocatorPython.pythonString(activity) + ")";
                     methods.add("    @allure.step(" + LocatorPython.pythonString(
                             "启动应用：" + packageName) + ")\n"
                             + "    def " + method + "(self) -> \"" + className + "\":\n"
-                            + "        self.driver.activate_app("
-                            + LocatorPython.pythonString(packageName) + ")\n"
+                            + "        " + launchCommand + "\n"
                             + "        return self");
                     testLines.add("    page." + method + "()");
                 }
@@ -149,26 +154,31 @@ final class PageObjectExporter {
                 StringBuilder body = new StringBuilder();
                 if (!step.param("startX").isEmpty() && !step.param("endX").isEmpty()) {
                     body.append("        size = self.driver.get_window_size()\n")
-                            .append("        self.driver.swipe(\n")
-                            .append("            int(size[\"width\"] * ")
+                            .append("        self.driver.execute_script(\n")
+                            .append("            ")
+                            .append(LocatorPython.pythonString("mobile: dragGesture"))
+                            .append(",\n")
+                            .append("            {\n")
+                            .append("                \"startX\": int(size[\"width\"] * ")
                             .append(String.format(Locale.US, "%.4f",
                                     numberParam(step, "startX", 50d) / 100d))
                             .append("),\n")
-                            .append("            int(size[\"height\"] * ")
+                            .append("                \"startY\": int(size[\"height\"] * ")
                             .append(String.format(Locale.US, "%.4f",
                                     numberParam(step, "startY", 50d) / 100d))
                             .append("),\n")
-                            .append("            int(size[\"width\"] * ")
+                            .append("                \"endX\": int(size[\"width\"] * ")
                             .append(String.format(Locale.US, "%.4f",
                                     numberParam(step, "endX", 50d) / 100d))
                             .append("),\n")
-                            .append("            int(size[\"height\"] * ")
+                            .append("                \"endY\": int(size[\"height\"] * ")
                             .append(String.format(Locale.US, "%.4f",
                                     numberParam(step, "endY", 50d) / 100d))
                             .append("),\n")
-                            .append("            int(")
+                            .append("                \"duration\": ")
                             .append((int) numberParam(step, "duration", 300d))
-                            .append("),\n")
+                            .append(",\n")
+                            .append("            },\n")
                             .append("        )\n");
                 } else {
                     String direction = swipeDirection(step.inputText);
@@ -552,16 +562,12 @@ final class PageObjectExporter {
             }
             int max = FlowStep.ACTION_SWIPE_FIND.equals(action)
                     ? Math.max(1, intParam(step, "maxCount", 5)) : 10;
-            String direction = step.param("direction").isEmpty()
-                    ? "向上" : step.param("direction");
+            String direction = swipeDirection(step.param("direction"));
             methods.add("    @allure.step(" + LocatorPython.pythonString(stepTitle(step)) + ")\n"
                     + "    def " + method + "(self) -> \"" + className + "\":\n"
-                    + "        for _ in range(" + max + "):\n"
-                    + "            if self._any_visible(self." + loc + "):\n"
-                    + "                return self\n"
-                    + "            self.swipe(" + LocatorPython.pythonString(direction)
-                    + ", percent=0.6)\n"
-                    + "        raise AssertionError(\"未找到目标元素\")\n"
+                    + "        self.scroll_to(self." + loc + ", direction="
+                    + LocatorPython.pythonString(direction)
+                    + ", max_swipes=" + max + ")\n"
                     + "        return self");
             testLines.add("    page." + method + "()");
             return true;
@@ -626,21 +632,120 @@ final class PageObjectExporter {
             }
             return true;
         }
-        if (FlowStep.ACTION_CLOSE_APP.equals(action)
-                || FlowStep.ACTION_CLEAR_APP_DATA.equals(action)
-                || FlowStep.ACTION_INSTALL_APP.equals(action)
+        if (FlowStep.ACTION_WAIT_APPEAR.equals(action)
+                || FlowStep.ACTION_WAIT_CLICKABLE.equals(action)) {
+            if (loc == null) {
+                missingLocator(warnings, testLines, number, step);
+                return true;
+            }
+            String waitMethod = FlowStep.ACTION_WAIT_CLICKABLE.equals(action)
+                    ? "wait_clickable" : "wait_visible";
+            double timeout = Math.max(0.2d,
+                    numberParam(step, "timeout", 5000d) / 1000d);
+            methods.add("    @allure.step(" + LocatorPython.pythonString(stepTitle(step)) + ")\n"
+                    + "    def " + method + "(self) -> \"" + className + "\":\n"
+                    + "        self." + waitMethod + "(self." + loc + ", timeout="
+                    + String.format(Locale.US, "%.2f", timeout) + ")\n"
+                    + "        return self");
+            testLines.add("    page." + method + "()");
+            return true;
+        }
+        if (FlowStep.ACTION_ASSERT_TEXT_CONTAINS.equals(action)
+                || FlowStep.ACTION_ASSERT_TEXT_EQUALS.equals(action)) {
+            if (loc == null) {
+                missingLocator(warnings, testLines, number, step);
+                return true;
+            }
+            String expected = LocatorPython.pythonString(step.param("expected"));
+            String check = FlowStep.ACTION_ASSERT_TEXT_CONTAINS.equals(action)
+                    ? expected + " in self.get_text(self." + loc + ")"
+                    : "self.get_text(self." + loc + ") == " + expected;
+            methods.add("    @allure.step(" + LocatorPython.pythonString(stepTitle(step)) + ")\n"
+                    + "    def " + method + "(self) -> bool:\n"
+                    + "        return " + check);
+            testLines.add("    assert page." + method + "()");
+            return true;
+        }
+        if (FlowStep.ACTION_ASSERT_EXISTS.equals(action)
+                || FlowStep.ACTION_ASSERT_VISIBLE.equals(action)) {
+            if (loc == null) {
+                missingLocator(warnings, testLines, number, step);
+                return true;
+            }
+            String check = FlowStep.ACTION_ASSERT_VISIBLE.equals(action)
+                    ? "self.is_visible(self." + loc + ")" : "self.is_present(self." + loc + ")";
+            if (step.flag("negate")) {
+                check = "not " + check;
+            }
+            methods.add("    @allure.step(" + LocatorPython.pythonString(stepTitle(step)) + ")\n"
+                    + "    def " + method + "(self) -> bool:\n"
+                    + "        return " + check);
+            testLines.add("    assert page." + method + "()");
+            return true;
+        }
+        if (FlowStep.ACTION_ASSERT_ATTRIBUTE.equals(action)) {
+            if (loc == null) {
+                missingLocator(warnings, testLines, number, step);
+                return true;
+            }
+            methods.add("    @allure.step(" + LocatorPython.pythonString(stepTitle(step)) + ")\n"
+                    + "    def " + method + "(self) -> bool:\n"
+                    + "        actual = self.get_attribute(self." + loc + ", "
+                    + LocatorPython.pythonString(step.param("attrName")) + ")\n"
+                    + "        return str(actual) == "
+                    + LocatorPython.pythonString(step.param("expected")));
+            testLines.add("    assert page." + method + "()");
+            return true;
+        }
+        if (FlowStep.ACTION_ASSERT_ACTIVITY.equals(action)) {
+            methods.add("    @allure.step(" + LocatorPython.pythonString(stepTitle(step)) + ")\n"
+                    + "    def " + method + "(self) -> bool:\n"
+                    + "        return " + LocatorPython.pythonString(step.param("expected"))
+                    + " in (self.driver.current_activity or \"\")");
+            testLines.add("    assert page." + method + "()");
+            return true;
+        }
+        if (FlowStep.ACTION_INSTALL_APP.equals(action)
                 || FlowStep.ACTION_UNINSTALL_APP.equals(action)
                 || FlowStep.ACTION_RESTART_APP.equals(action)
-                || FlowStep.ACTION_WAIT_APPEAR.equals(action)
-                || FlowStep.ACTION_WAIT_DISAPPEAR.equals(action)
-                || FlowStep.ACTION_WAIT_CLICKABLE.equals(action)
-                || FlowStep.ACTION_ASSERT_TEXT_CONTAINS.equals(action)
-                || FlowStep.ACTION_ASSERT_TEXT_EQUALS.equals(action)
-                || FlowStep.ACTION_ASSERT_EXISTS.equals(action)
-                || FlowStep.ACTION_ASSERT_VISIBLE.equals(action)
-                || FlowStep.ACTION_ASSERT_ATTRIBUTE.equals(action)
+                || FlowStep.ACTION_CLOSE_APP.equals(action)) {
+            String command;
+            if (FlowStep.ACTION_INSTALL_APP.equals(action)) {
+                command = "self.driver.install_app("
+                        + LocatorPython.pythonString(step.param("path")) + ")";
+            } else if (FlowStep.ACTION_UNINSTALL_APP.equals(action)) {
+                command = "self.driver.remove_app("
+                        + LocatorPython.pythonString(step.param("package")) + ")";
+            } else if (FlowStep.ACTION_CLOSE_APP.equals(action)) {
+                command = "self.driver.terminate_app("
+                        + LocatorPython.pythonString(step.param("package")) + ")";
+            } else {
+                String pkg = LocatorPython.pythonString(step.param("package"));
+                command = "杀进程".equals(step.param("mode"))
+                        ? "self.driver.terminate_app(" + pkg + ")\\n"
+                        + "        self.driver.activate_app(" + pkg + ")"
+                        : "self.driver.activate_app(" + pkg + ")";
+            }
+            methods.add("    @allure.step(" + LocatorPython.pythonString(stepTitle(step)) + ")\n"
+                    + "    def " + method + "(self) -> \"" + className + "\":\n"
+                    + "        " + command + "\n"
+                    + "        return self");
+            testLines.add("    page." + method + "()");
+            return true;
+        }
+        if (FlowStep.ACTION_CLEAR_APP_DATA.equals(action)) {
+            methods.add("    @allure.step(" + LocatorPython.pythonString(stepTitle(step)) + ")\n"
+                    + "    def " + method + "(self) -> \"" + className + "\":\n"
+                    + "        self.driver.execute_script("
+                    + LocatorPython.pythonString("mobile: clearApp")
+                    + ", {\"appId\": "
+                    + LocatorPython.pythonString(step.param("package")) + "})\n"
+                    + "        return self");
+            testLines.add("    page." + method + "()");
+            return true;
+        }
+        if (FlowStep.ACTION_WAIT_DISAPPEAR.equals(action)
                 || FlowStep.ACTION_ASSERT_TOAST.equals(action)
-                || FlowStep.ACTION_ASSERT_ACTIVITY.equals(action)
                 || FlowStep.ACTION_ASSERT_SCREENSHOT.equals(action)
                 || FlowStep.ACTION_GET_TEXT.equals(action)
                 || FlowStep.ACTION_GET_ATTRIBUTE.equals(action)

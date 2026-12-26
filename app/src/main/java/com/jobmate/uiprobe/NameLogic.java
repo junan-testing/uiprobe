@@ -62,4 +62,14 @@ final class NameLogic {
                 .format(new Date(nowMillis));
         return unique(prefix + "-" + stamp, existing);
     }
+
+    /** 中文按拼音、英文忽略大小写的名称排序；空名排最后。 */
+    static int compareNames(String left, String right) {
+        String a = normalize(left);
+        String b = normalize(right);
+        if (a.isEmpty() || b.isEmpty()) {
+            return a.isEmpty() ? (b.isEmpty() ? 0 : 1) : -1;
+        }
+        return java.text.Collator.getInstance(Locale.CHINA).compare(a, b);
+    }
 }

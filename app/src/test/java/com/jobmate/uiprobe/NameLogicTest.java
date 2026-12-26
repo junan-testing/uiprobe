@@ -48,4 +48,12 @@ public class NameLogicTest {
                 Collections.singletonList(first), now);
         assertEquals(first + "-2", collided);
     }
+
+    @Test
+    public void compareNamesPutsEmptyNamesLast() {
+        assertEquals(0, NameLogic.compareNames("流程A", "流程A"));
+        assertEquals(1, NameLogic.compareNames("", "流程A"));
+        assertEquals(-1, NameLogic.compareNames("流程A", ""));
+        assertEquals(0, NameLogic.compareNames("", ""));
+    }
 }

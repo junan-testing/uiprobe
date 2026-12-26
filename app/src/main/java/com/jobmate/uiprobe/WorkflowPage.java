@@ -7,6 +7,7 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -14,6 +15,7 @@ import android.widget.TextView;
 
 import java.util.UUID;
 import java.util.ArrayList;
+import java.util.Locale;
 
 /**
  * 工作流页（v2.4.0 Apple HIG）：大标题 + 胶囊主按钮 + 系统分段控件
@@ -21,6 +23,7 @@ import java.util.ArrayList;
  */
 final class WorkflowPage {
     final MainActivity a;
+    String workflowQuery = "";
 
     WorkflowPage(MainActivity activity) {
         this.a = activity;
@@ -130,25 +133,25 @@ final class WorkflowPage {
             String initial = NameLogic.defaultName("工作流", workflowNames(),
                     System.currentTimeMillis());
             a.promptText("工作流名称", initial, value -> {
-            String name = NameLogic.normalize(value);
-            if (name.isEmpty()) {
-                a.ui.toast("工作流名称不能为空");
-                return;
-            }
-            if (NameLogic.contains(workflowNames(), name)) {
-                a.ui.toast("已存在同名工作流「" + name + "」，换一个名称");
-                return;
-            }
-            Workflow workflow = new Workflow();
-            workflow.id = UUID.randomUUID().toString();
-            workflow.name = name;
-            workflow.createdAt = System.currentTimeMillis();
-            workflow.updatedAt = workflow.createdAt;
-            a.workflows.add(0, workflow);
-            saveWorkflows();
-            a.openWorkflow = workflow;
-            a.ui.toast("已创建工作流「" + name + "」，添加要引用的流程吧");
-            rebuildWorkflowView();
+                String name = NameLogic.normalize(value);
+                if (name.isEmpty()) {
+                    a.ui.toast("工作流名称不能为空");
+                    return;
+                }
+                if (NameLogic.contains(workflowNames(), name)) {
+                    a.ui.toast("已存在同名工作流「" + name + "」，换一个名称");
+                    return;
+                }
+                Workflow workflow = new Workflow();
+                workflow.id = UUID.randomUUID().toString();
+                workflow.name = name;
+                workflow.createdAt = System.currentTimeMillis();
+                workflow.updatedAt = workflow.createdAt;
+                a.workflows.add(0, workflow);
+                saveWorkflows();
+                a.openWorkflow = workflow;
+                a.ui.toast("已创建工作流「" + name + "」，添加要引用的流程吧");
+                rebuildWorkflowView();
             });
         });
         header.addView(create);
@@ -157,6 +160,37 @@ final class WorkflowPage {
         page.addView(a.ui.withTop(a.ui.text("把多个流程按顺序引用组合成业务编排，"
                 + "修改源流程会自动同步", 14, R.color.ui_secondary, a.WEIGHT_REGULAR), 8));
 
+        final LinearLayout resultsBox = new LinearLayout(a);
+        resultsBox.setOrientation(LinearLayout.VERTICAL);
+        final EditText[] searchHolder = new EditText[1];
+        LinearLayout searchBox = a.ui.searchBox("搜索编排名称", workflowQuery,
+                searchHolder, query -> {
+                    workflowQuery = query;
+                    populateWorkflowList(resultsBox);
+                });
+        LinearLayout.LayoutParams searchParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        searchParams.topMargin = a.ui.dp(10);
+        page.addView(searchBox, searchParams);
+        page.addView(resultsBox);
+        populateWorkflowList(resultsBox);
+        return a.flowPage.scrollPage(page);
+    }
+
+    /** 编排列表按名称排序，并按搜索框过滤。 */
+    void populateWorkflowList(LinearLayout box) {
+        box.removeAllViews();
+        ArrayList<Workflow> sorted = new ArrayList<>(a.workflows);
+        sorted.sort((left, right) -> NameLogic.compareNames(left.name, right.name));
+        ArrayList<Workflow> shown = new ArrayList<>();
+        String query = NameLogic.normalize(workflowQuery).toLowerCase(Locale.ROOT);
+        for (Workflow workflow : sorted) {
+            if (query.isEmpty()
+                    || NameLogic.normalize(workflow.name).toLowerCase(Locale.ROOT)
+                    .contains(query)) {
+                shown.add(workflow);
+            }
+        }
         if (a.workflows.isEmpty()) {
             LinearLayout empty = a.ui.card();
             TextView emptyText = a.ui.text("还没有编排\n点「新建」，再把同步、海投等流程"
@@ -166,9 +200,20 @@ final class WorkflowPage {
             emptyText.setLineSpacing(0, 1.25f);
             emptyText.setPadding(0, a.ui.dp(10), 0, a.ui.dp(10));
             empty.addView(emptyText);
-            page.addView(a.ui.withTop(empty, 14));
+            box.addView(a.ui.withTop(empty, 14));
+            return;
         }
-        for (Workflow workflow : a.workflows) {
+        if (shown.isEmpty()) {
+            LinearLayout empty = a.ui.card();
+            TextView emptyText = a.ui.text("没有找到匹配的编排",
+                    14, R.color.ui_secondary, a.WEIGHT_REGULAR);
+            emptyText.setGravity(Gravity.CENTER);
+            emptyText.setPadding(0, a.ui.dp(16), 0, a.ui.dp(16));
+            empty.addView(emptyText);
+            box.addView(a.ui.withTop(empty, 14));
+            return;
+        }
+        for (Workflow workflow : shown) {
             LinearLayout item = a.ui.card();
             LinearLayout titleRow = a.ui.row();
             titleRow.setGravity(Gravity.TOP);
@@ -213,15 +258,12 @@ final class WorkflowPage {
                 showWorkflowMenu(workflow);
                 return true;
             });
-            page.addView(a.ui.withTop(item, 12));
+            box.addView(a.ui.withTop(item, 12));
         }
-        if (!a.workflows.isEmpty()) {
-            TextView foot = a.ui.text("删除被引用的流程会被拦截并列出引用方",
-                    12, R.color.ui_tertiary, a.WEIGHT_REGULAR);
-            foot.setGravity(Gravity.CENTER);
-            page.addView(a.ui.withTop(foot, 16));
-        }
-        return a.flowPage.scrollPage(page);
+        TextView foot = a.ui.text("删除被引用的流程会被拦截并列出引用方",
+                12, R.color.ui_tertiary, a.WEIGHT_REGULAR);
+        foot.setGravity(Gravity.CENTER);
+        box.addView(a.ui.withTop(foot, 16));
     }
 
     void showWorkflowMenu(Workflow workflow) {

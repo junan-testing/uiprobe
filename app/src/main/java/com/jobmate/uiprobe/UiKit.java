@@ -6,11 +6,14 @@ import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.text.TextUtils;
+import android.text.Editable;
+import android.text.TextWatcher;
 import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -270,6 +273,65 @@ final class UiKit {
 
     int dp(float value) {
         return Math.round(value * a.getResources().getDisplayMetrics().density);
+    }
+
+    /**
+     * 全站统一搜索框：inputBg 底 + 发丝边 + 搜索图标 + 清空按钮，
+     * 与设置页操作日志搜索保持一致；holder[0] 返回内部 EditText。
+     */
+    LinearLayout searchBox(String hint, String initial, final EditText[] holder,
+                           java.util.function.Consumer<String> onChange) {
+        LinearLayout box = row();
+        box.setMinimumHeight(dp(44));
+        box.setBackground(outlined(a.palette.inputBg, 12, a.palette.separator));
+        box.setPadding(dp(12), 0, dp(8), 0);
+        ImageView icon = new ImageView(a);
+        icon.setImageResource(R.drawable.ic_search_line);
+        icon.setColorFilter(a.palette.secondary);
+        box.addView(icon, new LinearLayout.LayoutParams(dp(18), dp(18)));
+        final EditText search = new EditText(a);
+        search.setSingleLine(true);
+        search.setHint(hint);
+        search.setTextSize(15);
+        search.setHintTextColor(a.palette.placeholder);
+        search.setTextColor(a.palette.text);
+        search.setBackgroundColor(0x00000000);
+        search.setPadding(dp(8), dp(10), dp(8), dp(10));
+        search.setContentDescription(hint);
+        search.setText(initial == null ? "" : initial);
+        final ImageView clear = new ImageView(a);
+        clear.setImageResource(R.drawable.ic_close);
+        clear.setColorFilter(a.palette.secondary);
+        clear.setPadding(dp(8), dp(8), dp(8), dp(8));
+        clear.setContentDescription("清空搜索");
+        clear.setBackground(pressable(0x00000000, 999, 0x1A));
+        clear.setVisibility(initial != null && !initial.isEmpty() ? View.VISIBLE : View.GONE);
+        clear.setOnClickListener(v -> search.setText(""));
+        search.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+            }
+
+            @Override
+            public void afterTextChanged(Editable s) {
+                clear.setVisibility(s.length() == 0 ? View.GONE : View.VISIBLE);
+                if (onChange != null) {
+                    onChange.accept(s.toString());
+                }
+            }
+        });
+        LinearLayout.LayoutParams searchParams = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        box.addView(search, searchParams);
+        box.addView(clear, new LinearLayout.LayoutParams(dp(36), dp(36)));
+        if (holder != null && holder.length > 0) {
+            holder[0] = search;
+        }
+        return box;
     }
 
     void toast(String message) {

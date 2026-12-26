@@ -929,6 +929,7 @@ final class OverlayController implements RecordingSession.Listener {
 
     private void buildReplayListBody() {
         List<Flow> flows = FlowStore.loadFlows(context);
+        flows.sort((left, right) -> NameLogic.compareNames(left.name, right.name));
         if (flows.size() > 2) {
             panelScroll.setMaxHeight(dp(220));
             panelScroll.setVerticalScrollBarEnabled(true);

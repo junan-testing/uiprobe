@@ -158,32 +158,16 @@ final class ProbePage {
         header.addView(namesHeader, namesParams);
 
         // 控件列表搜索：文本、资源 ID、描述、类名、值等属性；多个关键词用空格 AND 查询。
-        searchInput = a.editText("");
-        searchInput.setHint("搜索控件：文本 / 资源 ID / 描述 / 类名 / 值");
-        searchInput.setContentDescription("按属性搜索控件");
-        searchInput.setSingleLine(true);
-        searchInput.setTextSize(14);
-        searchInput.setBackground(a.ui.round(a.palette.fill, 12));
-        searchInput.setPadding(a.ui.dp(14), 0, a.ui.dp(14), 0);
-        searchInput.addTextChangedListener(new TextWatcher() {
-            @Override
-            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
-            }
-
-            @Override
-            public void onTextChanged(CharSequence s, int start, int before, int count) {
-            }
-
-            @Override
-            public void afterTextChanged(Editable s) {
-                applyFilter();
-            }
-        });
+        final EditText[] searchHolder = new EditText[1];
+        LinearLayout searchBox = a.ui.searchBox(
+                "搜索控件：文本 / 资源 ID / 描述 / 类名 / 值", "", searchHolder,
+                query -> applyFilter());
+        searchInput = searchHolder[0];
         LinearLayout.LayoutParams searchParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, a.ui.dp(46));
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         searchParams.topMargin = a.ui.dp(10);
         searchParams.bottomMargin = a.ui.dp(4);
-        header.addView(searchInput, searchParams);
+        header.addView(searchBox, searchParams);
 
         listView = new ListView(a);
         listView.setBackgroundColor(c(R.color.ui_bg));

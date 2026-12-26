@@ -11,10 +11,13 @@ import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.provider.Settings;
 import android.text.Editable;
+import android.text.SpannableStringBuilder;
 import android.text.Spanned;
 import android.text.TextWatcher;
 import android.text.TextUtils;
 import android.text.style.ForegroundColorSpan;
+import android.text.style.RelativeSizeSpan;
+import android.text.style.StyleSpan;
 import android.view.Gravity;
 import android.view.DragEvent;
 import android.view.MotionEvent;
@@ -40,6 +43,8 @@ import java.util.List;
 import java.util.Set;
 import java.util.Locale;
 import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * 流程页（v2.4.0 Apple HIG）：流程列表 / 流程详情 / 步骤卡片 / 重命名、复制、导出、
@@ -49,6 +54,8 @@ final class FlowPage {
     final MainActivity a;
     final ArrayList<FlowFolder> folders = new ArrayList<>();
     String openFolderId = "";
+    String flowListQuery = "";
+    String folderFlowQuery = "";
     View flowRoot;
     boolean codeExportOpen;
 
@@ -263,6 +270,19 @@ final class FlowPage {
                 14, R.color.ui_secondary, a.WEIGHT_REGULAR);
         page.addView(a.ui.withTop(subtitle, 6));
 
+        final LinearLayout flowListBox = new LinearLayout(a);
+        flowListBox.setOrientation(LinearLayout.VERTICAL);
+        final EditText[] searchHolder = new EditText[1];
+        LinearLayout searchBox = a.ui.searchBox("搜索流程或文件夹", flowListQuery,
+                searchHolder, query -> {
+                    flowListQuery = query;
+                    populateFlowListResults(flowListBox);
+                });
+        LinearLayout.LayoutParams searchParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        searchParams.topMargin = a.ui.dp(10);
+        page.addView(searchBox, searchParams);
+
         Flow draft = RecordingSession.isRecording() ? null : FlowStore.loadDraft(a);
         if (draft != null) {
             LinearLayout banner = a.ui.card();
@@ -312,34 +332,76 @@ final class FlowPage {
             page.addView(a.ui.withTop(banner, 12));
         }
 
+        page.addView(flowListBox);
+        populateFlowListResults(flowListBox);
+        return scrollPage(page);
+    }
+
+    /** 流程页列表：按名称排序 + 搜索；流程在文件夹里时先显示文件夹，点进去只显示匹配项。 */
+    void populateFlowListResults(LinearLayout box) {
+        box.removeAllViews();
+        String query = NameLogic.normalize(flowListQuery).toLowerCase(Locale.ROOT);
+        ArrayList<FlowFolder> sortedFolders = new ArrayList<>(folders);
+        sortedFolders.sort((left, right) -> NameLogic.compareNames(left.name, right.name));
+
         ArrayList<Flow> rootFlows = new ArrayList<>();
         for (Flow flow : a.flows) {
             if (flow.folderId == null || flow.folderId.isEmpty()) {
                 rootFlows.add(flow);
             }
         }
+        rootFlows.sort((left, right) -> NameLogic.compareNames(left.name, right.name));
 
-        // 文件夹始终固定在所有流程卡片上方。
-        LinearLayout folderHead = a.ui.row();
-        TextView folderTitle = a.ui.text("文件夹", 17, R.color.ui_text, a.WEIGHT_BOLD);
-        folderHead.addView(folderTitle, new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        Button newFolder = smallPill("新建文件夹", false, R.drawable.ic_folder);
-        newFolder.setOnClickListener(v -> createFolder());
-        folderHead.addView(newFolder);
-        page.addView(a.ui.withTop(folderHead, 18));
-        if (folders.isEmpty()) {
-            TextView none = a.ui.text("还没有文件夹。新建后，长按流程卡拖拽手柄，拖到文件夹卡片上即可归入。",
-                    12, R.color.ui_tertiary, a.WEIGHT_REGULAR);
-            none.setLineSpacing(0, 1.2f);
-            page.addView(a.ui.withTop(none, 6));
-        } else {
-            for (FlowFolder folder : folders) {
-                page.addView(buildFolderCard(folder));
+        ArrayList<FlowFolder> shownFolders = new ArrayList<>();
+        ArrayList<String> folderFilters = new ArrayList<>();
+        for (FlowFolder folder : sortedFolders) {
+            boolean nameMatch = query.isEmpty()
+                    || NameLogic.normalize(folder.name).toLowerCase(Locale.ROOT).contains(query);
+            ArrayList<Flow> matches = new ArrayList<>();
+            for (Flow flow : a.flows) {
+                if (folder.id.equals(flow.folderId)
+                        && (query.isEmpty()
+                        || NameLogic.normalize(flow.name).toLowerCase(Locale.ROOT).contains(query))) {
+                    matches.add(flow);
+                }
+            }
+            boolean flowMatch = !query.isEmpty() && !matches.isEmpty();
+            if (query.isEmpty() || nameMatch || flowMatch) {
+                shownFolders.add(folder);
+                folderFilters.add(flowMatch ? flowListQuery : "");
             }
         }
 
-        if (rootFlows.isEmpty()) {
+        ArrayList<Flow> shownFlows = new ArrayList<>();
+        for (Flow flow : rootFlows) {
+            if (query.isEmpty()
+                    || NameLogic.normalize(flow.name).toLowerCase(Locale.ROOT).contains(query)) {
+                shownFlows.add(flow);
+            }
+        }
+
+        if (query.isEmpty() || !shownFolders.isEmpty()) {
+            LinearLayout folderHead = a.ui.row();
+            TextView folderTitle = a.ui.text("文件夹", 17, R.color.ui_text, a.WEIGHT_BOLD);
+            folderHead.addView(folderTitle, new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            Button newFolder = smallPill("新建文件夹", false, R.drawable.ic_folder);
+            newFolder.setOnClickListener(v -> createFolder());
+            folderHead.addView(newFolder);
+            box.addView(a.ui.withTop(folderHead, 18));
+            if (shownFolders.isEmpty()) {
+                TextView none = a.ui.text("还没有文件夹。新建后，长按流程卡拖拽手柄，拖到文件夹卡片上即可归入。",
+                        12, R.color.ui_tertiary, a.WEIGHT_REGULAR);
+                none.setLineSpacing(0, 1.2f);
+                box.addView(a.ui.withTop(none, 6));
+            } else {
+                for (int i = 0; i < shownFolders.size(); i++) {
+                    box.addView(buildFolderCard(shownFolders.get(i), folderFilters.get(i)));
+                }
+            }
+        }
+
+        if (query.isEmpty() && shownFolders.isEmpty() && shownFlows.isEmpty()) {
             LinearLayout empty = a.ui.card();
             String message = a.flows.isEmpty()
                     ? "还没有流程\n点「开始录制」，切到目标应用操作，悬浮球点停止后命名保存。"
@@ -349,20 +411,41 @@ final class FlowPage {
             emptyText.setLineSpacing(0, 1.25f);
             emptyText.setPadding(0, a.ui.dp(12), 0, a.ui.dp(12));
             empty.addView(emptyText);
-            page.addView(a.ui.withTop(empty, 14));
-        } else {
-            for (Flow flow : rootFlows) {
-                page.addView(buildFlowCard(flow, !folders.isEmpty()));
+            box.addView(a.ui.withTop(empty, 14));
+        } else if (query.isEmpty() && shownFlows.isEmpty()) {
+            LinearLayout empty = a.ui.card();
+            TextView emptyText = a.ui.text(
+                    "流程页面暂时没有流程\n文件夹里的流程点进去查看，或从文件夹菜单移出。",
+                    14, R.color.ui_secondary, a.WEIGHT_REGULAR);
+            emptyText.setGravity(Gravity.CENTER);
+            emptyText.setLineSpacing(0, 1.25f);
+            emptyText.setPadding(0, a.ui.dp(12), 0, a.ui.dp(12));
+            empty.addView(emptyText);
+            box.addView(a.ui.withTop(empty, 14));
+        } else if (!shownFlows.isEmpty()) {
+            for (Flow flow : shownFlows) {
+                box.addView(buildFlowCard(flow, !folders.isEmpty()));
             }
             TextView foot = a.ui.text("流程保存在本机 · 长按卡片更多操作 · 拖拽手柄放入文件夹",
                     12, R.color.ui_tertiary, a.WEIGHT_REGULAR);
             foot.setGravity(Gravity.CENTER);
-            page.addView(a.ui.withTop(foot, 16));
+            box.addView(a.ui.withTop(foot, 16));
+        } else if (!query.isEmpty() && shownFolders.isEmpty()) {
+            LinearLayout empty = a.ui.card();
+            TextView emptyText = a.ui.text("没有找到匹配的文件夹或流程",
+                    14, R.color.ui_secondary, a.WEIGHT_REGULAR);
+            emptyText.setGravity(Gravity.CENTER);
+            emptyText.setPadding(0, a.ui.dp(16), 0, a.ui.dp(16));
+            empty.addView(emptyText);
+            box.addView(a.ui.withTop(empty, 14));
         }
-        return scrollPage(page);
     }
 
     View buildFolderCard(FlowFolder folder) {
+        return buildFolderCard(folder, "");
+    }
+
+    View buildFolderCard(FlowFolder folder, String openFilter) {
         LinearLayout item = a.ui.card();
         LinearLayout row = a.ui.row();
         ImageView icon = new ImageView(a);
@@ -379,16 +462,32 @@ final class FlowPage {
         name.setSingleLine(true);
         name.setEllipsize(TextUtils.TruncateAt.END);
         main.addView(name);
+        String query = NameLogic.normalize(openFilter).toLowerCase(Locale.ROOT);
+        String meta = query.isEmpty()
+                ? countFolderFlows(folder.id) + " 个流程 · 点击查看"
+                : countFolderMatches(folder.id, query) + " 个匹配 · 点击查看";
         main.addView(a.ui.withTop(a.ui.text(
-                countFolderFlows(folder.id) + " 个流程 · 点击查看", 13,
+                meta, 13,
                 R.color.ui_secondary, a.WEIGHT_REGULAR), 2));
         row.addView(main, mainParams);
         row.addView(a.moreButton("文件夹「" + folder.name + "」的更多操作",
                 v -> showFolderMenu(folder)));
         item.addView(row);
-        item.setOnClickListener(v -> openFolder(folder));
+        item.setOnClickListener(v -> openFolder(folder, openFilter));
         item.setOnDragListener((v, event) -> handleFolderDrag(v, folder, event));
         return a.ui.withTop(item, 10);
+    }
+
+    int countFolderMatches(String folderId, String query) {
+        int count = 0;
+        for (Flow flow : a.flows) {
+            if (folderId.equals(flow.folderId)
+                    && NameLogic.normalize(flow.name).toLowerCase(Locale.ROOT)
+                    .contains(query)) {
+                count++;
+            }
+        }
+        return count;
     }
 
     View buildFolderView() {
@@ -429,6 +528,19 @@ final class FlowPage {
                 countFolderFlows(folder.id) + " 个流程", 14, R.color.ui_secondary,
                 a.WEIGHT_REGULAR), 4));
 
+        final LinearLayout folderContentsBox = new LinearLayout(a);
+        folderContentsBox.setOrientation(LinearLayout.VERTICAL);
+        final EditText[] folderSearchHolder = new EditText[1];
+        LinearLayout folderSearchBox = a.ui.searchBox("搜索当前文件夹内的流程",
+                folderFlowQuery, folderSearchHolder, query -> {
+                    folderFlowQuery = query;
+                    populateFolderContents(folder, folderContentsBox);
+                });
+        LinearLayout.LayoutParams folderSearchParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        folderSearchParams.topMargin = a.ui.dp(10);
+        page.addView(folderSearchBox, folderSearchParams);
+
         Button batch = smallPill("导出", true, R.drawable.ic_download);
         batch.setOnClickListener(v -> exportFolder(folder));
         Button openExport = smallPill("查看导出文件", false, R.drawable.ic_folder);
@@ -441,28 +553,46 @@ final class FlowPage {
         openParams.setMarginStart(a.ui.dp(8));
         actions.addView(openExport, openParams);
         page.addView(a.ui.withTop(actions, 12));
+        page.addView(folderContentsBox);
+        populateFolderContents(folder, folderContentsBox);
+        return scrollPage(page);
+    }
 
+    /** 文件夹内列表：按名称排序，并按当前搜索结果过滤。 */
+    void populateFolderContents(FlowFolder folder, LinearLayout box) {
+        box.removeAllViews();
         ArrayList<Flow> contents = new ArrayList<>();
         for (Flow flow : a.flows) {
             if (folder.id.equals(flow.folderId)) {
                 contents.add(flow);
             }
         }
-        if (contents.isEmpty()) {
+        contents.sort((left, right) -> NameLogic.compareNames(left.name, right.name));
+        String query = NameLogic.normalize(folderFlowQuery).toLowerCase(Locale.ROOT);
+        ArrayList<Flow> shown = new ArrayList<>();
+        for (Flow flow : contents) {
+            if (query.isEmpty()
+                    || NameLogic.normalize(flow.name).toLowerCase(Locale.ROOT).contains(query)) {
+                shown.add(flow);
+            }
+        }
+        if (shown.isEmpty()) {
             LinearLayout empty = a.ui.card();
-            TextView emptyText = a.ui.text("这个文件夹还没有流程\n回到流程页，把流程拖到文件夹上，或在流程更多操作里选「移动到」。",
-                    14, R.color.ui_secondary, a.WEIGHT_REGULAR);
+            String message = contents.isEmpty()
+                    ? "这个文件夹还没有流程\n回到流程页，把流程拖到文件夹上，或在流程更多操作里选「移动到」。"
+                    : "没有找到匹配的流程";
+            TextView emptyText = a.ui.text(message, 14, R.color.ui_secondary,
+                    a.WEIGHT_REGULAR);
             emptyText.setGravity(Gravity.CENTER);
             emptyText.setLineSpacing(0, 1.25f);
             emptyText.setPadding(0, a.ui.dp(12), 0, a.ui.dp(12));
             empty.addView(emptyText);
-            page.addView(a.ui.withTop(empty, 14));
-        } else {
-            for (Flow flow : contents) {
-                page.addView(buildFlowCard(flow, false));
-            }
+            box.addView(a.ui.withTop(empty, 14));
+            return;
         }
-        return scrollPage(page);
+        for (Flow flow : shown) {
+            box.addView(buildFlowCard(flow, false));
+        }
     }
 
     View buildFlowCard(Flow flow, boolean draggable) {
@@ -573,7 +703,12 @@ final class FlowPage {
     }
 
     void openFolder(FlowFolder folder) {
+        openFolder(folder, "");
+    }
+
+    void openFolder(FlowFolder folder, String filter) {
         openFolderId = folder.id;
+        folderFlowQuery = filter == null ? "" : filter;
         a.openFlow = null;
         codeExportOpen = false;
         rebuildFlowView();
@@ -1243,6 +1378,9 @@ final class FlowPage {
             card.addView(divider, dividerParams);
             LinearLayout detailBox = new LinearLayout(a);
             detailBox.setOrientation(LinearLayout.VERTICAL);
+            // 与步骤名称的文字起点对齐（卡片左内边距 14dp + 序号 26dp + 间距 10dp = 50dp，
+            // 相对卡片内容区缩进 36dp），属性值紧跟在属性名后面。
+            detailBox.setPadding(a.ui.dp(36), 0, 0, 0);
             String[] lines = detail.split("\n");
             for (int lineIndex = 0; lineIndex < lines.length; lineIndex++) {
                 String line = lines[lineIndex];
@@ -1252,25 +1390,27 @@ final class FlowPage {
                 if (value.trim().isEmpty()) {
                     continue;
                 }
-                LinearLayout row = new LinearLayout(a);
-                row.setOrientation(LinearLayout.HORIZONTAL);
-                row.setGravity(Gravity.TOP);
-                TextView key = a.ui.text(label + "：", 12, R.color.ui_secondary,
+                SpannableStringBuilder lineText = new SpannableStringBuilder();
+                int labelStart = lineText.length();
+                lineText.append(label).append("：");
+                lineText.setSpan(new ForegroundColorSpan(a.palette.secondary),
+                        labelStart, lineText.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                lineText.setSpan(new RelativeSizeSpan(0.95f),
+                        labelStart, lineText.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                int valueStart = lineText.length();
+                lineText.append(value.trim());
+                lineText.setSpan(new ForegroundColorSpan(a.palette.text),
+                        valueStart, lineText.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                lineText.setSpan(new StyleSpan(Typeface.BOLD),
+                        valueStart, lineText.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                TextView detailView = a.ui.text(lineText, 12.5f, R.color.ui_text,
                         a.WEIGHT_REGULAR);
-                key.setSingleLine(true);
-                key.setMaxWidth(a.ui.dp(78));
-                TextView val = a.ui.text(value.trim(), 12.5f, R.color.ui_text,
-                        a.WEIGHT_MEDIUM);
-                val.setLineSpacing(0, 1.18f);
-                row.addView(key, new LinearLayout.LayoutParams(
-                        a.ui.dp(78), ViewGroup.LayoutParams.WRAP_CONTENT));
-                row.addView(val, new LinearLayout.LayoutParams(
-                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                detailView.setLineSpacing(0, 1.22f);
                 LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.WRAP_CONTENT);
                 rowParams.topMargin = lineIndex == 0 ? a.ui.dp(8) : a.ui.dp(5);
-                detailBox.addView(row, rowParams);
+                detailBox.addView(detailView, rowParams);
             }
             card.addView(detailBox);
         }
@@ -2473,17 +2613,22 @@ final class FlowPage {
                 }
                 final String[] state = {current};
                 choices.put(param.key, state);
-                LinearLayout list = new LinearLayout(a);
-                list.setOrientation(LinearLayout.VERTICAL);
+                LinearLayout group = new LinearLayout(a);
+                boolean grid = param.options.length <= 4;
+                group.setOrientation(grid ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+                group.setBackground(a.ui.round(a.palette.fill, 12));
+                group.setPadding(a.ui.dp(3), a.ui.dp(3), a.ui.dp(3), a.ui.dp(3));
                 ArrayList<Button> buttons = new ArrayList<>();
                 for (int i = 0; i < param.options.length; i++) {
                     final String option = param.options[i];
                     Button button = a.ui.makeButton();
                     button.setText(option);
-                    button.setTextSize(13);
-                    button.setMinHeight(a.ui.dp(40));
-                    button.setMinimumHeight(a.ui.dp(40));
-                    button.setPadding(a.ui.dp(10), 0, a.ui.dp(10), 0);
+                    button.setTextSize(12.5f);
+                    button.setMinHeight(a.ui.dp(38));
+                    button.setMinimumHeight(a.ui.dp(38));
+                    button.setMinWidth(0);
+                    button.setMinimumWidth(0);
+                    button.setPadding(a.ui.dp(6), 0, a.ui.dp(6), 0);
                     a.ui.styleSegment(button, option.equals(state[0]));
                     button.setOnClickListener(v -> {
                         state[0] = option;
@@ -2493,14 +2638,22 @@ final class FlowPage {
                         }
                     });
                     buttons.add(button);
-                    LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT, a.ui.dp(40));
-                    if (i > 0) {
-                        params.topMargin = a.ui.dp(4);
+                    LinearLayout.LayoutParams params;
+                    if (grid) {
+                        params = new LinearLayout.LayoutParams(0, a.ui.dp(38), 1f);
+                        if (i > 0) {
+                            params.setMarginStart(a.ui.dp(2));
+                        }
+                    } else {
+                        params = new LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT, a.ui.dp(40));
+                        if (i > 0) {
+                            params.topMargin = a.ui.dp(2);
+                        }
                     }
-                    list.addView(button, params);
+                    group.addView(button, params);
                 }
-                content.addView(a.ui.withTop(list, 6));
+                content.addView(a.ui.withTop(group, 6));
             } else if (ActionCatalog.BOOL.equals(param.type)) {
                 final boolean[] state = {step.flag(param.key)
                         || "1".equals(param.defaultValue)};
@@ -2545,10 +2698,19 @@ final class FlowPage {
                             ? step.coordinateXRatio : step.coordinateYRatio;
                     initial = formatPercent(ratio * 100f);
                 }
-                EditText input = ActionCatalog.MULTILINE.equals(param.type)
+                boolean codeField = "code".equals(param.key)
+                        || "condition".equals(param.key);
+                EditText input = codeField
+                        ? createCodeEditor(initial, param.hint, param)
+                        : ActionCatalog.MULTILINE.equals(param.type)
                         ? multilineInput(initial, param.hint, 3)
                         : a.editText(initial);
-                if (!ActionCatalog.MULTILINE.equals(param.type)) {
+                if (codeField) {
+                    content.addView(input, new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT));
+                    addCodeHintChips(content, input, param);
+                } else if (!ActionCatalog.MULTILINE.equals(param.type)) {
                     input.setContentDescription(param.label);
                     if (ActionCatalog.NUMBER.equals(param.type)) {
                         input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
@@ -2659,6 +2821,143 @@ final class FlowPage {
                     a.ui.toast(step.needsLocator
                             ? "已保存步骤；还需要填写控件文字或控件 ID" : "已保存步骤");
                 });
+    }
+
+    private static final Pattern CODE_TOKEN = Pattern.compile(
+            "//[^\\n]*|/\\*[\\s\\S]*?\\*/|\"(?:\\\\.|[^\"\\\\\\n])*\""
+                    + "|'(?:\\\\.|[^'\\\\\\n])*'|`(?:\\\\.|[^`\\\\])*`"
+                    + "|\\b(?:var|let|const|if|else|for|while|function|return"
+                    + "|true|false|null|undefined|await|async|try|catch|new|this"
+                    + "|break|continue|typeof|in|of|text|id|desc|class|value"
+                    + "|clickable|editable|bounds|condition|substeps)\\b"
+                    + "|\\b\\d+(?:\\.\\d+)?\\b");
+
+    /** 流程控制里的代码/条件输入：深色 IDE 背景 + 等宽字体 + 语法着色。 */
+    private EditText createCodeEditor(String initial, String hint,
+                                      ActionCatalog.Param param) {
+        EditText input = a.editText(initial);
+        input.setContentDescription(param.label);
+        input.setSingleLine(false);
+        input.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+                | android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        boolean condition = "condition".equals(param.key);
+        input.setMinLines(condition ? 2 : 5);
+        input.setMaxLines(condition ? 6 : 12);
+        input.setGravity(Gravity.TOP | Gravity.START);
+        input.setHorizontallyScrolling(false);
+        input.setTypeface(Typeface.MONOSPACE);
+        input.setTextSize(13);
+        input.setTextColor(0xFFD4D4D4);
+        input.setHintTextColor(0xFF7A7A7A);
+        input.setHint(hint != null && !hint.isEmpty() ? hint
+                : condition ? "例如：text:登录 && id:btn_login"
+                : "在这里写 JS 或代码片段");
+        GradientDrawable background = new GradientDrawable();
+        background.setColor(0xFF1E1E1E);
+        background.setCornerRadius(a.ui.dp(12));
+        background.setStroke(Math.max(1, a.ui.dp(0.5f)), 0xFF3C3C3C);
+        input.setBackground(background);
+        input.setPadding(a.ui.dp(12), a.ui.dp(10), a.ui.dp(12), a.ui.dp(10));
+        input.setLineSpacing(0, 1.25f);
+        input.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+            }
+
+            @Override
+            public void afterTextChanged(Editable s) {
+                applyCodeHighlight(s);
+            }
+        });
+        applyCodeHighlight(input.getText());
+        return input;
+    }
+
+    private void applyCodeHighlight(Editable text) {
+        for (ForegroundColorSpan span : text.getSpans(0, text.length(),
+                ForegroundColorSpan.class)) {
+            text.removeSpan(span);
+        }
+        Matcher matcher = CODE_TOKEN.matcher(text);
+        while (matcher.find()) {
+            String token = matcher.group();
+            int color;
+            if (token.startsWith("//") || token.startsWith("/*")) {
+                color = 0xFF6A9955;
+            } else if (token.startsWith("\"") || token.startsWith("'")
+                    || token.startsWith("`")) {
+                color = 0xFFCE9178;
+            } else if (Character.isDigit(token.charAt(0))) {
+                color = 0xFFB5CEA8;
+            } else {
+                color = 0xFF569CD6;
+            }
+            text.setSpan(new ForegroundColorSpan(color), matcher.start(),
+                    matcher.end(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+    }
+
+    /** 基本代码提示：常用片段可点击插入到光标位置。 */
+    private void addCodeHintChips(LinearLayout content, EditText input,
+                                  ActionCatalog.Param param) {
+        boolean condition = "condition".equals(param.key);
+        String[] snippets = condition
+                ? new String[]{"text:", "id:", "desc:", "==", "!=", "&&", "||"}
+                : new String[]{
+                "console.log(\"\")",
+                "var value = \"\";",
+                "if (condition) {\n    \n}",
+                "for (var i = 0; i < 10; i++) {\n    \n}",
+                "// 注释"
+        };
+        content.addView(a.ui.withTop(a.ui.text(
+                "代码提示（点击插入）", 12, R.color.ui_secondary,
+                a.WEIGHT_MEDIUM), 10));
+        HorizontalScrollView scroll = new HorizontalScrollView(a);
+        scroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout row = a.ui.row();
+        for (String snippet : snippets) {
+            Button chip = a.ui.makeButton();
+            chip.setText(snippet.replace("\n", " "));
+            chip.setTextSize(12);
+            chip.setTypeface(Typeface.MONOSPACE);
+            chip.setMinHeight(a.ui.dp(34));
+            chip.setMinimumHeight(a.ui.dp(34));
+            chip.setMinWidth(0);
+            chip.setMinimumWidth(0);
+            chip.setPadding(a.ui.dp(10), 0, a.ui.dp(10), 0);
+            a.ui.stylePill(chip, false);
+            chip.setContentDescription("插入代码片段 " + snippet);
+            chip.setOnClickListener(v -> {
+                int start = Math.max(0, input.getSelectionStart());
+                int end = Math.max(0, input.getSelectionEnd());
+                if (input.getSelectionStart() < 0 || input.getSelectionEnd() < 0) {
+                    start = end = input.getText().length();
+                }
+                int from = Math.min(start, end);
+                int to = Math.max(start, end);
+                input.getText().replace(from, to, snippet);
+                int cursor = from + snippet.length();
+                if (!condition && snippet.contains("\"\"")) {
+                    cursor = from + snippet.indexOf("\"\"") + 1;
+                }
+                input.setSelection(Math.min(cursor, input.getText().length()));
+            });
+            LinearLayout.LayoutParams chipParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, a.ui.dp(34));
+            if (row.getChildCount() > 0) {
+                chipParams.setMarginStart(a.ui.dp(6));
+            }
+            row.addView(chip, chipParams);
+        }
+        scroll.addView(row);
+        content.addView(scroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, a.ui.dp(38)));
     }
 
     /** 通用编辑里的主定位保存，规则与简化编辑保持一致。 */
@@ -2829,25 +3128,26 @@ final class FlowPage {
                 "先选分类，再选具体控件", 13, R.color.ui_secondary,
                 a.WEIGHT_REGULAR), 4));
 
-        final EditText searchInput = a.editText("");
-        searchInput.setHint("搜索步骤，例如：点击、截图、断言、滑动");
-        searchInput.setContentDescription("搜索步骤控件");
-        searchInput.setSingleLine(true);
-        searchInput.setTextSize(14);
-        searchInput.setGravity(Gravity.CENTER_VERTICAL);
-        searchInput.setBackground(a.ui.outlined(a.palette.card, 12, a.palette.separator));
-        searchInput.setPadding(a.ui.dp(12), 0, a.ui.dp(12), 0);
-        searchInput.setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_search, 0, 0, 0);
-        searchInput.setCompoundDrawablePadding(a.ui.dp(8));
-        searchInput.setCompoundDrawableTintList(ColorStateList.valueOf(a.palette.secondary));
+        final String[] expanded = {null};
+        final Runnable[] rebuild = new Runnable[1];
+        final EditText[] searchHolder = new EditText[1];
+        LinearLayout searchBox = a.ui.searchBox(
+                "搜索步骤，例如：点击、截图、断言、滑动", "", searchHolder,
+                query -> {
+                    if (rebuild[0] != null) {
+                        rebuild[0].run();
+                    }
+                });
+        final EditText searchInput = searchHolder[0];
         LinearLayout.LayoutParams searchParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, a.ui.dp(44));
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         searchParams.topMargin = a.ui.dp(10);
-        container.addView(searchInput, searchParams);
+        container.addView(searchBox, searchParams);
 
         MaxHeightScrollView scroll = new MaxHeightScrollView(a);
         scroll.setMaxHeight(Math.round(a.getResources().getDisplayMetrics().heightPixels * 0.70f));
-        scroll.setVerticalScrollBarEnabled(false);
+        scroll.setVerticalScrollBarEnabled(true);
+        scroll.setScrollbarFadingEnabled(false);
         LinearLayout tree = new LinearLayout(a);
         tree.setOrientation(LinearLayout.VERTICAL);
         scroll.addView(tree, new ScrollView.LayoutParams(
@@ -2855,8 +3155,6 @@ final class FlowPage {
         container.addView(scroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        final String[] expanded = {null};
-        final Runnable[] rebuild = new Runnable[1];
         rebuild[0] = () -> {
             tree.removeAllViews();
             String query = searchInput.getText().toString().trim()
@@ -2882,61 +3180,38 @@ final class FlowPage {
                             ViewGroup.LayoutParams.MATCH_PARENT,
                             ViewGroup.LayoutParams.WRAP_CONTENT);
                     sectionParams.topMargin = a.ui.dp(10);
-                    sectionParams.setMarginStart(a.ui.dp(4));
+                    sectionParams.setMarginStart(a.ui.dp(6));
                     tree.addView(section, sectionParams);
                     for (ActionCatalog.Action action : actions) {
                         addCatalogActionButton(tree, dialog, flow, action);
                     }
                     continue;
                 }
-                LinearLayout track = new LinearLayout(a);
-                track.setBackground(a.ui.round(a.palette.fill, 12));
-                track.setPadding(a.ui.dp(3), a.ui.dp(3), a.ui.dp(3), a.ui.dp(3));
-                Button header = a.ui.makeButton();
-                header.setText(category + "  ·  " + actions.size());
-                header.setTextSize(14);
-                header.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
-                header.setPadding(a.ui.dp(14), 0, a.ui.dp(12), 0);
-                header.setContentDescription(category + (category.equals(expanded[0])
-                        ? "，已展开，点击收起" : "，点击展开"));
-                a.ui.styleSegment(header, category.equals(expanded[0]));
-                // 未展开的分类也用主文字颜色，不能看起来像被禁用。
-                header.setTextColor(category.equals(expanded[0])
-                        ? a.palette.text : a.palette.text);
-                header.setText((category.equals(expanded[0]) ? "▾  " : "▸  ")
-                        + category + "  ·  " + actions.size());
-                header.setOnClickListener(v -> {
-                    expanded[0] = category.equals(expanded[0]) ? null : category;
+                final String categoryName = category;
+                boolean open = category.equals(expanded[0]);
+                tree.addView(buildCategoryRow(category, actions.size(), open, v -> {
+                    expanded[0] = categoryName.equals(expanded[0]) ? null : categoryName;
                     rebuild[0].run();
-                });
-                track.addView(header, new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, a.ui.dp(42)));
-                LinearLayout.LayoutParams trackParams = new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                trackParams.topMargin = a.ui.dp(8);
-                tree.addView(track, trackParams);
-                if (!category.equals(expanded[0])) {
+                }), new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT));
+                if (!open) {
                     continue;
                 }
                 for (ActionCatalog.Action action : actions) {
                     addCatalogActionButton(tree, dialog, flow, action);
                 }
             }
+            if (tree.getChildCount() == 0) {
+                TextView empty = a.ui.text("没有找到匹配的步骤，换个关键词试试",
+                        14, R.color.ui_secondary, a.WEIGHT_REGULAR);
+                empty.setGravity(Gravity.CENTER);
+                empty.setPadding(a.ui.dp(16), a.ui.dp(24), a.ui.dp(16), a.ui.dp(24));
+                tree.addView(empty, new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT));
+            }
         };
-        searchInput.addTextChangedListener(new TextWatcher() {
-            @Override
-            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
-            }
-
-            @Override
-            public void onTextChanged(CharSequence s, int start, int before, int count) {
-            }
-
-            @Override
-            public void afterTextChanged(Editable s) {
-                rebuild[0].run();
-            }
-        });
         rebuild[0].run();
 
         dialog.setContentView(container);
@@ -2951,26 +3226,126 @@ final class FlowPage {
 
     private void addCatalogActionButton(LinearLayout parent, Dialog dialog, Flow flow,
                                         ActionCatalog.Action action) {
-        Button child = a.ui.makeButton();
-        child.setText(action.label);
-        child.setTextSize(14);
-        child.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
-        child.setMinHeight(a.ui.dp(44));
-        child.setMinimumHeight(a.ui.dp(44));
-        child.setPadding(a.ui.dp(16), 0, a.ui.dp(12), 0);
-        a.ui.stylePill(child, false);
-        a.ui.setPillIcon(child, actionIcon(action.id));
-        child.setContentDescription("添加步骤：" + action.label);
-        child.setOnClickListener(v -> {
+        LinearLayout item = a.ui.row();
+        item.setMinimumHeight(a.ui.dp(48));
+        item.setPadding(a.ui.dp(10), a.ui.dp(6), a.ui.dp(8), a.ui.dp(6));
+        item.setBackground(a.ui.pressable(a.palette.card, 12, 0xB3));
+        FrameLayout iconBox = new FrameLayout(a);
+        iconBox.setBackground(a.ui.round(a.palette.tonal, 9));
+        ImageView icon = new ImageView(a);
+        icon.setImageResource(actionIcon(action.id));
+        icon.setColorFilter(a.palette.accent);
+        FrameLayout.LayoutParams iconParams = new FrameLayout.LayoutParams(
+                a.ui.dp(18), a.ui.dp(18));
+        iconParams.gravity = Gravity.CENTER;
+        iconBox.addView(icon, iconParams);
+        item.addView(iconBox, new LinearLayout.LayoutParams(
+                a.ui.dp(30), a.ui.dp(30)));
+        TextView title = a.ui.text(action.label, 15, R.color.ui_text,
+                a.WEIGHT_MEDIUM);
+        title.setSingleLine(true);
+        title.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        titleParams.setMarginStart(a.ui.dp(10));
+        item.addView(title, titleParams);
+        ImageView chevron = new ImageView(a);
+        chevron.setImageResource(R.drawable.ic_chevron);
+        chevron.setColorFilter(a.palette.tertiary);
+        LinearLayout.LayoutParams chevronParams = new LinearLayout.LayoutParams(
+                a.ui.dp(16), a.ui.dp(16));
+        chevronParams.setMarginStart(a.ui.dp(4));
+        item.addView(chevron, chevronParams);
+        item.setContentDescription("添加步骤：" + action.label);
+        item.setOnClickListener(v -> {
             dialog.dismiss();
             addStepFromCatalog(flow, action);
         });
         LinearLayout.LayoutParams childParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, a.ui.dp(44));
-        childParams.topMargin = a.ui.dp(5);
-        childParams.setMarginStart(a.ui.dp(10));
-        childParams.setMarginEnd(a.ui.dp(4));
-        parent.addView(child, childParams);
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        childParams.topMargin = a.ui.dp(2);
+        childParams.setMarginStart(a.ui.dp(8));
+        childParams.setMarginEnd(a.ui.dp(2));
+        parent.addView(item, childParams);
+    }
+
+    /** 分类折叠树的行：图标 + 分类名 + 数量 + 展开箭头，风格与设置页列表行一致。 */
+    private View buildCategoryRow(String category, int count, boolean expanded,
+                                  View.OnClickListener onClick) {
+        LinearLayout item = a.ui.row();
+        item.setMinimumHeight(a.ui.dp(54));
+        item.setPadding(a.ui.dp(10), a.ui.dp(8), a.ui.dp(8), a.ui.dp(8));
+        item.setBackground(a.ui.pressable(expanded
+                ? a.palette.tonal : a.palette.card, 14, 0xB3));
+        FrameLayout iconBox = new FrameLayout(a);
+        iconBox.setBackground(a.ui.round(expanded
+                ? a.palette.accent : a.palette.tonal, 10));
+        ImageView icon = new ImageView(a);
+        icon.setImageResource(categoryIcon(category));
+        icon.setColorFilter(expanded ? 0xFFFFFFFF : a.palette.accent);
+        FrameLayout.LayoutParams iconParams = new FrameLayout.LayoutParams(
+                a.ui.dp(20), a.ui.dp(20));
+        iconParams.gravity = Gravity.CENTER;
+        iconBox.addView(icon, iconParams);
+        item.addView(iconBox, new LinearLayout.LayoutParams(
+                a.ui.dp(34), a.ui.dp(34)));
+        TextView title = a.ui.text(category, 15,
+                expanded ? R.color.ui_accent_text : R.color.ui_text,
+                a.WEIGHT_BOLD);
+        title.setSingleLine(true);
+        title.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        titleParams.setMarginStart(a.ui.dp(10));
+        item.addView(title, titleParams);
+        TextView countView = a.ui.text(count + " 项", 12, R.color.ui_secondary,
+                a.WEIGHT_REGULAR);
+        LinearLayout.LayoutParams countParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        countParams.setMarginStart(a.ui.dp(6));
+        item.addView(countView, countParams);
+        ImageView chevron = new ImageView(a);
+        chevron.setImageResource(R.drawable.ic_chevron);
+        chevron.setColorFilter(expanded ? a.palette.accent : a.palette.tertiary);
+        chevron.setRotation(expanded ? 90f : 0f);
+        LinearLayout.LayoutParams chevronParams = new LinearLayout.LayoutParams(
+                a.ui.dp(18), a.ui.dp(18));
+        chevronParams.setMarginStart(a.ui.dp(4));
+        item.addView(chevron, chevronParams);
+        item.setContentDescription(category + (expanded
+                ? "，已展开，点击收起" : "，点击展开"));
+        item.setOnClickListener(onClick);
+        item.setOnTouchListener((v, event) -> {
+            if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                v.setAlpha(0.62f);
+            } else if (event.getActionMasked() == MotionEvent.ACTION_UP
+                    || event.getActionMasked() == MotionEvent.ACTION_CANCEL) {
+                v.setAlpha(1f);
+            }
+            return false;
+        });
+        return item;
+    }
+
+    private static int categoryIcon(String category) {
+        if (ActionCatalog.CAT_BASIC.equals(category)) {
+            return R.drawable.ic_edit;
+        }
+        if (ActionCatalog.CAT_APP.equals(category)) {
+            return R.drawable.ic_open;
+        }
+        if (ActionCatalog.CAT_WAIT_ASSERT.equals(category)) {
+            return R.drawable.ic_check;
+        }
+        if (ActionCatalog.CAT_VAR.equals(category)) {
+            return R.drawable.ic_copy;
+        }
+        if (ActionCatalog.CAT_DEVICE.equals(category)) {
+            return R.drawable.ic_probe;
+        }
+        return R.drawable.ic_flow;
     }
 
     /** 从折叠分类树选中动作后创建步骤并打开对应编辑器。 */

@@ -2,7 +2,7 @@
 
 在手机上探查控件、录制流程、回放，并导出 Appium Python 代码的 Android 辅助测试工具。个人项目，本地运行。
 
-当前版本：**v2.18.1**（versionCode 33），安装包见 [Gitee Releases](https://gitee.com/lyh53/uiprobe/releases)。要求 Android 8.0（API 26）及以上。
+当前版本：**v2.18.1**（versionCode 33），安装包见 [Gitee Releases](https://gitee.com/junan-testing/uiprobe/releases)。要求 Android 8.0（API 26）及以上。
 
 ## 功能
 
@@ -20,7 +20,7 @@
 
 ## 快速开始
 
-1. 从 [Releases](https://gitee.com/lyh53/uiprobe/releases) 下载 APK 安装（或自己构建，见下）。
+1. 从 [Releases](https://gitee.com/junan-testing/uiprobe/releases) 下载 APK 安装（或自己构建，见下）。
 2. 打开应用，按提示开启**无障碍服务**（核心功能）和**悬浮窗**权限（录制和悬浮控制需要）。
 3. 切到要测的应用，点悬浮球选「探查」看控件，或选「录制」录一遍操作。
 4. 录完命名保存，在流程页点「回放」验证；需要代码时在流程菜单里选导出，文件写到下载目录。
@@ -71,4 +71,4 @@ APK 输出：`app/build/outputs/apk/debug/app-debug.apk`。
 
 [Apache License 2.0](LICENSE)
 
-项目主页：https://gitee.com/lyh53/uiprobe
+项目主页：https://gitee.com/junan-testing/uiprobe
